@@ -80,6 +80,20 @@ func (m *Manager) sshMatchesSFTPRoot(sessionID string, sc *sftp.Client) bool {
 	return setResult(same)
 }
 
+func (m *Manager) ensureSSHMatchesSFTPRoot(sessionID string) error {
+	if m.cachedSSHSameFS(sessionID) {
+		return nil
+	}
+	sc, err := m.getSFTP(sessionID)
+	if err != nil {
+		return err
+	}
+	if !m.sshMatchesSFTPRoot(sessionID, sc) {
+		return errors.New("当前会话启用了 SFTP Chroot 隔离，不支持远程命令归档操作")
+	}
+	return nil
+}
+
 func (m *Manager) deleteViaSSH(sessionID, clean string) error {
 	if !strings.HasPrefix(clean, "/") || clean == "/" || clean == "." || clean == ".." {
 		return fmt.Errorf("skip unsafe fallback path")

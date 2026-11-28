@@ -151,10 +151,7 @@ func (m *Manager) establishSession(ctx context.Context, sess *sessionState, srv 
 	rec := sess.recorder
 	sess.mu.Unlock()
 
-	connectedBanner := "\x1b[38;5;78m✓ SSH 已连接\x1b[0m\r\n"
-	if dialRes.ViaSummary != "" {
-		connectedBanner = fmt.Sprintf("\x1b[38;5;78m✓ 已连接 · 链路: %s → %s\x1b[0m\r\n", dialRes.ViaSummary, srv.Host)
-	}
+	connectedBanner := "\x1b[38;5;78m✓ 已连接\x1b[0m\r\n"
 	if !m.emitSessionStatus(sess, infoSnap, false, func() {
 		m.sendTerminalText(sessionID, connectedBanner)
 	}) {
