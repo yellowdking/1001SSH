@@ -12,9 +12,9 @@ import type {
 import { useCopyFeedback } from '../hooks/useCopyFeedback'
 import { fmtSec, useSyncCountdown } from '../hooks/useSyncCountdown'
 import { useSyncFlow } from '../hooks/useSyncFlow'
+import { formatBytes } from '../utils/autocomplete'
 import { errMsg } from '../utils/errors'
 import {
-  formatBytes,
   formatPlatformLabel,
   formatRoomCodeDisplay,
   formatSyncTimestamp,
