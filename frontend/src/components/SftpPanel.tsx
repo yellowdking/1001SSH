@@ -52,15 +52,15 @@ export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, active
         {!session.sftpReady ? (
           <div className="h-full flex flex-col items-center justify-center p-6 text-center text-ag-muted text-xs gap-2">
             {session.status === 'connecting' ? (
-              <><Loader2 className="w-5 h-5 animate-spin text-indigo-400" /><span>正在建立 SSH 与自动 SFTP 通道...</span></>
+              <><Loader2 className="w-5 h-5 animate-spin text-indigo-400" /><span>正在连接...</span></>
             ) : (
-              <span>等待 SSH 连接就绪后自动加载远程文件</span>
+              <span>未连接</span>
             )}
           </div>
         ) : sftp.error ? (
           <div className="p-4 text-xs text-rose-300 bg-rose-500/10 m-2 rounded-xl border border-rose-500/25">{sftp.error}</div>
         ) : sftp.visibleEntries.length === 0 ? (
-          <div className="py-12 text-center text-xs text-ag-subtle">当前目录为空（可将本地文件拖入窗口直接上传）</div>
+          <div className="py-12 text-center text-xs text-ag-subtle">当前目录为空</div>
         ) : (
           <SftpFileList
             entries={sftp.visibleEntries}
@@ -85,8 +85,7 @@ export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, active
       />
 
       <div className="px-3 py-1.5 border-t border-ag-border/70 bg-[#0d1017] text-[10px] text-ag-subtle flex items-center justify-between gap-2">
-        <span className="truncate">共 {sftp.visibleEntries.length} 项 · 双击编辑/解压/下载</span>
-        <span className="shrink-0">拖入直接上传</span>
+        <span className="truncate">共 {sftp.visibleEntries.length} 项</span>
       </div>
 
       {sftp.editingFile && (

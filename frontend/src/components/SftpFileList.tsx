@@ -85,7 +85,7 @@ export const SftpFileList: React.FC<Props> = React.memo(({
                 </button>
               )}
               {entry.isDir ? (
-                <button onClick={() => onDownloadFolder(entry)} disabled={isBusy} title="流式打包下载整个文件夹" className={`${actBtn} hover:bg-sky-500/20 hover:text-sky-300`}>
+                <button onClick={() => onDownloadFolder(entry)} disabled={isBusy} title="下载文件夹" className={`${actBtn} hover:bg-sky-500/20 hover:text-sky-300`}>
                   <FolderDown className="w-3.5 h-3.5" />
                 </button>
               ) : (
@@ -93,7 +93,7 @@ export const SftpFileList: React.FC<Props> = React.memo(({
                   <Download className="w-3.5 h-3.5" />
                 </button>
               )}
-              <button onClick={() => onCompress(entry)} disabled={isBusy} title="远程压缩 (.tar.gz / .zip)" className={`${actBtn} hover:bg-amber-500/20 hover:text-amber-300`}>
+              <button onClick={() => onCompress(entry)} disabled={isBusy} title="压缩" className={`${actBtn} hover:bg-amber-500/20 hover:text-amber-300`}>
                 <Archive className="w-3.5 h-3.5" />
               </button>
               <button onClick={() => onAlignPerms(entry)} disabled={isBusy} title="同步同目录权限" className={`${actBtn} hover:bg-emerald-500/20 hover:text-emerald-300`}>

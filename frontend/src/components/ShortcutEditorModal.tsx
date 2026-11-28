@@ -120,15 +120,6 @@ export const ShortcutEditorModal: React.FC<Props> = ({ open, initial, title, onC
           <label className="flex items-center gap-1.5 cursor-pointer">
             <input
               type="checkbox"
-              checked={!!draft.autoExecute}
-              onChange={(e) => setDraft({ ...draft, autoExecute: e.target.checked })}
-              className="accent-indigo-500"
-            />
-            点击时自动回车逐行执行
-          </label>
-          <label className="flex items-center gap-1.5 cursor-pointer">
-            <input
-              type="checkbox"
               checked={!!draft.pinned}
               onChange={(e) => setDraft({ ...draft, pinned: e.target.checked })}
               className="accent-indigo-500"

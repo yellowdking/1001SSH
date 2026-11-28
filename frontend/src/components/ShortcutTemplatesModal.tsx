@@ -69,9 +69,9 @@ export const ShortcutTemplatesModal: React.FC<Props> = ({ open, hasActiveSession
       if (!mountedRef.current) return
       setTemplates(res.templates || [])
       if (res.added > 0) {
-        onToast(`已加载 ${res.added} 个预置模板${res.skipped > 0 ? `（跳过 ${res.skipped} 个已存在的原预置模板）` : ''}`)
+        onToast(`已加载 ${res.added} 个预置模板`)
       } else {
-        onToast(`原预置模板均已存在（已跳过 ${res.skipped} 个），未覆盖任何现有模板`)
+        onToast('预置模板均已存在')
       }
     } catch (err) {
       if (mountedRef.current) onToast(`加载预置模板失败: ${errMsg(err)}`, 'error')
@@ -103,7 +103,7 @@ export const ShortcutTemplatesModal: React.FC<Props> = ({ open, hasActiveSession
     if (isAnyBusyRef()) return
     const ok = await confirm({
       title: '删除运维模板',
-      message: `确定删除运维模板「${tpl.name}」吗？${tpl.presetId ? '\n（删除原预置模板后可随时点击「加载预置模板」重新恢复）' : ''}`,
+      message: `确定删除运维模板「${tpl.name}」吗？`,
       confirmLabel: '删除',
     })
     if (!ok || isAnyBusyRef()) return
@@ -158,11 +158,10 @@ export const ShortcutTemplatesModal: React.FC<Props> = ({ open, hasActiveSession
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-semibold text-ag-text">VPS 运维模板</h3>
-              <p className="text-[11px] text-ag-muted truncate">支持编辑、新增、删除及一键补充预置模板（不覆盖现有）</p>
             </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            <button type="button" disabled={anyBusy} onClick={() => void handleLoadPresets()} title="补充缺失的原预置模板，自动跳过已有模板且不覆盖" className="ag-btn-secondary text-xs py-1 px-2.5">
+            <button type="button" disabled={anyBusy} onClick={() => void handleLoadPresets()} className="ag-btn-secondary text-xs py-1 px-2.5">
               <RotateCcw className={`w-3.5 h-3.5 text-emerald-400 ${loadingPresets ? 'animate-spin' : ''}`} />加载预置模板
             </button>
             <button type="button" disabled={anyBusy} onClick={openNew} className="ag-btn-primary text-xs py-1 px-2.5">
@@ -204,7 +203,7 @@ export const ShortcutTemplatesModal: React.FC<Props> = ({ open, hasActiveSession
         </div>
 
         <div className="px-5 py-3 border-t border-ag-border bg-[#11151f] flex items-center justify-between text-[11px] text-ag-subtle">
-          <span>共 {templates.length} 个运维模板 · 随加密配置保存</span>
+          <span>共 {templates.length} 个模板</span>
           <button type="button" disabled={anyBusy} onClick={handleClose} className="ag-btn-ghost text-xs">关闭</button>
         </div>
       </div>
