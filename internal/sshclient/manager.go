@@ -167,11 +167,7 @@ func (m *Manager) TestConnection(ctx context.Context, req models.ServerSaveReque
 	}
 	defer res.Close()
 
-	elapsed := time.Since(start).Round(time.Millisecond)
-	if res.ViaSummary != "" {
-		return fmt.Sprintf("连接成功 (%s) · 路径: %s → %s", elapsed, res.ViaSummary, cfg.Host), nil
-	}
-	return fmt.Sprintf("连接成功 (%s) · %s@%s:%d", elapsed, cfg.Username, cfg.Host, cfg.Port), nil
+	return fmt.Sprintf("已连通 %dms", time.Since(start).Milliseconds()), nil
 }
 
 func (m *Manager) Connect(ctx context.Context, serverID string, cols, rows int) (models.SessionInfo, error) {
