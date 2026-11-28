@@ -61,19 +61,59 @@ interface HandlerDeps {
 }
 
 export function attachTerminalInputHandlers(d: HandlerDeps) {
+  let pixelRemainder = 0
+  let lastWheelAt = 0
+
   d.term.attachCustomWheelEventHandler((ev: WheelEvent) => {
     if (ev.deltaY === 0) return true
-    if (d.term.buffer.active.type === 'normal') {
-      ev.preventDefault()
-      d.term.scrollLines(ev.deltaY > 0 ? 1 : -1)
+    const isNormal = d.term.buffer.active.type === 'normal'
+    const isAltNoMouse = !isNormal && d.term.modes.mouseTrackingMode === 'none'
+    if (!isNormal && !isAltNoMouse) {
+      pixelRemainder = 0
+      return true
+    }
+
+    ev.preventDefault()
+    const now = Date.now()
+    if (now - lastWheelAt > 250 || (pixelRemainder > 0 && ev.deltaY < 0) || (pixelRemainder < 0 && ev.deltaY > 0)) {
+      pixelRemainder = 0
+    }
+    lastWheelAt = now
+
+    const mode = ev.deltaMode ?? 0
+    let steps = 0
+    if (mode === 1) {
+      // DOM_DELTA_LINE
+      pixelRemainder = 0
+      const rounded = Math.round(ev.deltaY)
+      steps = rounded !== 0 ? rounded : ev.deltaY > 0 ? 1 : -1
+    } else if (mode === 2) {
+      // DOM_DELTA_PAGE
+      pixelRemainder = 0
+      const pageLines = Math.max(1, (d.term.rows || 24) - 1)
+      const rounded = Math.round(ev.deltaY * pageLines)
+      steps = rounded !== 0 ? rounded : ev.deltaY > 0 ? pageLines : -pageLines
+    } else {
+      // DOM_DELTA_PIXEL (macOS Magic Trackpad / Windows Precision Touchpad / smooth wheel)
+      const fontSize = d.term.options?.fontSize || 14
+      const pxPerLine = Math.max(14, Math.round(fontSize * 1.15))
+      pixelRemainder += ev.deltaY
+      steps = Math.trunc(pixelRemainder / pxPerLine)
+      pixelRemainder -= steps * pxPerLine
+    }
+
+    if (steps === 0) return false
+
+    if (isNormal) {
+      const clamped = Math.max(-120, Math.min(120, steps))
+      d.term.scrollLines(clamped)
       return false
     }
-    if (d.term.modes.mouseTrackingMode === 'none') {
-      ev.preventDefault()
-      d.enqueueWrite(ev.deltaY > 0 ? '\x1b[B' : '\x1b[A')
-      return false
-    }
-    return true
+
+    const count = Math.min(12, Math.abs(steps))
+    const seq = steps > 0 ? '\x1b[B' : '\x1b[A'
+    d.enqueueWrite(seq.repeat(count))
+    return false
   })
 
   d.term.attachCustomKeyEventHandler((ev: KeyboardEvent) => {
