@@ -4,11 +4,16 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
+
+	"golang.org/x/crypto/ssh"
 )
 
 type SSHCacheInfo struct {
@@ -170,6 +175,104 @@ func removeHostFromFile(filePath, host string, port int) (int, error) {
 		out += eol
 	}
 	return removed, atomicWriteFile(filePath, []byte(out), 0o600)
+}
+
+// MigrateKnownHostPort copies pinned host keys from host:oldPort (plus verifiedKey)
+// to host:newPort, stripping any stale host:newPort patterns atomically under knownHostsMu.
+func MigrateKnownHostPort(khPath, host string, oldPort, newPort int, verifiedKey ssh.PublicKey) error {
+	if strings.TrimSpace(khPath) == "" {
+		return nil
+	}
+	nh, _ := normalizeHostAndPort(host, 0)
+	if nh == "" {
+		return errors.New("主机地址为空")
+	}
+	oldP := defaultPort(oldPort)
+	newP := defaultPort(newPort)
+	oldTargets, _, _, ok1 := knownHostTargets(net.JoinHostPort(nh, strconv.Itoa(oldP)))
+	newTargets, newRecordToken, _, ok2 := knownHostTargets(net.JoinHostPort(nh, strconv.Itoa(newP)))
+	if !ok1 || !ok2 {
+		return fmt.Errorf("无效的主机地址: %s", host)
+	}
+
+	knownHostsMu.Lock()
+	defer knownHostsMu.Unlock()
+
+	raw, err := os.ReadFile(khPath)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	eol := "\n"
+	if bytes.Contains(raw, []byte("\r\n")) {
+		eol = "\r\n"
+	}
+
+	var keysToWrite []ssh.PublicKey
+	addUniqueKey := func(k ssh.PublicKey) {
+		if k == nil {
+			return
+		}
+		b := k.Marshal()
+		for _, cur := range keysToWrite {
+			if bytes.Equal(cur.Marshal(), b) {
+				return
+			}
+		}
+		keysToWrite = append(keysToWrite, k)
+	}
+	addUniqueKey(verifiedKey)
+
+	var keptLines []string
+	txt := strings.TrimSuffix(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n")
+	if txt != "" {
+		for _, line := range strings.Split(txt, "\n") {
+			s, e, ok := findHostFieldSpan(line)
+			if !ok {
+				keptLines = append(keptLines, line)
+				continue
+			}
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "@") {
+				if sp := strings.IndexFunc(trimmed, unicode.IsSpace); sp > 0 {
+					marker := trimmed[:sp]
+					if marker == "@revoked" || marker == "@cert-authority" {
+						keptLines = append(keptLines, line)
+						continue
+					}
+				}
+			}
+			hostField := line[s:e]
+			if hostFieldMatchesTargets(hostField, oldTargets) {
+				if parsed, _, _, _, pErr := ssh.ParseAuthorizedKey([]byte(strings.TrimSpace(line[e:]))); pErr == nil {
+					addUniqueKey(parsed)
+				}
+			}
+			var remPats []string
+			removedNew := false
+			for _, pat := range strings.Split(hostField, ",") {
+				tp := strings.TrimSpace(pat)
+				if tp != "" && !strings.HasPrefix(tp, "!") && matchesHostKeyPattern(tp, newTargets) {
+					removedNew = true
+					continue
+				}
+				remPats = append(remPats, pat)
+			}
+			if !removedNew {
+				keptLines = append(keptLines, line)
+			} else if len(remPats) > 0 {
+				keptLines = append(keptLines, line[:s]+strings.Join(remPats, ",")+line[e:])
+			}
+		}
+	}
+
+	if len(keysToWrite) == 0 {
+		return nil
+	}
+	for _, k := range keysToWrite {
+		keptLines = append(keptLines, newRecordToken+" "+strings.TrimSpace(string(ssh.MarshalAuthorizedKey(k))))
+	}
+	out := strings.Join(keptLines, eol) + eol
+	return atomicWriteFile(khPath, []byte(out), 0o600)
 }
 
 func ClearKnownHostsHost(khPath, host string, port int) (int, error) {

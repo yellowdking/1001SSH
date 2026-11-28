@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"runtime"
 	"syscall"
 	"unsafe"
 
@@ -111,6 +112,11 @@ func (p *windowsDPAPIProtector) Protect(plaintext []byte) ([]byte, error) {
 		uintptr(cryptProtectUIForbidden),
 		uintptr(unsafe.Pointer(&outBlob)),
 	)
+	runtime.KeepAlive(plaintext)
+	runtime.KeepAlive(p.entropy)
+	runtime.KeepAlive(inBlob)
+	runtime.KeepAlive(entropyBlob)
+	runtime.KeepAlive(desc)
 	if r == 0 {
 		return nil, fmt.Errorf("DPAPI CryptProtectData failed: %w", err)
 	}
@@ -136,6 +142,10 @@ func (p *windowsDPAPIProtector) Unprotect(ciphertext []byte) ([]byte, error) {
 		uintptr(cryptProtectUIForbidden),
 		uintptr(unsafe.Pointer(&outBlob)),
 	)
+	runtime.KeepAlive(ciphertext)
+	runtime.KeepAlive(p.entropy)
+	runtime.KeepAlive(inBlob)
+	runtime.KeepAlive(entropyBlob)
 	if r == 0 {
 		return nil, fmt.Errorf("DPAPI CryptUnprotectData failed (vault belongs to another machine/user or was tampered): %w", err)
 	}

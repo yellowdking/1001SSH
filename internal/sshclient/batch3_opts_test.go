@@ -460,9 +460,11 @@ func TestSFTPDownloadPackedGzipStreamAndLiveProgress(t *testing.T) {
 	sink := &transferCaptureSink{}
 	m := NewManager(nil, sink)
 	m.sessions["s-pack"] = &sessionState{
-		dialRes:  &DialResult{Client: cli},
-		stopCh:   make(chan struct{}),
-		dirCache: make(map[string]dirCacheEntry),
+		dialRes:          &DialResult{Client: cli},
+		stopCh:           make(chan struct{}),
+		sshSameFSChecked: true,
+		sshSameFS:        true,
+		dirCache:         make(map[string]dirCacheEntry),
 	}
 
 	dest := t.TempDir()
