@@ -64,7 +64,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
     })
   }, [])
 
-  const { containerRef, termRef, searchAddonRef, pasteText, commitPaste } = useTerminalInstance({
+  const { containerRef, termRef, searchAddonRef, pasteText, fillInput, commitPaste } = useTerminalInstance({
     sessionId: session.sessionId,
     status: session.status,
     active,
@@ -86,11 +86,11 @@ export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
 
   useEffect(() => {
     if (!onRegisterTerminal) return
-    onRegisterTerminal(session.sessionId, { pasteText, resetInputLine })
+    onRegisterTerminal(session.sessionId, { pasteText, fillInput, resetInputLine })
     return () => {
       onRegisterTerminal(session.sessionId, null)
     }
-  }, [onRegisterTerminal, session.sessionId, pasteText, resetInputLine])
+  }, [onRegisterTerminal, session.sessionId, pasteText, fillInput, resetInputLine])
 
   const closeSearch = useCallback(() => {
     setShowSearch(false)
