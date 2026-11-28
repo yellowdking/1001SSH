@@ -287,6 +287,7 @@ export default function App() {
         onCloseSync={handleCloseSync}
         onSelectNav={setNav}
         onServerSaved={handleServersReload}
+        onKeyDeployed={handleKeysReload}
         onReload={reload}
         onToast={notify}
       />

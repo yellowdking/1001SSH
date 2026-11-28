@@ -187,6 +187,12 @@ func TestLockVaultCancelsShortcutsSyncSessionsAndGatesSessionRPCs(t *testing.T) 
 		t.Fatal("expected pending sync preview wiped on LockVault")
 	}
 
+	// buildSyncPreview while locked must reject & zero bundle without inserting into syncCache!
+	lockedPreview := app.buildSyncPreview(sampleTestBundle())
+	if lockedPreview.PreviewID != "" {
+		t.Fatalf("expected buildSyncPreview to return empty PreviewID while locked, got %+v", lockedPreview)
+	}
+
 	// WIN-P1-1: Every active session/SFTP/Sync RPC must reject while locked (except DisconnectSession).
 	if err := app.DisconnectSession("sess-live"); err != nil {
 		t.Fatalf("DisconnectSession must remain callable while locked, got %v", err)
