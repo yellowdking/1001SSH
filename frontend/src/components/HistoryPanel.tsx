@@ -87,7 +87,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = React.memo(({
       onShortcutSaved(saved)
       setSelectedIds(new Set())
       setSavingDraft(null)
-      onToast(`已将命令加密保存为快捷命令 "${saved.name}"`)
+      onToast(`已保存快捷命令 "${saved.name}"`)
     } catch (err) { onToast(errMsg(err), 'error') }
   }, [onShortcutSaved, onToast])
 
@@ -187,9 +187,8 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = React.memo(({
 
       <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
         {filtered.length === 0 ? (
-          <div className="py-14 text-center text-xs text-ag-subtle space-y-1">
-            <p>暂无命令操作记录</p>
-            <p className="text-[11px]">在终端执行过的每条命令都会自动记录，支持勾选保存为快捷命令</p>
+          <div className="py-14 text-center text-xs text-ag-subtle">
+            暂无命令操作记录
           </div>
         ) : (
           filtered.map((rec) => (
@@ -208,7 +207,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = React.memo(({
         )}
       </div>
 
-      <ShortcutEditorModal open={!!savingDraft} initial={savingDraft} title="保存为加密快捷命令" onClose={() => setSavingDraft(null)} onSubmit={submitShortcut} />
+      <ShortcutEditorModal open={!!savingDraft} initial={savingDraft} title="保存快捷命令" onClose={() => setSavingDraft(null)} onSubmit={submitShortcut} />
       {dialogNode}
     </div>
   )
