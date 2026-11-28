@@ -32,19 +32,21 @@ const (
 // suppressing commands with leading whitespace, alternate-screen TUI sessions,
 // and interactive password/passphrase/OTP prompts.
 type CommandRecorder struct {
-	mu             sync.Mutex
-	buf            []rune
-	cursor         int
-	inEsc          bool
-	escSeq         strings.Builder
-	dirtyHist      bool // set when user uses Up/Down shell history so we don't log malformed partials
-	inAltScreen    bool // set while terminal is in alternate screen buffer (vim, nano, htop, less, ...)
-	awaitingSecret bool // set when recent terminal output ended with a password/passphrase/OTP prompt
-	outState       outParseState
-	outEscBuf      []byte
-	outStrLen      int
-	lastLine       []byte
-	onCommand      func(cmd string)
+	mu               sync.Mutex
+	buf              []rune
+	cursor           int
+	inEsc            bool
+	escSeq           strings.Builder
+	inBracketedPaste bool
+	lastPasteWasCR   bool
+	dirtyHist        bool // set when user uses Up/Down shell history so we don't log malformed partials
+	inAltScreen      bool // set while terminal is in alternate screen buffer (vim, nano, htop, less, ...)
+	awaitingSecret   bool // set when recent terminal output ended with a password/passphrase/OTP prompt
+	outState         outParseState
+	outEscBuf        []byte
+	outStrLen        int
+	lastLine         []byte
+	onCommand        func(cmd string)
 }
 
 func NewCommandRecorder(onCommand func(cmd string)) *CommandRecorder {
@@ -192,6 +194,8 @@ func (r *CommandRecorder) handleOutputCSILocked(params string, final byte) {
 					r.buf = nil
 					r.cursor = 0
 					r.dirtyHist = false
+					r.inBracketedPaste = false
+					r.lastPasteWasCR = false
 					if entering {
 						r.awaitingSecret = false
 						r.lastLine = r.lastLine[:0]
@@ -269,17 +273,22 @@ func (r *CommandRecorder) FeedInput(data []byte) []string {
 		return nil
 	}
 
-	// Strip bracketed paste wrappers if present (\x1b[200~ ... \x1b[201~)
-	s := string(data)
-	s = strings.ReplaceAll(s, "\x1b[200~", "")
-	s = strings.ReplaceAll(s, "\x1b[201~", "")
-
 	var emitted []string
 
 	r.mu.Lock()
-	for len(s) > 0 {
-		rn, size := utf8.DecodeRuneInString(s)
-		s = s[size:]
+	for i := 0; i < len(data); {
+		// Handle raw 8-bit C1 CSI byte (0x9B) even when not UTF-8 encoded as U+009B.
+		if data[i] == 0x9b {
+			r.inEsc = true
+			r.escSeq.Reset()
+			r.escSeq.WriteByte('[')
+			r.lastPasteWasCR = false
+			i++
+			continue
+		}
+
+		rn, size := utf8.DecodeRune(data[i:])
+		i += size
 
 		if r.inEsc {
 			r.escSeq.WriteRune(rn)
@@ -295,18 +304,38 @@ func (r *CommandRecorder) FeedInput(data []byte) []string {
 			continue
 		}
 
+		if rn == 0x9b { // UTF-8 encoded C1 CSI (U+009B)
+			r.inEsc = true
+			r.escSeq.Reset()
+			r.escSeq.WriteByte('[')
+			r.lastPasteWasCR = false
+			continue
+		}
+
 		switch rn {
 		case 0x1b: // ESC
 			r.inEsc = true
 			r.escSeq.Reset()
+			r.lastPasteWasCR = false
 
 		case '\r', '\n':
+			if r.inBracketedPaste {
+				if rn == '\n' && r.lastPasteWasCR {
+					r.lastPasteWasCR = false
+					continue
+				}
+				r.lastPasteWasCR = (rn == '\r')
+				r.insertRune('\n')
+				continue
+			}
+			r.lastPasteWasCR = false
 			if !r.dirtyHist && !r.inAltScreen && !r.awaitingSecret {
-				rawLine := string(r.buf)
-				if !hasLeadingSpace(rawLine) {
-					cmd := strings.TrimSpace(rawLine)
-					if cmd != "" {
-						emitted = append(emitted, cmd)
+				for _, rawLine := range strings.Split(string(r.buf), "\n") {
+					if !hasLeadingSpace(rawLine) {
+						cmd := strings.TrimSpace(rawLine)
+						if cmd != "" {
+							emitted = append(emitted, cmd)
+						}
 					}
 				}
 			}
@@ -316,6 +345,7 @@ func (r *CommandRecorder) FeedInput(data []byte) []string {
 			r.awaitingSecret = false
 
 		case 0x7f, 0x08: // Backspace / DEL
+			r.lastPasteWasCR = false
 			if !r.inAltScreen && r.cursor > 0 && len(r.buf) > 0 {
 				r.buf = append(r.buf[:r.cursor-1], r.buf[r.cursor:]...)
 				r.cursor--
@@ -326,36 +356,45 @@ func (r *CommandRecorder) FeedInput(data []byte) []string {
 			r.cursor = 0
 			r.dirtyHist = false
 			r.awaitingSecret = false
+			r.inBracketedPaste = false
+			r.lastPasteWasCR = false
 
 		case 0x15: // Ctrl+U (delete to start of line)
+			r.lastPasteWasCR = false
 			if !r.dirtyHist && r.cursor > 0 {
 				r.buf = r.buf[r.cursor:]
 				r.cursor = 0
 			}
 
 		case 0x0b: // Ctrl+K (delete to end of line)
+			r.lastPasteWasCR = false
 			if r.cursor < len(r.buf) {
 				r.buf = r.buf[:r.cursor]
 			}
 
 		case 0x17: // Ctrl+W (delete previous word)
+			r.lastPasteWasCR = false
 			r.deletePrevWord()
 
 		case 0x01: // Ctrl+A (Home)
+			r.lastPasteWasCR = false
 			r.cursor = 0
 
 		case 0x05: // Ctrl+E (End)
+			r.lastPasteWasCR = false
 			r.cursor = len(r.buf)
 
 		case '\t':
+			r.lastPasteWasCR = false
 			// Preserve leading tab when part of a pasted line (HISTCONTROL=ignorespace),
 			// while ignoring standalone interactive Tab completion keystrokes.
-			if !r.inAltScreen && len(r.buf) == 0 && len(s) > 0 {
+			if !r.inAltScreen && (r.inBracketedPaste || (len(r.buf) == 0 && i < len(data))) {
 				r.insertRune('\t')
 			}
 			continue
 
 		default:
+			r.lastPasteWasCR = false
 			if rn >= 0x20 {
 				r.insertRune(rn)
 			}
@@ -423,6 +462,12 @@ func isEscapeSequenceDone(seq string) bool {
 
 func (r *CommandRecorder) handleEscape(seq string) {
 	switch seq {
+	case "[200~":
+		r.inBracketedPaste = true
+		r.lastPasteWasCR = false
+	case "[201~":
+		r.inBracketedPaste = false
+		r.lastPasteWasCR = false
 	case "[D", "OD": // Left arrow
 		if r.cursor > 0 {
 			r.cursor--
