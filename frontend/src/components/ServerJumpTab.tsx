@@ -18,10 +18,6 @@ export const ServerJumpTab: React.FC<Props> = ({
   onChange,
 }) => (
   <div className="space-y-4">
-    <div className="p-3 rounded-xl bg-amber-500/[0.08] border border-amber-500/20 text-xs text-amber-200/90 leading-relaxed">
-      通过跳板机 (Bastion / ProxyJump) 建立加密 SSH 隧道中转到目标机器，适合访问内网机器或线路不佳的海外节点（支持选择已保存服务器形成多级跳板链）。
-    </div>
-
     <div>
       <label className="block text-xs text-ag-muted mb-1.5">跳板机模式</label>
       <div className="grid grid-cols-3 gap-2">
@@ -77,9 +73,6 @@ export const ServerJumpTab: React.FC<Props> = ({
             </option>
           ))}
         </select>
-        <p className="text-[11px] text-ag-subtle mt-1.5">
-          提示：如果所选跳板机自身也配置了代理或上一级跳板机，连接时会自动按完整链路中转。
-        </p>
       </div>
     )}
 
@@ -164,13 +157,13 @@ export const ServerJumpTab: React.FC<Props> = ({
               )}
               {sshKeys.map((k) => (
                 <option key={k.id} value={k.id}>
-                  {k.name} ({k.keyType})
+                  {k.name}
                 </option>
               ))}
             </select>
             {!form.jumpHost.sshKeyId && (form.jumpHost.authType === 'key' || (editingServer?.jumpHost?.mode === 'custom' && (editingServer.jumpHost.authType === 'key' || editingServer.jumpHost.authType === 'both'))) && (
               <p className="text-[11px] text-amber-300/90 mt-1">
-                未关联跳板机密钥（若原密钥已删除，请重新选择）
+                未关联跳板机密钥
               </p>
             )}
           </div>
@@ -230,7 +223,7 @@ export const ServerJumpTab: React.FC<Props> = ({
             onChange={(e) => onChange({ ...form, jumpHost: { ...form.jumpHost, useMainProxy: e.target.checked } })}
             className="rounded border-ag-border bg-[#0d1017] accent-indigo-500"
           />
-          连接此自定义跳板机时，同时走上面配置的代理通道
+          使用前置代理
         </label>
       </div>
     )}
