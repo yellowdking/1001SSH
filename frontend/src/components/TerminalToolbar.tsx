@@ -16,6 +16,28 @@ interface Props {
   onToggleRightDrawer: (mode: 'history' | 'shortcuts') => void
 }
 
+function formatViaBadge(raw?: string): string {
+  if (!raw) return ''
+  const parts = raw
+    .split('→')
+    .map((seg) => seg.trim())
+    .filter(Boolean)
+    .map((seg) => {
+      if (/^(?:SOCKS5|HTTP)\b/i.test(seg) || seg === '代理') return '代理'
+      const jumpMatch = /^跳板\((.+)\)$/.exec(seg)
+      if (jumpMatch) {
+        const inner = jumpMatch[1].trim()
+        return /:\d+$/.test(inner) ? '跳板' : `跳板 · ${inner}`
+      }
+      return seg
+    })
+  const deduped: string[] = []
+  for (const p of parts) {
+    if (deduped[deduped.length - 1] !== p) deduped.push(p)
+  }
+  return deduped.join(' → ')
+}
+
 export const TerminalToolbar: React.FC<Props> = React.memo(({
   session,
   autocompleteEnabled,
@@ -34,6 +56,7 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
       : session.status === 'connecting'
       ? 'bg-amber-400 animate-pulse'
       : 'bg-rose-400'
+  const viaBadge = formatViaBadge(session.viaSummary)
 
   return (
     <div className="h-9 px-3 border-b border-ag-border bg-[#0f1219] flex items-center justify-between gap-2 text-xs shrink-0">
@@ -42,10 +65,10 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
         <span className="font-mono text-ag-text truncate">
           {session.username}@{session.host}:{session.port}
         </span>
-        {session.viaSummary && (
-          <span className="hidden md:inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-amber-500/[0.12] text-amber-300 border border-amber-500/20 truncate max-w-[260px]">
+        {viaBadge && (
+          <span className="hidden md:inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-amber-500/[0.12] text-amber-300 border border-amber-500/20 truncate max-w-[240px]">
             <Waypoints className="w-3 h-3 shrink-0" />
-            {session.viaSummary}
+            {viaBadge}
           </span>
         )}
       </div>
@@ -86,7 +109,7 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
 
         <button
           onClick={onToggleSftp}
-          title="展开/收起 SFTP 文件管理面板"
+          title="文件管理"
           className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border transition ${
             showSftp
               ? 'bg-sky-500/15 border-sky-500/35 text-sky-300'
@@ -99,7 +122,7 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
 
         <button
           onClick={() => onToggleRightDrawer('shortcuts')}
-          title="快捷命令面板"
+          title="快捷命令"
           className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border transition ${
             rightDrawer === 'shortcuts'
               ? 'bg-violet-500/15 border-violet-500/35 text-violet-300'
@@ -112,7 +135,7 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
 
         <button
           onClick={() => onToggleRightDrawer('history')}
-          title="命令记录面板（可勾选保存为快捷方式）"
+          title="命令记录"
           className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border transition ${
             rightDrawer === 'history'
               ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
