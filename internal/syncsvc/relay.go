@@ -190,11 +190,11 @@ func FormatSyncError(err error) error {
 	case envelope.ErrCodeURIInvalid:
 		return fmt.Errorf("同步链接或中继地址格式无效: %s", safeMsg)
 	case envelope.ErrCodeTLSPinMismatch:
-		return errors.New("中继服务器 TLS 证书指纹不匹配")
+		return errors.New("中继证书不匹配")
 	case envelope.ErrCodeTLSCertInvalid:
-		return fmt.Errorf("中继服务器 TLS 证书无效或已过期: %s", safeMsg)
+		return fmt.Errorf("中继证书无效或已过期: %s", safeMsg)
 	case envelope.ErrCodeAuthFailed:
-		return errors.New("中继访问密钥 (#k=) 验证失败，请检查自定义中继配置")
+		return errors.New("中继密钥验证失败")
 	case envelope.ErrCodeRelayUnreachable:
 		return fmt.Errorf("无法连接到同步中继服务器: %s", safeMsg)
 	case envelope.ErrCodeSASMismatch:
@@ -204,13 +204,13 @@ func FormatSyncError(err error) error {
 	case envelope.ErrCodeHandshakeTimeout, envelope.ErrCodePipePeerTimeout:
 		return errors.New("等待对端响应超时，请确认双方同时在线后重试")
 	case envelope.ErrCodeSpoolDisabled:
-		return errors.New("当前中继未开启离线暂存信箱 (--spool=off)，请改用实时直传")
+		return errors.New("当前中继不支持离线暂存，请改用直传")
 	case envelope.ErrCodeOfflineQuotaExceeded:
 		return errors.New("离线暂存信箱配额已满或数据超限，请清理收件箱或改用实时直传")
 	case envelope.ErrCodeDeviceUntrusted:
 		return errors.New("该设备未配对或已被吊销信任，请重新绑定设备")
 	case envelope.ErrCodeMsgReplayDetected:
-		return errors.New("检测到重复或过期的同步数据包（防重放保护已拦截）")
+		return errors.New("同步数据包已过期或重复")
 	case envelope.ErrCodeRateLimited:
 		return errors.New("中继请求过于频繁，请稍后再试")
 	case envelope.ErrCodeNotFound:
