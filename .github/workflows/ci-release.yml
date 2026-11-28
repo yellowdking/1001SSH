@@ -64,6 +64,10 @@ jobs:
           echo "version=$v" >> $env:GITHUB_OUTPUT
           echo "tag=v$v" >> $env:GITHUB_OUTPUT
 
+      - name: Check Version Consistency
+        shell: pwsh
+        run: python scripts/sync_version.py --check
+
       - name: Install Frontend Dependencies
         working-directory: frontend
         run: npm install --no-audit --no-fund
@@ -171,8 +175,13 @@ jobs:
         working-directory: frontend
         run: npm run build
 
-      - name: Go Vet (macOS)
-        run: go vet ./...
+      - name: Check Version Consistency
+        run: python3 scripts/sync_version.py --check
+
+      - name: Go Vet & Unit Tests (macOS)
+        run: |
+          go vet ./...
+          go test -count=1 ./...
 
       - name: Cache Wails CLI
         uses: actions/cache@v4

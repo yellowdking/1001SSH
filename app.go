@@ -58,6 +58,7 @@ func NewApp() *App {
 		},
 		app.buildSyncPreview,
 	)
+	app.syncMgr.SetPreviewDiscarder(app.ClearSyncPreview)
 	return app
 }
 
@@ -134,7 +135,7 @@ func (a *App) readyDeps() (*vault.Store, *sshclient.Manager, context.Context, er
 		return nil, nil, nil, errors.New("应用正在关闭")
 	}
 	if initErr != nil {
-		return nil, nil, nil, fmt.Errorf("加密保险库初始化失败: %w", initErr)
+		return nil, nil, nil, fmt.Errorf("配置初始化失败: %w", initErr)
 	}
 	if store == nil || sshMgr == nil {
 		return nil, nil, nil, errors.New("应用尚未初始化完成")
@@ -179,22 +180,26 @@ func (a *App) UnlockVault(password string) error {
 	return store.Unlock(password)
 }
 
-// LockVault immediately terminates active shortcut runners, sync flows, and SSH/SFTP sessions,
-// flushes dirty vault state, and zeroes decrypted secrets from memory.
+// LockVault immediately locks the vault store first (gating all new RPCs and wiping
+// decrypted secrets from memory), then terminates active shortcut runners, sync flows,
+// and SSH/SFTP sessions.
 func (a *App) LockVault() error {
 	store, sshMgr, _, err := a.readyDeps()
 	if err != nil {
 		return err
 	}
-	if !store.LockState().HasPassword {
-		return store.Lock()
+	if err := store.Lock(); err != nil {
+		return err
 	}
 	a.cancelAllShortcutRuns()
 	a.cancelAllSyncOnLock()
 	if sshMgr != nil {
 		sshMgr.CloseAll()
 	}
-	return store.Lock()
+	if a.syncCache != nil {
+		a.syncCache.clear("")
+	}
+	return nil
 }
 
 func (a *App) SetVaultPassword(currentPassword, newPassword string) error {
@@ -440,7 +445,7 @@ func (a *App) DeleteSSHKey(id string) error {
 	return store.DeleteSSHKey(id)
 }
 
-func (a *App) DeploySSHKeyToServers(keyID string, serverIDs []string, bindAsAuth bool) ([]models.KeyDeployResult, error) {
+func (a *App) DeploySSHKeyToServers(keyID string, serverIDs []string, newPort int) ([]models.KeyDeployResult, error) {
 	_, sshMgr, ctx, err := a.unlockedDeps()
 	if err != nil {
 		return nil, err
@@ -448,5 +453,5 @@ func (a *App) DeploySSHKeyToServers(keyID string, serverIDs []string, bindAsAuth
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return sshMgr.DeploySSHKeyToServers(ctx, keyID, serverIDs, bindAsAuth)
+	return sshMgr.DeploySSHKeyToServers(ctx, keyID, serverIDs, newPort)
 }
