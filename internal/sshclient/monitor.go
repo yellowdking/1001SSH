@@ -1,7 +1,6 @@
 package sshclient
 
 import (
-	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -81,17 +80,8 @@ func (m *Manager) GetSessionMetrics(sessionID string) (models.HostMetrics, error
 	latencyMs := time.Since(pingStart).Milliseconds()
 
 	cmd := buildLinuxMetricsCmd(cachedCores <= 0, gpuChecked, hasGPU)
-	execCtx, cancelExec := context.WithCancel(context.Background())
+	execCtx, cancelExec := m.sessionExecContext(sessionID, metricsExecTimeout)
 	defer cancelExec()
-	if stopCh != nil {
-		go func() {
-			select {
-			case <-stopCh:
-				cancelExec()
-			case <-execCtx.Done():
-			}
-		}()
-	}
 	out, runErr := runSSHExec(execCtx, client.Client, cmd, metricsExecTimeout, false)
 	if runErr != nil {
 		return models.HostMetrics{SessionID: sessionID, LatencyMs: latencyMs}, runErr
@@ -223,8 +213,9 @@ func parseCPULine(line string) (*cpuSample, bool) {
 	if len(f) < 5 || f[0] != "cpu" {
 		return nil, false
 	}
+	limit := min(len(f), 9)
 	var total, idle uint64
-	for i := 1; i < len(f); i++ {
+	for i := 1; i < limit; i++ {
 		v, _ := strconv.ParseUint(f[i], 10, 64)
 		total += v
 		if i == 4 || i == 5 {

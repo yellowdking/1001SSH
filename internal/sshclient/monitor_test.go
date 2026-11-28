@@ -81,6 +81,16 @@ cpu  700 0 400 400 0 0 0 0
 	if m3.DiskMount != "/mnt/My External Drive" || m3.DiskPercent != 91 {
 		t.Fatalf("expected disk mount with spaces preserved, got mount=%q pct=%.1f", m3.DiskMount, m3.DiskPercent)
 	}
+
+	// Verify /proc/stat 10-column VM lines do NOT double-count guest (f[9]) and guest_nice (f[10]).
+	vmS1, ok1 := parseCPULine("cpu  1000 100 200 8700 0 0 0 0 500 50")
+	vmS2, ok2 := parseCPULine("cpu  1500 100 200 9200 0 0 0 0 900 50")
+	if !ok1 || !ok2 || vmS1.total != 10000 || vmS2.total != 11000 {
+		t.Fatalf("expected guest/guest_nice excluded from total: s1=%+v s2=%+v", vmS1, vmS2)
+	}
+	if pct := computeCPUPercent(vmS2, vmS1); math.Abs(pct-50.0) > 0.1 {
+		t.Fatalf("expected 50%% VM CPU without guest double-counting, got %.2f%%", pct)
+	}
 }
 
 func TestBuildLinuxMetricsCmdCaching(t *testing.T) {
