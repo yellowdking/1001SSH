@@ -468,7 +468,7 @@ func TestSFTPDownloadPackedUnblocksOnTimeoutAndEarlyUnpackError(t *testing.T) {
 
 	sink1 := &captureSink{}
 	m1 := NewManager(nil, sink1)
-	m1.sessions["s1"] = &sessionState{dialRes: &DialResult{Client: cli1}, stopCh: make(chan struct{})}
+	m1.sessions["s1"] = &sessionState{dialRes: &DialResult{Client: cli1}, stopCh: make(chan struct{}), sshSameFSChecked: true, sshSameFS: true}
 
 	start := time.Now()
 	_, err := m1.SFTPDownloadPacked("s1", "/var/log/app", t.TempDir())
@@ -490,7 +490,7 @@ func TestSFTPDownloadPackedUnblocksOnTimeoutAndEarlyUnpackError(t *testing.T) {
 	var gotKill atomic.Bool
 	cli2 := startStallingExecServer(t, evilTar.Bytes(), &gotKill)
 	m2 := NewManager(nil, nil)
-	m2.sessions["s2"] = &sessionState{dialRes: &DialResult{Client: cli2}, stopCh: make(chan struct{})}
+	m2.sessions["s2"] = &sessionState{dialRes: &DialResult{Client: cli2}, stopCh: make(chan struct{}), sshSameFSChecked: true, sshSameFS: true}
 
 	start2 := time.Now()
 	_, err2 := m2.SFTPDownloadPacked("s2", "/var/log/app", t.TempDir())
