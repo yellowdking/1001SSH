@@ -40,7 +40,7 @@ func TestUnpackTarStreamAndPathTraversalGuard(t *testing.T) {
 		t.Fatal("expected traversal path to be rejected")
 	}
 
-	// Drive/root, backslash traversal, NTFS ADS & invalid Windows filename char checks
+	// Drive/root, backslash traversal, OS-aware filename & Windows device checks
 	if runtime.GOOS == "windows" {
 		if got, err := safeJoinLocal(`C:\`, "proj/app.conf"); err != nil || got != `C:\proj\app.conf` {
 			t.Fatalf("safeJoinLocal on Windows drive root failed: got=%q err=%v", got, err)
@@ -50,7 +50,7 @@ func TestUnpackTarStreamAndPathTraversalGuard(t *testing.T) {
 			t.Fatalf("safeJoinLocal on POSIX root failed: got=%q err=%v", got, err)
 		}
 	}
-	for _, bad := range []string{
+	for _, badWin := range []string{
 		`..\..\evil.txt`,
 		`D:evil.txt`,
 		"bad\x00name",
@@ -63,10 +63,63 @@ func TestUnpackTarStreamAndPathTraversalGuard(t *testing.T) {
 		"dir/a>b.txt",
 		"dir/a|b.txt",
 		"dir/ctrl\x07.txt",
+		"dir/NUL.txt",
+		"dir/con",
+		"dir/COM1.log",
+		"dir/lpt9",
+		"dir/trailing.",
+		"dir/trailing ",
 	} {
-		if _, err := safeJoinLocal(dest, bad); err == nil {
-			t.Fatalf("expected unsafe path %q to be rejected", bad)
+		if _, err := safeJoinLocalForGOOS("windows", dest, badWin); err == nil {
+			t.Fatalf("expected Windows unsafe path %q to be rejected", badWin)
 		}
+	}
+	// macOS / Linux must allow legal POSIX colons while still rejecting traversal and control chars.
+	for _, okPosix := range []string{
+		"logs/2026-01-01T12:00:00Z.log",
+		"dir/sha256:abc",
+		"Maildir/cur/170000.M1:2,S",
+		"man3/Foo::Bar.3pm",
+	} {
+		if _, err := safeJoinLocalForGOOS("darwin", dest, okPosix); err != nil {
+			t.Fatalf("expected POSIX colon filename %q allowed on darwin, got: %v", okPosix, err)
+		}
+	}
+	for _, badPosix := range []string{
+		"../../evil.txt",
+		`..\..\evil.txt`,
+		"bad\x00name",
+		"dir/ctrl\x07.txt",
+	} {
+		if _, err := safeJoinLocalForGOOS("darwin", dest, badPosix); err == nil {
+			t.Fatalf("expected unsafe POSIX path %q rejected on darwin", badPosix)
+		}
+	}
+
+	// Preserve 0755 executable bit and unlink pre-existing symlink before creating file
+	var execBuf bytes.Buffer
+	twExec := tar.NewWriter(&execBuf)
+	_ = twExec.WriteHeader(&tar.Header{Name: "bin/run.sh", Typeflag: tar.TypeReg, Size: 9, Mode: 0o755})
+	_, _ = twExec.Write([]byte("#!/bin/sh"))
+	_ = twExec.Close()
+	execDest := t.TempDir()
+	outsideVictim := filepath.Join(t.TempDir(), "victim.txt")
+	_ = os.WriteFile(outsideVictim, []byte("DO_NOT_OVERWRITE"), 0o644)
+	_ = os.MkdirAll(filepath.Join(execDest, "bin"), 0o755)
+	targetRunSh := filepath.Join(execDest, "bin", "run.sh")
+	if symErr := os.Symlink(outsideVictim, targetRunSh); symErr != nil {
+		_ = os.WriteFile(targetRunSh, []byte("OLD_REGULAR"), 0o644)
+	}
+	if _, err := unpackTarStream(&execBuf, execDest); err != nil {
+		t.Fatalf("unpackTarStream exec/symlink test failed: %v", err)
+	}
+	if victimBytes, _ := os.ReadFile(outsideVictim); string(victimBytes) != "DO_NOT_OVERWRITE" {
+		t.Fatalf("unpackTarStream followed pre-existing local symlink and overwrote outside file!")
+	}
+	if st, err := os.Lstat(filepath.Join(execDest, "bin", "run.sh")); err != nil || st.Mode()&os.ModeSymlink != 0 {
+		t.Fatalf("expected regular file replacing symlink, st=%+v err=%v", st, err)
+	} else if runtime.GOOS != "windows" && st.Mode().Perm()&0o111 == 0 {
+		t.Fatalf("expected executable permission preserved, got %o", st.Mode().Perm())
 	}
 
 	// Partial file cleanup on truncated tar copy error
@@ -189,8 +242,10 @@ func TestSFTPCompressEmptyDirAndExtractTreeCacheInvalidation(t *testing.T) {
 	})
 	m := NewManager(nil, nil)
 	s := &sessionState{
-		dialRes: &DialResult{Client: cli},
-		stopCh:  make(chan struct{}),
+		dialRes:          &DialResult{Client: cli},
+		stopCh:           make(chan struct{}),
+		sshSameFSChecked: true,
+		sshSameFS:        true,
 		dirCache: map[string]dirCacheEntry{
 			"/":           {entries: nil},
 			"/work":       {entries: nil},
@@ -200,6 +255,33 @@ func TestSFTPCompressEmptyDirAndExtractTreeCacheInvalidation(t *testing.T) {
 		},
 	}
 	m.sessions["s1"] = s
+
+	// Verify chrooted SFTP (sshSameFS=false) blocks Extract, Compress, and DownloadPacked!
+	m.sessions["s-chroot"] = &sessionState{
+		dialRes:          &DialResult{Client: cli},
+		stopCh:           make(chan struct{}),
+		sshSameFSChecked: true,
+		sshSameFS:        false,
+		sftpClient:       nil,
+	}
+	chrootCli := startMockSSHSFTPServer(t, &mFS{m: map[string]*mNode{"/": {"/", "", os.ModeDir | 0o755}}}, func(cmd string) (string, uint32) {
+		if strings.Contains(cmd, "pwd -P") {
+			return "/home/jail\n", 0
+		}
+		t.Errorf("unexpected SSH exec command on chrooted SFTP session: %s", cmd)
+		return "", 1
+	})
+	m.sessions["s-chroot"].dialRes = &DialResult{Client: chrootCli}
+	m.sessions["s-chroot"].sshSameFSChecked = false
+	if _, err := m.SFTPCompress("s-chroot", "/upload", []string{"a"}, "tar.gz"); err == nil {
+		t.Fatal("expected SFTPCompress rejected on chrooted SFTP")
+	}
+	if _, err := m.SFTPExtractArchive("s-chroot", "/upload/a.tar.gz"); err == nil {
+		t.Fatal("expected SFTPExtractArchive rejected on chrooted SFTP")
+	}
+	if _, err := m.SFTPDownloadPacked("s-chroot", "/upload/dir", t.TempDir()); err == nil {
+		t.Fatal("expected SFTPDownloadPacked rejected on chrooted SFTP")
+	}
 
 	if _, err := m.SFTPCompress("s1", "", []string{"foo"}, "tar.gz"); err != nil {
 		t.Fatalf("SFTPCompress with empty dir failed: %v", err)
