@@ -214,7 +214,7 @@ func (s *Store) SaveServer(req models.ServerSaveRequest) (models.ServerView, err
 	}
 
 	if strings.TrimSpace(req.Host) == "" {
-		return models.ServerView{}, errors.New("服务器地址 (IP / 域名) 不能为空")
+		return models.ServerView{}, errors.New("主机地址不能为空")
 	}
 	jumpMode := models.JumpMode(strings.ToLower(strings.TrimSpace(string(req.JumpHost.Mode))))
 	jumpServerID := strings.TrimSpace(req.JumpHost.ServerID)
@@ -357,6 +357,37 @@ func (s *Store) BindSSHKeyToServer(serverID, keyID string) error {
 				s.data.Servers[i].AuthType = models.AuthBoth
 			} else {
 				s.data.Servers[i].AuthType = models.AuthKey
+			}
+			s.data.Servers[i].UpdatedAt = time.Now()
+			if err := s.saveLocked(); err != nil {
+				s.data.Servers[i] = prev
+				return err
+			}
+			return nil
+		}
+	}
+	return fmt.Errorf("服务器不存在: %s", serverID)
+}
+
+// ApplyHardenedKeyDeploy binds keyID, switches AuthType to AuthKey, clears any
+// stored plaintext server password, optionally updates Port (1..65535), and persists atomically.
+func (s *Store) ApplyHardenedKeyDeploy(serverID, keyID string, newPort int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return errVaultClosed
+	}
+	if s.locked {
+		return errors.New("配置文件已锁定")
+	}
+	for i := range s.data.Servers {
+		if s.data.Servers[i].ID == serverID {
+			prev := s.data.Servers[i]
+			s.data.Servers[i].SSHKeyID = keyID
+			s.data.Servers[i].AuthType = models.AuthKey
+			s.data.Servers[i].Password = ""
+			if newPort >= 1 && newPort <= 65535 {
+				s.data.Servers[i].Port = newPort
 			}
 			s.data.Servers[i].UpdatedAt = time.Now()
 			if err := s.saveLocked(); err != nil {
