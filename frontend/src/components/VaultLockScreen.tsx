@@ -41,10 +41,7 @@ export const VaultLockScreen: React.FC<VaultLockScreenProps> = ({ vaultPath, onU
           <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500/25 to-violet-500/25 border border-indigo-400/35 flex items-center justify-center shadow-glow">
             <Terminal className="w-6 h-6 text-indigo-300" />
           </div>
-          <div>
-            <h1 className="text-base font-semibold text-ag-text tracking-tight">GravitySSH 已锁定</h1>
-            <p className="text-xs text-ag-muted mt-1">请输入自定义加密密码以解锁本地配置</p>
-          </div>
+          <h1 className="text-base font-semibold text-ag-text tracking-tight">GravitySSH 已锁定</h1>
         </div>
 
         <form onSubmit={handleUnlock} className="space-y-3.5">
@@ -55,7 +52,7 @@ export const VaultLockScreen: React.FC<VaultLockScreenProps> = ({ vaultPath, onU
               autoFocus
               disabled={busy}
               className="ag-input pl-9 pr-9 font-mono"
-              placeholder="输入加密密码"
+              placeholder="输入密码"
               value={password}
               onChange={(e) => {
                 setPassword(e.target.value)
