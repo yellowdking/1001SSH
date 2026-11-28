@@ -106,7 +106,8 @@ export function sanitizePasteText(raw: string): string {
     .replace(/\r/g, '\n')
 }
 
-export function formatBytes(bytes: number): string {
+export function formatBytes(bytes?: number): string {
+  if (!bytes || bytes <= 0) return '0 B'
   if (bytes < 1024) return `${bytes} B`
   const units = ['KB', 'MB', 'GB', 'TB']
   let val = bytes / 1024

@@ -46,8 +46,8 @@ export const api = {
   generateSSHKey: (name: string, algo: string, pass: string, comment: string) =>
     callGo<SSHKeyMeta>('GenerateSSHKey', name, algo, pass, comment),
   deleteSSHKey: (id: string) => callGo<void>('DeleteSSHKey', id),
-  deploySSHKeyToServers: (keyId: string, serverIds: string[], bindAsAuth: boolean) =>
-    callGo<KeyDeployResult[]>('DeploySSHKeyToServers', keyId, serverIds, bindAsAuth),
+  deploySSHKeyToServers: (keyId: string, serverIds: string[], newPort: number) =>
+    callGo<KeyDeployResult[]>('DeploySSHKeyToServers', keyId, serverIds, newPort),
   connectServer: (serverId: string, cols: number, rows: number) =>
     callGo<SessionInfo>('ConnectServer', serverId, cols, rows),
   disconnectSession: (sessionId: string) => callGo<void>('DisconnectSession', sessionId),

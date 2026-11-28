@@ -72,6 +72,19 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
     void api.resizeTerminal(sessionId, cols, rows).catch(() => {})
   }, [sessionId])
 
+  const focusAfterPaste = useCallback((t: Terminal) => {
+    if (cRef.current.active && !isTerminalFocusBlocked(t.textarea)) {
+      t.focus()
+    } else {
+      requestAnimationFrame(() => {
+        const curTerm = termRef.current
+        if (curTerm && cRef.current.active && !isTerminalFocusBlocked(curTerm.textarea)) {
+          curTerm.focus()
+        }
+      })
+    }
+  }, [])
+
   const doPaste = useCallback((raw: string, guarded: boolean) => {
     const t = termRef.current
     const s = sanitizePasteText(raw)
@@ -85,19 +98,31 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
       }
     }
     t.paste(s)
-    if (cRef.current.active && !isTerminalFocusBlocked(t.textarea)) {
-      t.focus()
-    } else {
-      requestAnimationFrame(() => {
-        const curTerm = termRef.current
-        if (curTerm && cRef.current.active && !isTerminalFocusBlocked(curTerm.textarea)) {
-          curTerm.focus()
-        }
-      })
-    }
-  }, [])
+    focusAfterPaste(t)
+  }, [focusAfterPaste])
   const commitPaste = useCallback((r: string) => doPaste(r, false), [doPaste])
   const pasteText = useCallback((r: string) => doPaste(r, true), [doPaste])
+  const fillInput = useCallback((raw: string) => {
+    const t = termRef.current
+    const s = sanitizePasteText(raw).replace(/\n+$/, '')
+    if (!t || !s) return
+    const bracketed = Boolean(t.modes.bracketedPasteMode)
+    // Non-executing fill MUST NEVER silently send \r for lines 1..N-1 when remote bracketed paste is off,
+    // even if global pasteGuardEnabled was disabled by the user.
+    if (!bracketed && s.includes('\n')) {
+      cRef.current.onPasteGuard(s, false)
+      return
+    }
+    if (sRef.current.pasteGuardEnabled) {
+      const c = inspectPasteSafety(s, bracketed)
+      if (c.needsConfirm) {
+        cRef.current.onPasteGuard(s, bracketed)
+        return
+      }
+    }
+    t.paste(s)
+    focusAfterPaste(t)
+  }, [focusAfterPaste])
 
   const syncSize = useCallback(() => {
     const f = fitRef.current
@@ -383,5 +408,5 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
     }
   }, [active, showSftp, rightDrawer, settings.monitorBarEnabled, syncSize])
 
-  return { containerRef, termRef, searchAddonRef, pasteText, commitPaste }
+  return { containerRef, termRef, searchAddonRef, pasteText, fillInput, commitPaste }
 }
