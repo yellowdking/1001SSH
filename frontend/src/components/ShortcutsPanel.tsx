@@ -140,7 +140,7 @@ export const ShortcutsPanel: React.FC<ShortcutsPanelProps> = React.memo(({
       <div className={`flex-1 overflow-y-auto p-3 ${compact ? 'space-y-2' : 'grid grid-cols-1 md:grid-cols-2 gap-3 content-start max-w-5xl w-full mx-auto'}`}>
         {filtered.length === 0 ? (
           <div className="col-span-full py-14 text-center text-xs text-ag-subtle">
-            没有找到快捷命令，您可以点击右上角新建、导入「运维模板」，或从「命令历史」勾选保存
+            暂无快捷命令
           </div>
         ) : (
           filtered.map((sc) => (
