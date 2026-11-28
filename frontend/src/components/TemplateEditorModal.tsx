@@ -99,7 +99,7 @@ export const TemplateEditorModal: React.FC<Props> = ({ open, initial, saving, on
 
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="text-xs text-ag-muted">脚本内容（支持多行命令）*</label>
+              <label className="text-xs text-ag-muted">脚本内容 *</label>
               <span className="text-[11px] font-mono text-ag-subtle">{lineCount} 行</span>
             </div>
             <textarea
