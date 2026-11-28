@@ -278,6 +278,12 @@ func (s *Store) mergeServers(incoming []models.ServerConfig, keyMap map[string]s
 }
 
 func breakJumpCycles(servers []models.ServerConfig, indices []int) {
+	existing := make(map[string]bool, len(servers))
+	for _, s := range servers {
+		if s.ID != "" {
+			existing[s.ID] = true
+		}
+	}
 	for _, idx := range indices {
 		if idx < 0 || idx >= len(servers) {
 			continue
@@ -287,7 +293,7 @@ func breakJumpCycles(servers []models.ServerConfig, indices []int) {
 			continue
 		}
 		jumpID := strings.TrimSpace(srv.JumpHost.ServerID)
-		if jumpID == "" || jumpID == srv.ID || hasJumpCycle(servers, srv.ID, jumpID) {
+		if jumpID == "" || jumpID == srv.ID || !existing[jumpID] || hasJumpCycle(servers, srv.ID, jumpID) {
 			srv.JumpHost.Mode = models.JumpNone
 			srv.JumpHost.ServerID = ""
 		}
@@ -364,21 +370,47 @@ func (s *Store) mergeTemplates(incoming []models.BuiltinTemplate, sum *models.Sy
 }
 
 func sanitizeKeys(in []models.SSHKeyRecord) []models.SSHKeyRecord {
+	keys, _, _ := sanitizeKeysWithMap(in)
+	return keys
+}
+
+func sanitizeKeysWithMap(in []models.SSHKeyRecord) ([]models.SSHKeyRecord, map[string]string, map[string]bool) {
 	seenID := make(map[string]bool, len(in))
+	byFP := make(map[string]string, len(in))
+	keyMap := make(map[string]string, len(in))
+	validIDs := make(map[string]bool, len(in))
 	out := make([]models.SSHKeyRecord, 0, len(in))
 	for _, rawKey := range in {
+		origID := strings.TrimSpace(rawKey.ID)
 		k, hasPEM, ok := sanitizeIncomingSSHKey(rawKey)
 		if !ok || !hasPEM {
 			continue
 		}
-		k.ID = recordIDOrNew(k.ID)
+		if k.Fingerprint != "" {
+			if existingID, dupFP := byFP[k.Fingerprint]; dupFP {
+				if origID != "" {
+					keyMap[origID] = existingID
+				}
+				continue
+			}
+		}
+		k.ID = recordIDOrNew(origID)
 		if seenID[k.ID] {
 			k.ID = uuid.NewString()
 		}
 		seenID[k.ID] = true
+		validIDs[k.ID] = true
+		if k.Fingerprint != "" {
+			byFP[k.Fingerprint] = k.ID
+		}
+		if origID != "" {
+			if _, exists := keyMap[origID]; !exists {
+				keyMap[origID] = k.ID
+			}
+		}
 		out = append(out, k)
 	}
-	return out
+	return out, keyMap, validIDs
 }
 
 func sanitizeServer(srv models.ServerConfig, defaultKeepAlive int) (models.ServerConfig, bool) {
@@ -390,12 +422,59 @@ func sanitizeServer(srv models.ServerConfig, defaultKeepAlive int) (models.Serve
 }
 
 func sanitizeServers(in []models.ServerConfig, defaultKeepAlive int) []models.ServerConfig {
+	return sanitizeServersWithMaps(in, defaultKeepAlive, nil, nil)
+}
+
+func sanitizeServersWithMaps(
+	in []models.ServerConfig,
+	defaultKeepAlive int,
+	keyMap map[string]string,
+	validKeyIDs map[string]bool,
+) []models.ServerConfig {
 	out := make([]models.ServerConfig, 0, len(in))
 	indices := make([]int, 0, len(in))
-	for _, srv := range in {
-		if clean, ok := sanitizeServer(srv, defaultKeepAlive); ok {
-			indices = append(indices, len(out))
-			out = append(out, clean)
+	seenID := make(map[string]bool, len(in))
+	srvIDMap := make(map[string]string, len(in))
+
+	for _, rawSrv := range in {
+		origID := strings.TrimSpace(rawSrv.ID)
+		clean, ok := sanitizeServer(rawSrv, defaultKeepAlive)
+		if !ok {
+			continue
+		}
+		if seenID[clean.ID] {
+			clean.ID = uuid.NewString()
+		}
+		seenID[clean.ID] = true
+		if origID != "" {
+			if _, exists := srvIDMap[origID]; !exists {
+				srvIDMap[origID] = clean.ID
+			}
+		}
+		if keyMap != nil {
+			clean.SSHKeyID = remapID(keyMap, clean.SSHKeyID)
+			clean.JumpHost.SSHKeyID = remapID(keyMap, clean.JumpHost.SSHKeyID)
+		}
+		if validKeyIDs != nil {
+			if clean.SSHKeyID != "" && !validKeyIDs[clean.SSHKeyID] {
+				clean.SSHKeyID = ""
+				if clean.AuthType == models.AuthKey || clean.AuthType == models.AuthBoth {
+					clean.AuthType = models.AuthPassword
+				}
+			}
+			if clean.JumpHost.SSHKeyID != "" && !validKeyIDs[clean.JumpHost.SSHKeyID] {
+				clean.JumpHost.SSHKeyID = ""
+				if clean.JumpHost.AuthType == models.AuthKey || clean.JumpHost.AuthType == models.AuthBoth {
+					clean.JumpHost.AuthType = models.AuthPassword
+				}
+			}
+		}
+		indices = append(indices, len(out))
+		out = append(out, clean)
+	}
+	for i := range out {
+		if out[i].JumpHost.Mode == models.JumpServer {
+			out[i].JumpHost.ServerID = remapID(srvIDMap, out[i].JumpHost.ServerID)
 		}
 	}
 	breakJumpCycles(out, indices)
