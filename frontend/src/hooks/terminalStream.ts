@@ -1,5 +1,6 @@
 export interface TerminalActions {
   pasteText: (text: string) => void
+  fillInput?: (text: string) => void
   resetInputLine: () => void
 }
 
