@@ -21,8 +21,12 @@ func TestCommandRecorderBasicAndEditing(t *testing.T) {
 	rec.Feed([]byte("wrong\x15systemctl status nginx\n"))
 	// Left arrow edit
 	rec.Feed([]byte("ls -l\x1b[Da\r"))
-	// Bracketed paste with multiple lines
-	rec.Feed([]byte("\x1b[200~apk update\napk add curl\n\x1b[201~"))
+	// Bracketed paste with multiple lines committed by Enter (plus aborted bracketed paste before it!)
+	rec.Feed([]byte("\x1b[20"))
+	rec.Feed([]byte("0~aborted line 1\naborted line 2\x1b[20"))
+	rec.Feed([]byte("1~\x03"))
+	rec.Feed([]byte("\x9b200~aborted-c1\nsecond\x9b201~\x03"))
+	rec.Feed([]byte("\x1b[200~apk update\r\napk add curl\n\x1b[201~\r"))
 	// Ctrl+W deletes previous word
 	rec.Feed([]byte("git checkout wrong\x17main\r"))
 
