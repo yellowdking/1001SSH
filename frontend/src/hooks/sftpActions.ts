@@ -72,8 +72,8 @@ export function createSftpActions(d: SftpActionDeps) {
     handleDownloadFolder: (entry: SFTPFileEntry) => withBusy(entry.path, async () => {
       try {
         const res = await api.sftpDownloadFolderDialog(d.sessionId, entry.path)
-        if (!res.cancelled) d.onToast(`已流式打包下载 ${entry.name}（共 ${res.fileCount || 0} 个文件）→ ${res.localDir}`)
-      } catch (err) { fail('打包下载失败', err) }
+        if (!res.cancelled) d.onToast(`已下载 ${entry.name} → ${res.localDir}`)
+      } catch (err) { fail('下载失败', err) }
     }),
     handleEditFile: (entry: SFTPFileEntry) => withBusy(entry.path, async () => {
       try {
@@ -98,7 +98,7 @@ export function createSftpActions(d: SftpActionDeps) {
       const dir = parentDirOf(entry.path, d.getCurrentPath())
       const choice = await d.prompt({
         title: `压缩 "${entry.name}"`,
-        message: '选择或输入压缩归档格式（仅支持 tar.gz 或 zip）：',
+        message: '压缩格式 (tar.gz / zip)',
         defaultValue: 'tar.gz',
         placeholder: 'tar.gz 或 zip',
         presets: ['tar.gz', 'zip'],
@@ -130,7 +130,7 @@ export function createSftpActions(d: SftpActionDeps) {
       } catch (err) { fail('同步权限失败', err) }
     }),
     handleExtract: (entry: SFTPFileEntry) => withBusy(entry.path, async () => {
-      d.onToast(`正在智能解压 ${entry.name}... 如缺少 unzip 将自动安装`)
+      d.onToast(`正在解压 ${entry.name}...`)
       try {
         const msg = await api.sftpExtractArchive(d.sessionId, entry.path)
         d.onToast(msg || `已解压 ${entry.name}`)

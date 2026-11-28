@@ -66,11 +66,11 @@ export const VaultPasswordSection: React.FC<Props> = ({
     setError('')
 
     if (action === 'set' || action === 'change') {
-      if (action === 'change' && !currentPwd) return setError('请输入当前加密密码')
+      if (action === 'change' && !currentPwd) return setError('请输入当前密码')
       if (!newPwd) return setError('请输入新密码')
       if (newPwd !== confirmPwd) return setError('两次输入的新密码不一致')
     } else if (action === 'remove') {
-      if (!currentPwd) return setError('请输入当前加密密码以确认移除')
+      if (!currentPwd) return setError('请输入当前密码')
     }
 
     busyRef.current = true
@@ -82,9 +82,9 @@ export const VaultPasswordSection: React.FC<Props> = ({
       await api.setVaultPassword(cur, next)
       onLockStateChanged()
       if (!mountedRef.current) return
-      if (action === 'set') onToast('已设置配置文件加密密码，下次启动时将要求解锁')
-      else if (action === 'change') onToast('配置文件加密密码已修改')
-      else onToast('已移除自定义密码，恢复默认自动加密')
+      if (action === 'set') onToast('已设置密码')
+      else if (action === 'change') onToast('密码已修改')
+      else onToast('已移除密码')
       reset(true)
     } catch (err) {
       if (mountedRef.current) setError(errMsg(err))
@@ -104,7 +104,7 @@ export const VaultPasswordSection: React.FC<Props> = ({
     onBusyChange?.(true)
     try {
       await api.lockVault()
-      if (mountedRef.current) onToast('保险库已锁定，所有活动连接已断开')
+      if (mountedRef.current) onToast('已锁定')
       if (onLocked) onLocked()
       else onLockStateChanged()
     } catch (err) {
@@ -138,7 +138,7 @@ export const VaultPasswordSection: React.FC<Props> = ({
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2 text-xs font-semibold text-emerald-300 uppercase tracking-wider">
           <Lock className="w-3.5 h-3.5" />
-          配置文件加密密码
+          解锁密码
         </div>
         <span
           className={`text-[11px] px-2 py-0.5 rounded border ${
@@ -147,7 +147,7 @@ export const VaultPasswordSection: React.FC<Props> = ({
               : 'bg-ag-elevated text-ag-muted border-ag-border'
           }`}
         >
-          {hasPassword ? '已设置自定义密码' : '默认自动加密'}
+          {hasPassword ? '已设置' : '未设置'}
         </span>
       </div>
 
@@ -194,7 +194,7 @@ export const VaultPasswordSection: React.FC<Props> = ({
               <div className="flex flex-wrap items-center gap-2">
                 {!hasPassword ? (
                   <button type="button" disabled={busy} onClick={() => setAction('set')} className="ag-btn-secondary text-xs py-1.5 px-3">
-                    <KeyRound className="w-3.5 h-3.5 text-indigo-400" />设置自定义加密密码
+                    <KeyRound className="w-3.5 h-3.5 text-indigo-400" />设置密码
                   </button>
                 ) : (
                   <>
@@ -232,7 +232,7 @@ export const VaultPasswordSection: React.FC<Props> = ({
                 autoFocus
                 disabled={busy}
                 className="ag-input font-mono text-xs py-1.5 disabled:opacity-60"
-                placeholder="输入当前加密密码"
+                placeholder="输入当前密码"
                 value={currentPwd}
                 onChange={(e) => { setCurrentPwd(e.target.value); setError('') }}
               />
