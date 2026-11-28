@@ -25,6 +25,7 @@ type DialResult struct {
 	Client      *ssh.Client
 	JumpClients []*ssh.Client
 	ViaSummary  string
+	PeerHostKey ssh.PublicKey
 	closeOnce   sync.Once
 }
 
@@ -45,7 +46,16 @@ func (d *DialResult) Close() {
 }
 
 func DialServer(ctx context.Context, cfg *models.ServerConfig, resolver CredentialResolver) (*DialResult, error) {
-	return dialServerRecursive(ctx, cfg, resolver, make(map[string]bool), 0)
+	return dialServerRecursive(ctx, cfg, resolver, make(map[string]bool), 0, nil)
+}
+
+func dialServerWithExpectedHostKey(
+	ctx context.Context,
+	cfg *models.ServerConfig,
+	resolver CredentialResolver,
+	expectedKey ssh.PublicKey,
+) (*DialResult, error) {
+	return dialServerRecursive(ctx, cfg, resolver, make(map[string]bool), 0, expectedKey)
 }
 
 func dialServerRecursive(
@@ -54,6 +64,7 @@ func dialServerRecursive(
 	resolver CredentialResolver,
 	visited map[string]bool,
 	depth int,
+	expectedKey ssh.PublicKey,
 ) (*DialResult, error) {
 	if cfg == nil {
 		return nil, errors.New("服务器配置为空")
@@ -77,6 +88,26 @@ func dialServerRecursive(
 	sshCfg, err := buildSSHClientConfig(cfg.Username, cfg.AuthType, cfg.Password, cfg.SSHKeyID, resolver, timeout, targetAddr)
 	if err != nil {
 		return nil, err
+	}
+
+	var peerHostKey ssh.PublicKey
+	if depth == 0 {
+		if expectedKey != nil {
+			if algos := expandHostKeyAlgorithms(expectedKey.Type()); len(algos) > 0 {
+				sshCfg.HostKeyAlgorithms = algos
+			}
+			sshCfg.HostKeyCallback = ssh.FixedHostKey(expectedKey)
+		}
+		baseCB := sshCfg.HostKeyCallback
+		sshCfg.HostKeyCallback = func(hostname string, remote net.Addr, key ssh.PublicKey) error {
+			if baseCB != nil {
+				if cbErr := baseCB(hostname, remote, key); cbErr != nil {
+					return cbErr
+				}
+			}
+			peerHostKey = key
+			return nil
+		}
 	}
 
 	var (
@@ -108,6 +139,7 @@ func dialServerRecursive(
 		Client:      client,
 		JumpClients: jumpClients,
 		ViaSummary:  strings.Join(viaParts, " → "),
+		PeerHostKey: peerHostKey,
 	}, nil
 }
 
@@ -131,7 +163,7 @@ func dialViaJumpServer(
 	for k, v := range visited {
 		nextVisited[k] = v
 	}
-	jumpRes, err := dialServerRecursive(ctx, jumpSrv, resolver, nextVisited, depth+1)
+	jumpRes, err := dialServerRecursive(ctx, jumpSrv, resolver, nextVisited, depth+1, nil)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("连接跳板机 [%s] 失败: %w", jumpSrv.Name, err)
 	}
