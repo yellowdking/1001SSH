@@ -188,6 +188,9 @@ func (m *Manager) makeInitiatorSASCallback(sess *flowSession, flowCtx context.Co
 		calls++
 		rem := max(1, 4-calls)
 		m.updateFlow(sess, func(st *models.SyncFlowStatus) bool {
+			if isTerminalFlowState(st.State) {
+				return false
+			}
 			st.State = "awaiting_sas_input"
 			st.SASAttemptsRemaining = rem
 			if calls > 1 {
@@ -200,6 +203,9 @@ func (m *Manager) makeInitiatorSASCallback(sess *flowSession, flowCtx context.Co
 		select {
 		case code := <-sess.sasInputCh:
 			m.updateFlow(sess, func(st *models.SyncFlowStatus) bool {
+				if isTerminalFlowState(st.State) {
+					return false
+				}
 				st.State = "transferring"
 				st.Message = ""
 				return true
@@ -214,6 +220,9 @@ func (m *Manager) makeInitiatorSASCallback(sess *flowSession, flowCtx context.Co
 func (m *Manager) makeResponderSASConfirmCallback(sess *flowSession, flowCtx context.Context) func(string) error {
 	return func(sas6 string) error {
 		m.updateFlow(sess, func(st *models.SyncFlowStatus) bool {
+			if isTerminalFlowState(st.State) {
+				return false
+			}
 			st.Mode = synccrypto.ModeCommitSAS
 			st.State = "awaiting_sas_confirm"
 			st.SAS = sas6
@@ -226,6 +235,9 @@ func (m *Manager) makeResponderSASConfirmCallback(sess *flowSession, flowCtx con
 				return errors.New("已拒绝安全码核验")
 			}
 			m.updateFlow(sess, func(st *models.SyncFlowStatus) bool {
+				if isTerminalFlowState(st.State) {
+					return false
+				}
 				st.State = "transferring"
 				st.Message = ""
 				return true
@@ -256,6 +268,9 @@ func (m *Manager) makeOfferReadyCallback(sess *flowSession) func(client.OfferRea
 	return func(info client.OfferReadyInfo) {
 		expStr := formatUnixRFC3339(info.ExpiresAt)
 		m.updateFlow(sess, func(st *models.SyncFlowStatus) bool {
+			if isTerminalFlowState(st.State) {
+				return false
+			}
 			st.State = "waiting_peer"
 			st.PairURI = info.PairURI
 			st.RoomCode = info.DisplayCode
@@ -298,26 +313,32 @@ func (m *Manager) SendToDevice(ctx context.Context, store *vault.Store, deviceID
 		return models.SyncDirectSendResult{}, fmt.Errorf("无效的投递模式: %s", deliveryMode)
 	}
 
-	cli, _, relayMode, err := m.getOrCreateClient(store)
+	h, err := m.acquireClient(store)
 	if err != nil {
 		return models.SyncDirectSendResult{}, FormatSyncError(err)
 	}
+	cli := h.cli
+	relayMode := h.mode
 	label, err := effectiveLocalLabel(store.SyncKeyStore())
 	if err != nil {
+		h.release()
 		return models.SyncDirectSendResult{}, FormatSyncError(err)
 	}
 	bundle, err := store.ExportSyncBundle(label)
 	if err != nil {
+		h.release()
 		return models.SyncDirectSendResult{}, err
 	}
 	parcel, cleanupParcel, err := BuildVaultParcel(bundle)
 	ZeroSyncBundle(&bundle)
 	if err != nil {
+		h.release()
 		return models.SyncDirectSendResult{}, FormatSyncError(err)
 	}
 
 	targetID := strings.TrimSpace(deviceID)
 	if mode != client.DeliveryPipe {
+		defer h.release()
 		defer cleanupParcel()
 		sendCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
 		defer cancel()
@@ -346,6 +367,7 @@ func (m *Manager) SendToDevice(ctx context.Context, store *vault.Store, deviceID
 	sess := m.registerFlow("direct", "initiator", synccrypto.ModeDirect, cancelFlow)
 
 	go func() {
+		defer h.release()
 		defer cleanupParcel()
 		defer cancelFlow()
 		_, sendErr := cli.SendToDevice(flowCtx, targetID, parcel, client.SendOptions{
@@ -360,8 +382,11 @@ func (m *Manager) SendToDevice(ctx context.Context, store *vault.Store, deviceID
 			return
 		}
 		m.updateFlow(sess, func(st *models.SyncFlowStatus) bool {
+			if isTerminalFlowState(st.State) {
+				return false
+			}
 			st.State = "completed"
-			st.Message = "对方已接收并校验完成"
+			st.Message = "发送完成"
 			return true
 		})
 	}()
@@ -385,12 +410,13 @@ func (m *Manager) StartDeviceBind(ctx context.Context, store *vault.Store, mode 
 	if mode != synccrypto.ModeQROOB && mode != synccrypto.ModeCommitSAS {
 		return models.SyncFlowSession{}, errors.New("配对模式无效（支持 1=扫码 或 2=房间码+安全码）")
 	}
-	cli, _, _, err := m.getOrCreateClient(store)
+	h, err := m.acquireClient(store)
 	if err != nil {
 		return models.SyncFlowSession{}, FormatSyncError(err)
 	}
 	label, err := effectiveLocalLabel(store.SyncKeyStore())
 	if err != nil {
+		h.release()
 		return models.SyncFlowSession{}, FormatSyncError(err)
 	}
 
@@ -398,8 +424,9 @@ func (m *Manager) StartDeviceBind(ctx context.Context, store *vault.Store, mode 
 	sess := m.registerFlow("pair", "initiator", mode, cancelFlow)
 
 	go func() {
+		defer h.release()
 		defer cancelFlow()
-		card, bindErr := cli.StartDeviceBind(flowCtx, client.PairOptions{
+		card, bindErr := h.cli.StartDeviceBind(flowCtx, client.PairOptions{
 			Mode:         mode,
 			Label:        label,
 			IncludeRelay: includeRelay,
@@ -413,6 +440,9 @@ func (m *Manager) StartDeviceBind(ctx context.Context, store *vault.Store, mode 
 		}
 		pd := toSyncPairedDevice(*card)
 		m.updateFlow(sess, func(st *models.SyncFlowStatus) bool {
+			if isTerminalFlowState(st.State) {
+				return false
+			}
 			st.State = "completed"
 			st.PairedDevice = &pd
 			st.Message = "设备双向配对成功"
@@ -471,6 +501,7 @@ func (m *Manager) AcceptDeviceBind(ctx context.Context, store *vault.Store, code
 
 	var (
 		cli        *client.Client
+		sharedH    *clientHandle
 		ephemTmp   string
 		closeEphem bool
 	)
@@ -481,10 +512,11 @@ func (m *Manager) AcceptDeviceBind(ctx context.Context, store *vault.Store, code
 		}
 		closeEphem = true
 	} else {
-		cli, _, _, err = m.getOrCreateClient(store)
+		sharedH, err = m.acquireClient(store)
 		if err != nil {
 			return models.SyncFlowSession{}, FormatSyncError(err)
 		}
+		cli = sharedH.cli
 	}
 
 	flowCtx, cancelFlow := context.WithTimeout(ctx, time.Duration(defaultFlowTTLSec+30)*time.Second)
@@ -492,6 +524,9 @@ func (m *Manager) AcceptDeviceBind(ctx context.Context, store *vault.Store, code
 
 	go func() {
 		defer cancelFlow()
+		if sharedH != nil {
+			defer sharedH.release()
+		}
 		if closeEphem {
 			defer func() {
 				cli.Close()
@@ -509,12 +544,16 @@ func (m *Manager) AcceptDeviceBind(ctx context.Context, store *vault.Store, code
 			return
 		}
 		// Persist embedded custom relay only AFTER cryptographic handshake & card verification succeed!
-		if hasRelay && embeddedRelay != nil {
+		if hasRelay && embeddedRelay != nil && !store.IsLocked() {
 			_ = ks.SetCustomRelay(embeddedRelay)
-			m.resetActiveClient()
+			m.evictActiveClient(false)
+			m.restartWatchInboxIfRunning(store)
 		}
 		pd := toSyncPairedDevice(*card)
 		m.updateFlow(sess, func(st *models.SyncFlowStatus) bool {
+			if isTerminalFlowState(st.State) {
+				return false
+			}
 			st.State = "completed"
 			st.PairedDevice = &pd
 			st.Message = "设备双向配对成功"
@@ -535,16 +574,18 @@ func (m *Manager) StartOneShotSend(ctx context.Context, store *vault.Store, mode
 	if mode != synccrypto.ModeQROOB && mode != synccrypto.ModeCommitSAS {
 		return models.SyncFlowSession{}, errors.New("发送模式无效（支持 1=扫码速传 或 2=房间码+安全码）")
 	}
-	cli, _, _, err := m.getOrCreateClient(store)
+	h, err := m.acquireClient(store)
 	if err != nil {
 		return models.SyncFlowSession{}, FormatSyncError(err)
 	}
 	label, err := effectiveLocalLabel(store.SyncKeyStore())
 	if err != nil {
+		h.release()
 		return models.SyncFlowSession{}, FormatSyncError(err)
 	}
 	bundle, err := store.ExportSyncBundle(label)
 	if err != nil {
+		h.release()
 		return models.SyncFlowSession{}, err
 	}
 	serverCount := len(bundle.Servers)
@@ -555,6 +596,7 @@ func (m *Manager) StartOneShotSend(ctx context.Context, store *vault.Store, mode
 	parcel, cleanupParcel, err := BuildVaultParcel(bundle)
 	ZeroSyncBundle(&bundle)
 	if err != nil {
+		h.release()
 		return models.SyncFlowSession{}, FormatSyncError(err)
 	}
 
@@ -562,9 +604,10 @@ func (m *Manager) StartOneShotSend(ctx context.Context, store *vault.Store, mode
 	sess := m.registerFlow("oneshot", "initiator", mode, cancelFlow)
 
 	go func() {
+		defer h.release()
 		defer cleanupParcel()
 		defer cancelFlow()
-		_, sendErr := cli.StartOneShotSend(flowCtx, parcel, client.PairOptions{
+		_, sendErr := h.cli.StartOneShotSend(flowCtx, parcel, client.PairOptions{
 			Mode:         mode,
 			Label:        label,
 			IncludeRelay: includeRelay,
@@ -578,8 +621,11 @@ func (m *Manager) StartOneShotSend(ctx context.Context, store *vault.Store, mode
 			return
 		}
 		m.updateFlow(sess, func(st *models.SyncFlowStatus) bool {
+			if isTerminalFlowState(st.State) {
+				return false
+			}
 			st.State = "completed"
-			st.Message = "对端已成功接收并完成解密校验"
+			st.Message = "发送完成"
 			return true
 		})
 	}()
@@ -614,6 +660,7 @@ func (m *Manager) StartReceive(ctx context.Context, store *vault.Store, codeOrUR
 
 	var (
 		cli        *client.Client
+		sharedH    *clientHandle
 		ephemTmp   string
 		closeEphem bool
 	)
@@ -624,10 +671,11 @@ func (m *Manager) StartReceive(ctx context.Context, store *vault.Store, codeOrUR
 		}
 		closeEphem = true
 	} else {
-		cli, _, _, err = m.getOrCreateClient(store)
+		sharedH, err = m.acquireClient(store)
 		if err != nil {
 			return models.SyncFlowSession{}, FormatSyncError(err)
 		}
+		cli = sharedH.cli
 	}
 
 	flowCtx, cancelFlow := context.WithTimeout(ctx, time.Duration(defaultFlowTTLSec+60)*time.Second)
@@ -635,6 +683,9 @@ func (m *Manager) StartReceive(ctx context.Context, store *vault.Store, codeOrUR
 
 	go func() {
 		defer cancelFlow()
+		if sharedH != nil {
+			defer sharedH.release()
+		}
 		if closeEphem {
 			defer func() {
 				cli.Close()
@@ -666,15 +717,26 @@ func (m *Manager) StartReceive(ctx context.Context, store *vault.Store, codeOrUR
 			OnProgress:   m.makeProgressCallback(sess),
 		})
 		if recvErr != nil {
+			if stagedPreview != nil && stagedPreview.PreviewID != "" {
+				m.discardPreview(stagedPreview.PreviewID)
+			}
 			m.finishFlowWithError(sess, flowCtx, recvErr)
 			return
 		}
+		applied := false
 		m.updateFlow(sess, func(st *models.SyncFlowStatus) bool {
+			if isTerminalFlowState(st.State) {
+				return false
+			}
+			applied = true
 			st.State = "ready_preview"
 			st.Preview = stagedPreview
-			st.Message = "已安全接收并解密同步包，请选择导入方式"
+			st.Message = "接收完成"
 			return true
 		})
+		if !applied && stagedPreview != nil && stagedPreview.PreviewID != "" {
+			m.discardPreview(stagedPreview.PreviewID)
+		}
 	}()
 
 	return models.SyncFlowSession{
