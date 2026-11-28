@@ -15,14 +15,15 @@ import (
 
 // ListInbox lists Phase-1 Manifest summaries in this device's Mode B mailbox without downloading blobs.
 func (m *Manager) ListInbox(ctx context.Context, store *vault.Store) ([]models.SyncInboxItem, error) {
-	cli, _, _, err := m.getOrCreateClient(store)
+	h, err := m.acquireClient(store)
 	if err != nil {
 		return nil, FormatSyncError(err)
 	}
+	defer h.release()
 	reqCtx, cancel := context.WithTimeout(ctx, defaultControlTimeout)
 	defer cancel()
 
-	previews, err := cli.ListInbox(reqCtx, AppID)
+	previews, err := h.cli.ListInbox(reqCtx, AppID)
 	if err != nil {
 		if envelope.IsCode(err, envelope.ErrCodeSpoolDisabled) {
 			return []models.SyncInboxItem{}, nil
@@ -75,7 +76,7 @@ func (m *Manager) ListInbox(ctx context.Context, store *vault.Store) ([]models.S
 
 // StartWatchInbox starts a background SSE/Long-Poll inbox watcher emitting "sync:inbox_updated".
 func (m *Manager) StartWatchInbox(ctx context.Context, store *vault.Store) error {
-	cli, _, _, err := m.getOrCreateClient(store)
+	h, err := m.acquireClient(store)
 	if err != nil {
 		return FormatSyncError(err)
 	}
@@ -83,19 +84,24 @@ func (m *Manager) StartWatchInbox(ctx context.Context, store *vault.Store) error
 	m.watchMu.Lock()
 	if m.watchCancel != nil && m.watchStore == store {
 		m.watchMu.Unlock()
+		h.release()
 		return nil
 	}
 	if m.watchCancel != nil {
 		m.watchCancel()
 		m.watchCancel = nil
 	}
+	m.watchSeq++
+	mySeq := m.watchSeq
 	watchCtx, cancel := context.WithCancel(ctx)
 	m.watchCancel = cancel
 	m.watchStore = store
+	m.watchCtx = ctx
 	m.watchMu.Unlock()
 
 	go func() {
-		_ = cli.WatchInbox(watchCtx, func(ev client.InboxWatchEvent) error {
+		defer h.release()
+		_ = h.cli.WatchInbox(watchCtx, func(ev client.InboxWatchEvent) error {
 			if watchCtx.Err() != nil || store.IsLocked() {
 				return context.Canceled
 			}
@@ -108,9 +114,10 @@ func (m *Manager) StartWatchInbox(ctx context.Context, store *vault.Store) error
 			return nil
 		})
 		m.watchMu.Lock()
-		if m.watchStore == store {
+		if m.watchSeq == mySeq {
 			m.watchCancel = nil
 			m.watchStore = nil
+			m.watchCtx = nil
 		}
 		m.watchMu.Unlock()
 	}()
@@ -120,12 +127,26 @@ func (m *Manager) StartWatchInbox(ctx context.Context, store *vault.Store) error
 // StopWatchInbox cancels any running WatchInbox background stream.
 func (m *Manager) StopWatchInbox() {
 	m.watchMu.Lock()
+	m.watchSeq++
 	cancel := m.watchCancel
 	m.watchCancel = nil
 	m.watchStore = nil
+	m.watchCtx = nil
 	m.watchMu.Unlock()
 	if cancel != nil {
 		cancel()
+	}
+}
+
+func (m *Manager) restartWatchInboxIfRunning(store *vault.Store) {
+	m.watchMu.Lock()
+	wasWatching := m.watchCancel != nil && m.watchStore == store
+	parentCtx := m.watchCtx
+	m.watchMu.Unlock()
+
+	m.StopWatchInbox()
+	if wasWatching && parentCtx != nil && parentCtx.Err() == nil && store != nil && !store.IsLocked() {
+		_ = m.StartWatchInbox(parentCtx, store)
 	}
 }
 
@@ -139,16 +160,17 @@ func (m *Manager) ApplyInboxItem(ctx context.Context, store *vault.Store, itemID
 		return models.SyncImportSummary{}, errors.New("无效的导入模式，请选择安全合并或覆盖导入")
 	}
 
-	cli, _, _, err := m.getOrCreateClient(store)
+	h, err := m.acquireClient(store)
 	if err != nil {
 		return models.SyncImportSummary{}, FormatSyncError(err)
 	}
+	defer h.release()
 
 	fetchCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 
 	var summary models.SyncImportSummary
-	_, err = cli.FetchParcel(fetchCtx, strings.TrimSpace(itemID), func(p envelope.ReceivedParcel) error {
+	_, err = h.cli.FetchParcel(fetchCtx, strings.TrimSpace(itemID), func(p envelope.ReceivedParcel) error {
 		bundle, decErr := DecodeReceivedParcel(p)
 		if decErr != nil {
 			return decErr
@@ -173,10 +195,12 @@ func (m *Manager) DismissInboxItem(ctx context.Context, store *vault.Store, item
 	if cleanID == "" {
 		return errors.New("收件箱条目 ID 不能为空")
 	}
-	cli, prof, _, err := m.getOrCreateClient(store)
+	h, err := m.acquireClient(store)
 	if err != nil {
 		return FormatSyncError(err)
 	}
+	defer h.release()
+	prof := h.prof
 	ks := store.SyncKeyStore()
 	seed, err := ks.LoadOrCreateMasterSeed()
 	if err != nil {
@@ -197,7 +221,7 @@ func (m *Manager) DismissInboxItem(ctx context.Context, store *vault.Store, item
 	reqCtx, cancel := context.WithTimeout(ctx, defaultControlTimeout)
 	defer cancel()
 
-	if err := ackSpoolItemDirect(reqCtx, prof, mk.MailboxID, mk.AuthPriv, cleanID, cli.ClockOffsetSec()); err != nil {
+	if err := ackSpoolItemDirect(reqCtx, prof, mk.MailboxID, mk.AuthPriv, cleanID, h.cli.ClockOffsetSec()); err != nil {
 		return FormatSyncError(err)
 	}
 	if cached, _ := ks.GetCachedManifest(cleanID); cached != nil && cached.Manifest.MsgID != "" {
@@ -209,13 +233,14 @@ func (m *Manager) DismissInboxItem(ctx context.Context, store *vault.Store, item
 
 // RevokeDevice performs 2-phase single-device revocation on VaultSyncKeyStore and the active relay.
 func (m *Manager) RevokeDevice(ctx context.Context, store *vault.Store, deviceID string) error {
-	cli, _, _, err := m.getOrCreateClient(store)
+	h, err := m.acquireClient(store)
 	if err != nil {
 		return FormatSyncError(err)
 	}
+	defer h.release()
 	reqCtx, cancel := context.WithTimeout(ctx, defaultControlTimeout)
 	defer cancel()
-	if err := cli.RevokeDevice(reqCtx, strings.TrimSpace(deviceID)); err != nil {
+	if err := h.cli.RevokeDevice(reqCtx, strings.TrimSpace(deviceID)); err != nil {
 		return FormatSyncError(err)
 	}
 	return nil

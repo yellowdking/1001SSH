@@ -36,17 +36,76 @@ type EventEmitter func(eventName string, payload any)
 // PreviewStager stages decrypted SyncBundles into the app's bounded TTL RAM preview cache.
 type PreviewStager func(bundle models.SyncBundle) models.SyncReceivePreview
 
+type clientHandle struct {
+	cli     *client.Client
+	prof    *envelope.RelayProfile
+	mode    string
+	key     string
+	store   *vault.Store
+	tempDir string
+
+	mu          sync.Mutex
+	refs        int
+	evicted     bool
+	forceClosed bool
+}
+
+func (h *clientHandle) acquire() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.evicted || h.forceClosed || h.refs <= 0 {
+		return false
+	}
+	h.refs++
+	return true
+}
+
+func (h *clientHandle) release() {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	h.refs--
+	destroy := h.refs == 0 && !h.forceClosed
+	h.mu.Unlock()
+	if destroy {
+		if h.cli != nil {
+			h.cli.Close()
+		}
+		if h.tempDir != "" {
+			_ = os.RemoveAll(h.tempDir)
+		}
+	}
+}
+
+func (h *clientHandle) forceClose() {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	already := h.forceClosed
+	h.forceClosed = true
+	h.evicted = true
+	h.mu.Unlock()
+	if !already {
+		if h.cli != nil {
+			h.cli.Close()
+		}
+		if h.tempDir != "" {
+			_ = os.RemoveAll(h.tempDir)
+		}
+	}
+}
+
 // Manager coordinates synctool-v1 Client instances, two-phase Inbox watching,
 // interactive Mode A pairing/oneshot/direct flows, and instant teardown on LockVault/shutdown.
 type Manager struct {
-	mu      sync.Mutex
-	emit    EventEmitter
-	stageFn PreviewStager
+	mu        sync.Mutex
+	emit      EventEmitter
+	stageFn   PreviewStager
+	discardFn func(previewID string)
 
-	activeStore    *vault.Store
-	activeClient   *client.Client
-	activeRelayKey string
-	activeTempDir  string
+	activeHandle *clientHandle
 
 	certMu     sync.RWMutex
 	certHealth map[string]relayCertHealth
@@ -54,6 +113,8 @@ type Manager struct {
 	watchMu     sync.Mutex
 	watchCancel context.CancelFunc
 	watchStore  *vault.Store
+	watchCtx    context.Context
+	watchSeq    uint64
 
 	flowMu sync.Mutex
 	flows  map[string]*flowSession
@@ -66,6 +127,26 @@ func NewManager(emit EventEmitter, stageFn PreviewStager) *Manager {
 		stageFn:    stageFn,
 		certHealth: make(map[string]relayCertHealth),
 		flows:      make(map[string]*flowSession),
+	}
+}
+
+// SetPreviewDiscarder registers an optional callback invoked to wipe staged RAM previews
+// if a receive flow fails or is cancelled after DecodeReceivedParcel ran.
+func (m *Manager) SetPreviewDiscarder(fn func(previewID string)) {
+	m.mu.Lock()
+	m.discardFn = fn
+	m.mu.Unlock()
+}
+
+func (m *Manager) discardPreview(previewID string) {
+	if strings.TrimSpace(previewID) == "" {
+		return
+	}
+	m.mu.Lock()
+	fn := m.discardFn
+	m.mu.Unlock()
+	if fn != nil {
+		fn(previewID)
 	}
 }
 
@@ -147,84 +228,89 @@ func (m *Manager) newSDKClient(store *vault.Store, prof *envelope.RelayProfile) 
 	return cli, tmpDir, nil
 }
 
-func (m *Manager) getOrCreateClient(store *vault.Store) (*client.Client, *envelope.RelayProfile, string, error) {
+func (m *Manager) acquireClient(store *vault.Store) (*clientHandle, error) {
 	ks := store.SyncKeyStore()
 	prof, mode, err := ResolveActiveRelay(ks)
 	if err != nil {
-		return nil, nil, "", err
+		return nil, err
 	}
 	label, err := effectiveLocalLabel(ks)
 	if err != nil {
-		return nil, nil, "", err
+		return nil, err
 	}
 	key := relayCacheKey(prof, label)
 
 	m.mu.Lock()
-	if m.activeClient != nil && m.activeStore == store && m.activeRelayKey == key {
-		cli := m.activeClient
+	if m.activeHandle != nil && m.activeHandle.store == store && m.activeHandle.key == key && m.activeHandle.acquire() {
+		h := m.activeHandle
 		m.mu.Unlock()
-		return cli, prof, mode, nil
+		return h, nil
 	}
-	oldCli := m.activeClient
-	oldTmp := m.activeTempDir
-	m.activeClient = nil
-	m.activeStore = nil
-	m.activeRelayKey = ""
-	m.activeTempDir = ""
+	oldH := m.activeHandle
+	m.activeHandle = nil
+	if oldH != nil {
+		oldH.mu.Lock()
+		oldH.evicted = true
+		oldH.mu.Unlock()
+	}
 	m.mu.Unlock()
-
-	if oldCli != nil {
-		oldCli.Close()
-	}
-	if oldTmp != "" {
-		_ = os.RemoveAll(oldTmp)
+	if oldH != nil {
+		oldH.release()
 	}
 
 	cli, tmpDir, err := m.newSDKClient(store, prof)
 	if err != nil {
-		return nil, nil, "", err
+		return nil, err
+	}
+	newH := &clientHandle{
+		cli:     cli,
+		prof:    prof,
+		mode:    mode,
+		key:     key,
+		store:   store,
+		tempDir: tmpDir,
+		refs:    2, // 1 for m.activeHandle + 1 for caller
 	}
 
 	m.mu.Lock()
-	if m.activeClient != nil && m.activeStore == store && m.activeRelayKey == key {
-		keep := m.activeClient
+	if m.activeHandle != nil && m.activeHandle.store == store && m.activeHandle.key == key && m.activeHandle.acquire() {
+		keep := m.activeHandle
 		m.mu.Unlock()
 		cli.Close()
 		_ = os.RemoveAll(tmpDir)
-		return keep, prof, mode, nil
+		return keep, nil
 	}
-	displacedCli := m.activeClient
-	displacedTmp := m.activeTempDir
-	m.activeStore = store
-	m.activeClient = cli
-	m.activeRelayKey = key
-	m.activeTempDir = tmpDir
+	displaced := m.activeHandle
+	if displaced != nil {
+		displaced.mu.Lock()
+		displaced.evicted = true
+		displaced.mu.Unlock()
+	}
+	m.activeHandle = newH
 	m.mu.Unlock()
 
-	if displacedCli != nil {
-		displacedCli.Close()
+	if displaced != nil {
+		displaced.release()
 	}
-	if displacedTmp != "" {
-		_ = os.RemoveAll(displacedTmp)
-	}
-	return cli, prof, mode, nil
+	return newH, nil
 }
 
-func (m *Manager) resetActiveClient() {
+func (m *Manager) evictActiveClient(force bool) {
 	m.mu.Lock()
-	oldCli := m.activeClient
-	oldTmp := m.activeTempDir
-	m.activeClient = nil
-	m.activeStore = nil
-	m.activeRelayKey = ""
-	m.activeTempDir = ""
+	oldH := m.activeHandle
+	m.activeHandle = nil
+	if oldH != nil {
+		oldH.mu.Lock()
+		oldH.evicted = true
+		oldH.mu.Unlock()
+	}
 	m.mu.Unlock()
 
-	if oldCli != nil {
-		oldCli.Close()
-	}
-	if oldTmp != "" {
-		_ = os.RemoveAll(oldTmp)
+	if oldH != nil {
+		if force {
+			oldH.forceClose()
+		}
+		oldH.release()
 	}
 }
 
@@ -239,10 +325,13 @@ func (m *Manager) CloseAllOnLock() {
 	m.cancelAllFlows("已锁定配置文件，同步已中断")
 
 	m.mu.Lock()
-	st := m.activeStore
+	var st *vault.Store
+	if m.activeHandle != nil {
+		st = m.activeHandle.store
+	}
 	m.mu.Unlock()
 
-	m.resetActiveClient()
+	m.evictActiveClient(true)
 	if st != nil {
 		st.SyncKeyStore().ClearRAMCaches()
 	}
@@ -308,7 +397,7 @@ func (m *Manager) SetCustomRelay(store *vault.Store, rawURI string) (models.Sync
 			return models.SyncRelayStatus{}, FormatSyncError(err)
 		}
 		m.StopWatchInbox()
-		m.resetActiveClient()
+		m.evictActiveClient(false)
 		def, err := BuiltInRelayProfile()
 		if err != nil {
 			return models.SyncRelayStatus{}, FormatSyncError(err)
@@ -325,7 +414,7 @@ func (m *Manager) SetCustomRelay(store *vault.Store, rawURI string) (models.Sync
 		return models.SyncRelayStatus{}, FormatSyncError(err)
 	}
 	m.StopWatchInbox()
-	m.resetActiveClient()
+	m.evictActiveClient(false)
 	ch := m.getCertHealth(prof.RelayID)
 	return BuildRelayStatus(prof, "custom", ch.expiresAt, ch.rotateRecommended), nil
 }
@@ -402,6 +491,8 @@ func (m *Manager) SetDeviceLabel(store *vault.Store, label string) error {
 	if err := store.SyncKeyStore().SetLocalLabel(trimmed); err != nil {
 		return FormatSyncError(err)
 	}
-	m.resetActiveClient()
+	// Gracefully evict cached client so future sends advertise the new label while
+	// any in-flight transfer keeps its staging temp directory until completion.
+	m.evictActiveClient(false)
 	return nil
 }
