@@ -10,18 +10,14 @@ interface Props {
 
 export const ServerProxyTab: React.FC<Props> = ({ form, editingServer, onChange }) => (
   <div className="space-y-4">
-    <div className="p-3 rounded-xl bg-sky-500/[0.08] border border-sky-500/20 text-xs text-sky-200/90 leading-relaxed">
-      配置代理后，SSH 和 SFTP 流量都将通过指定的 SOCKS5 或 HTTP CONNECT 代理隧道连接，适合跨境直连丢包严重或受限网络环境。
-    </div>
-
     <div>
-      <label className="block text-xs text-ag-muted mb-1.5">代理协议</label>
+      <label className="block text-xs text-ag-muted mb-1.5">代理类型</label>
       <div className="grid grid-cols-3 gap-2">
         {(
           [
             { id: 'none', label: '不使用代理' },
             { id: 'socks5', label: 'SOCKS5 代理' },
-            { id: 'http', label: 'HTTP (CONNECT) 代理' },
+            { id: 'http', label: 'HTTP 代理' },
           ] as { id: ProxyType; label: string }[]
         ).map((opt) => (
           <button

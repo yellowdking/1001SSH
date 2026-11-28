@@ -59,7 +59,7 @@ export const SessionTabsBar: React.FC<Props> = React.memo(({
       {sessions.length === 0 && (
         <div className="px-2 text-xs text-ag-subtle flex items-center gap-1.5">
           <Terminal className="w-3.5 h-3.5 text-indigo-400" />
-          点击左侧服务器建立连接，或按下方按钮新建主机
+          暂无活动会话
         </div>
       )}
     </div>
@@ -68,7 +68,7 @@ export const SessionTabsBar: React.FC<Props> = React.memo(({
       <button
         type="button"
         onClick={() => void api.openExternalURL(updateInfo.releaseUrl || updateInfo.downloadUrl).catch(() => {})}
-        title={`发现新版本 v${updateInfo.latestVersion}，点击前往 GitHub 下载`}
+        title={`新版本 v${updateInfo.latestVersion}`}
         className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-[11px] font-medium shrink-0 transition"
       >
         <ArrowUpCircle className="w-3.5 h-3.5" />

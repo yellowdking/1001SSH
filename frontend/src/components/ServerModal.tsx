@@ -20,13 +20,15 @@ interface Props {
   defaultKeepAliveSeconds?: number
   onClose: () => void
   onSaved: (saved: ServerView) => void
+  onKeyDeployed?: () => void
   onGoToKeyVault: () => void
 }
 
 export const ServerModal: React.FC<Props> = ({
-  open, editingServer, allServers, sshKeys, defaultKeepAliveSeconds = 30, onClose, onSaved, onGoToKeyVault,
+  open, editingServer, allServers, sshKeys, defaultKeepAliveSeconds = 30, onClose, onSaved, onKeyDeployed, onGoToKeyVault,
 }) => {
   const [tab, setTab] = useState<'basic' | 'proxy' | 'jump' | 'advanced'>('basic')
+  const [baselineServer, setBaselineServer] = useState<ServerView | null>(editingServer)
   const [form, setForm] = useState<ServerSaveRequest>(() => makeInitialServerForm(editingServer, defaultKeepAliveSeconds))
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
@@ -63,10 +65,11 @@ export const ServerModal: React.FC<Props> = ({
     setDeploying(false)
     setDeployMsg(null)
     if (!open) return
+    setBaselineServer(editingServer)
     setForm(makeInitialServerForm(editingServer, defaultKeepAliveSeconds))
     setTab('basic')
     setNotice(null)
-  }, [open, editingServer, defaultKeepAliveSeconds])
+  }, [open, editingServer?.id, defaultKeepAliveSeconds])
 
   useEffect(() => {
     setDeployMsg(null)
@@ -77,12 +80,12 @@ export const ServerModal: React.FC<Props> = ({
     [allServers, editingServer?.id]
   )
   const connectionDirty = useMemo(
-    () => isServerConnectionDirty(form, editingServer, defaultKeepAliveSeconds),
-    [form, editingServer, defaultKeepAliveSeconds]
+    () => isServerConnectionDirty(form, baselineServer, defaultKeepAliveSeconds),
+    [form, baselineServer, defaultKeepAliveSeconds]
   )
   const formDirty = useMemo(
-    () => isServerFormDirty(form, editingServer, defaultKeepAliveSeconds),
-    [form, editingServer, defaultKeepAliveSeconds]
+    () => isServerFormDirty(form, baselineServer, defaultKeepAliveSeconds),
+    [form, baselineServer, defaultKeepAliveSeconds]
   )
 
   const isValidInt = (n: number, min: number, max: number) =>
@@ -91,7 +94,7 @@ export const ServerModal: React.FC<Props> = ({
   const validateForm = (): boolean => {
     if (!form.host.trim()) {
       setTab('basic')
-      setNotice({ ok: false, text: '请填写主机地址 (IP / 域名)' })
+      setNotice({ ok: false, text: '请填写主机地址' })
       return false
     }
     if (!isValidInt(form.port, 1, 65535)) {
@@ -289,13 +292,27 @@ export const ServerModal: React.FC<Props> = ({
       return
     }
     const gen = sessionGenRef.current
+    const targetKeyId = form.sshKeyId
     deployingRef.current = true
     setDeploying(true)
     setDeployMsg(null)
     try {
-      const [first] = await api.deploySSHKeyToServers(form.sshKeyId, [editingServer.id], false)
+      const [first] = await api.deploySSHKeyToServers(targetKeyId, [editingServer.id], 0)
       if (!mountedRef.current || sessionGenRef.current !== gen) return
-      setDeployMsg(first ? { ok: first.ok, text: first.message } : { ok: true, text: '密钥部署完成' })
+      if (first?.ok) {
+        setBaselineServer((prev) =>
+          prev ? { ...prev, authType: 'key', sshKeyId: targetKeyId, hasPassword: false } : prev
+        )
+        setForm((prev) => ({
+          ...prev,
+          authType: 'key',
+          sshKeyId: targetKeyId,
+          password: '',
+          keepExistingPassword: false,
+        }))
+        onKeyDeployed?.()
+      }
+      setDeployMsg(first ? { ok: first.ok, text: first.message } : { ok: true, text: '已部署' })
     } catch (err) {
       if (mountedRef.current && sessionGenRef.current === gen) {
         setDeployMsg({ ok: false, text: errMsg(err) })
@@ -310,8 +327,8 @@ export const ServerModal: React.FC<Props> = ({
 
   const tabs = [
     { id: 'basic', label: '基本与认证', icon: <KeyRound className="w-3.5 h-3.5" /> },
-    { id: 'proxy', label: `代理${form.proxy.type !== 'none' ? ` (${form.proxy.type.toUpperCase()})` : ''}`, icon: <Globe className="w-3.5 h-3.5" /> },
-    { id: 'jump', label: `跳板机${form.jumpHost.mode !== 'none' ? ' (已启用)' : ''}`, icon: <Waypoints className="w-3.5 h-3.5" /> },
+    { id: 'proxy', label: '代理', icon: <Globe className="w-3.5 h-3.5" /> },
+    { id: 'jump', label: '跳板机', icon: <Waypoints className="w-3.5 h-3.5" /> },
     { id: 'advanced', label: '高级选项', icon: <Sliders className="w-3.5 h-3.5" /> },
   ] as const
 
@@ -323,10 +340,7 @@ export const ServerModal: React.FC<Props> = ({
         <div className="px-5 py-4 border-b border-ag-border flex items-center justify-between bg-[#11151f]">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-300"><Server className="w-4 h-4" /></div>
-            <div>
-              <h2 className="text-sm font-semibold text-ag-text">{editingServer ? `编辑服务器 · ${editingServer.name}` : '添加服务器连接'}</h2>
-              <p className="text-[11px] text-ag-muted">密码 / SSH 密钥 / SOCKS5 & HTTP 代理 / 多级跳板机</p>
-            </div>
+            <h2 className="text-sm font-semibold text-ag-text">{editingServer ? `编辑服务器 · ${editingServer.name}` : '添加服务器连接'}</h2>
           </div>
           <button type="button" disabled={closeBlocked} onClick={() => { void handleClose() }} aria-label="关闭服务器配置窗口" className="p-1.5 rounded-lg hover:bg-ag-hover text-ag-muted hover:text-ag-text disabled:opacity-40 disabled:cursor-not-allowed"><X className="w-4 h-4" /></button>
         </div>
@@ -343,7 +357,7 @@ export const ServerModal: React.FC<Props> = ({
           {tab === 'basic' && (
             <ServerBasicTab
               form={form}
-              editingServer={editingServer}
+              editingServer={baselineServer}
               sshKeys={sshKeys}
               deploying={deploying}
               deployMsg={deployMsg}
