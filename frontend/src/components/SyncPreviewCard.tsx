@@ -80,7 +80,7 @@ export const SyncPreviewCard: React.FC<Props> = ({ preview, mode, applying, onMo
             <span>覆盖本地</span>
           </div>
           <p className="text-[11px] text-ag-muted mt-1 leading-relaxed">
-            替换为同步内容（保留本机设置与配对设备）
+            替换为同步内容
           </p>
         </button>
       </div>

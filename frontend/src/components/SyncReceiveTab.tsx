@@ -2,9 +2,9 @@ import React, { useEffect, useState } from 'react'
 import { ArrowDownToLine, Eye, EyeOff, Loader2, ShieldAlert, XCircle } from 'lucide-react'
 import type { SyncImportSummary } from '../syncTypes'
 import { useSyncFlow } from '../hooks/useSyncFlow'
+import { formatBytes } from '../utils/autocomplete'
 import { errMsg } from '../utils/errors'
 import {
-  formatBytes,
   formatSyncCodeOrUriInput,
   isReadySyncCodeOrUri,
   isSynctoolUri,
