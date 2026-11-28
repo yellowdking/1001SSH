@@ -31,13 +31,14 @@ interface Props {
   onCloseSync: () => void
   onSelectNav: (tab: SidebarTab) => void
   onServerSaved: () => void
+  onKeyDeployed: () => void
   onReload: () => void
   onToast: (text: string, type?: 'info' | 'error') => void
 }
 
 export const AppOverlays: React.FC<Props> = ({
   serverModalOpen, editingServer, settingsOpen, syncModalOpen, toast, data,
-  onCloseServerModal, onCloseSettings, onOpenSync, onCloseSync, onSelectNav, onServerSaved, onReload, onToast,
+  onCloseServerModal, onCloseSettings, onOpenSync, onCloseSync, onSelectNav, onServerSaved, onKeyDeployed, onReload, onToast,
 }) => {
   const activeSessionCount = data.sessions.filter(
     (s) => s.status === 'connected' || s.status === 'connecting'
@@ -55,6 +56,7 @@ export const AppOverlays: React.FC<Props> = ({
             defaultKeepAliveSeconds={data.settings.defaultKeepAliveSeconds}
             onClose={onCloseServerModal}
             onSaved={() => { onToast(editingServer ? '服务器配置已更新' : '新服务器已保存'); onServerSaved() }}
+            onKeyDeployed={onKeyDeployed}
             onGoToKeyVault={() => onSelectNav('keys')}
           />
         )}
