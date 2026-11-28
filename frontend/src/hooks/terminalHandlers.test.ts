@@ -44,6 +44,8 @@ function createMockTerminal(options?: {
   }
 
   const term = {
+    options: { fontSize: 14 },
+    rows: 24,
     buffer: { active: { type: options?.bufferType ?? 'normal' } },
     modes: { mouseTrackingMode: options?.mouseTrackingMode ?? 'none' },
     textarea,
@@ -69,9 +71,9 @@ function createMockTerminal(options?: {
     setSelection: (s: string) => {
       currentSelection = s
     },
-    dispatchWheel: (deltaY: number) => {
+    dispatchWheel: (deltaY: number, deltaMode = 1) => {
       const preventDefault = vi.fn()
-      const res = wheelHandler!({ deltaY, preventDefault } as unknown as WheelEvent)
+      const res = wheelHandler!({ deltaY, deltaMode, preventDefault } as unknown as WheelEvent)
       return { res, preventDefault }
     },
     dispatchKey: (overrides: Partial<KeyboardEvent> & { key: string }) => {
@@ -256,7 +258,7 @@ describe('terminalHandlers & wailsApi file-drop multiplexing', () => {
     expect(onFileDropOff).toHaveBeenCalledTimes(1)
   })
 
-  it('handles wheel scrolling in normal, alternate-no-mouse, and mouse-tracking modes', () => {
+  it('handles wheel scrolling with pixel accumulation, line delta, batched alt-screen arrows, and mouse-tracking passthrough', () => {
     const mock = createMockTerminal({ bufferType: 'normal', mouseTrackingMode: 'none' })
     const enqueueWrite = vi.fn()
     attachTerminalInputHandlers({
@@ -270,17 +272,33 @@ describe('terminalHandlers & wailsApi file-drop multiplexing', () => {
       onClearSuggestions: vi.fn(),
     })
 
-    const normalDown = mock.dispatchWheel(100)
-    expect(normalDown.res).toBe(false)
+    // DOM_DELTA_PIXEL (mode=0): small trackpad deltas accumulate until >= 16px (round(14 * 1.15))
+    expect(mock.dispatchWheel(5, 0).res).toBe(false)
+    expect(mock.scrollLines).not.toHaveBeenCalled()
+    expect(mock.dispatchWheel(6, 0).res).toBe(false)
+    expect(mock.scrollLines).not.toHaveBeenCalled()
+    expect(mock.dispatchWheel(7, 0).res).toBe(false)
     expect(mock.scrollLines).toHaveBeenCalledWith(1)
 
+    // Direction reversal resets pixel remainder immediately
+    mock.scrollLines.mockClear()
+    expect(mock.dispatchWheel(-16, 0).res).toBe(false)
+    expect(mock.scrollLines).toHaveBeenCalledWith(-1)
+
+    // DOM_DELTA_LINE (mode=1): multi-line wheel spin honors deltaY magnitude
+    mock.scrollLines.mockClear()
+    const normalDown = mock.dispatchWheel(3, 1)
+    expect(normalDown.res).toBe(false)
+    expect(mock.scrollLines).toHaveBeenCalledWith(3)
+
+    // Alternate screen without mouse tracking batches arrow sequences in a single write
     ;(mock.term.buffer.active as { type: string }).type = 'alternate'
-    const altUp = mock.dispatchWheel(-100)
+    const altUp = mock.dispatchWheel(-3, 1)
     expect(altUp.res).toBe(false)
-    expect(enqueueWrite).toHaveBeenCalledWith('\x1b[A')
+    expect(enqueueWrite).toHaveBeenCalledWith('\x1b[A\x1b[A\x1b[A')
 
     ;(mock.term.modes as { mouseTrackingMode: string }).mouseTrackingMode = 'any'
-    const altMouse = mock.dispatchWheel(100)
+    const altMouse = mock.dispatchWheel(3, 1)
     expect(altMouse.res).toBe(true)
   })
 
