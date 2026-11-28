@@ -71,10 +71,10 @@ func TestDeviceKeyProtectorKeyringAndFileFallback(t *testing.T) {
 		t.Fatalf("Unprotect via second instance failed: pt=%q err=%v", pt, err)
 	}
 
-	// 2. Headless fallback: when OS keyring is unavailable, uses 0600 CSPRNG file key (never static!).
+	// 2. Headless fallback: when OS keyring has no key and cannot store, uses 0600 CSPRNG file key (never static!).
 	brokenKeyring := &memDeviceKeyStore{
 		engine:  "Unavailable Keyring",
-		loadErr: errors.New("dbus unavailable"),
+		loadErr: errDeviceKeyNotFound,
 		saveErr: errors.New("dbus unavailable"),
 	}
 	fileA := filepath.Join(t.TempDir(), "GravitySSH", ".device_key")
@@ -89,6 +89,37 @@ func TestDeviceKeyProtectorKeyringAndFileFallback(t *testing.T) {
 	}
 	if _, err := hpB.Protect([]byte("vault-key-material")); err != nil {
 		t.Fatalf("Protect via file fallback B failed: %v", err)
+	}
+
+	// 2b. Transient Keychain error (e.g. locked Login Keychain / user canceled prompt) MUST NOT
+	// mint a competing split-brain .device_key on either Unprotect() or Protect()!
+	lockedKeychain := &memDeviceKeyStore{
+		engine:  "macOS Keychain + AES-256-GCM",
+		loadErr: errors.New("macOS keychain lookup failed: user canceled"),
+	}
+	splitBrainFile := filepath.Join(t.TempDir(), "GravitySSH", ".device_key")
+	splitProt := newDeviceKeyProtector([]deviceKeyStore{lockedKeychain, &fileDeviceKeyStore{pathOverride: splitBrainFile}})
+	if _, err := splitProt.Unprotect(ct); err == nil {
+		t.Fatal("expected Unprotect to fail when Keychain is locked")
+	}
+	if _, statErr := os.Stat(splitBrainFile); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("Unprotect minted bogus .device_key on transient Keychain error: %v", statErr)
+	}
+	if _, err := splitProt.Protect([]byte("secret")); err == nil {
+		t.Fatal("expected Protect to abort on transient Keychain error instead of creating split-brain .device_key")
+	}
+	if _, statErr := os.Stat(splitBrainFile); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("Protect minted split-brain .device_key on transient Keychain error: %v", statErr)
+	}
+
+	// 2c. Unprotect on completely uninitialized stores (errDeviceKeyNotFound everywhere) MUST NOT create .device_key.
+	uninitFile := filepath.Join(t.TempDir(), "GravitySSH", ".device_key")
+	uninitProt := newDeviceKeyProtector([]deviceKeyStore{&fileDeviceKeyStore{pathOverride: uninitFile}})
+	if _, err := uninitProt.Unprotect(ctA); err == nil {
+		t.Fatal("expected Unprotect to fail when no device key exists yet")
+	}
+	if _, statErr := os.Stat(uninitFile); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("Unprotect created .device_key when none existed: %v", statErr)
 	}
 
 	// File permissions must be 0600 and keys across independent installs must be random & distinct.

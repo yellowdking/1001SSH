@@ -35,7 +35,7 @@ export function DeleteServer(arg1:string):Promise<void>;
 
 export function DeleteShortcut(arg1:string):Promise<void>;
 
-export function DeploySSHKeyToServers(arg1:string,arg2:Array<string>,arg3:boolean):Promise<Array<models.KeyDeployResult>>;
+export function DeploySSHKeyToServers(arg1:string,arg2:Array<string>,arg3:number):Promise<Array<models.KeyDeployResult>>;
 
 export function DisconnectSession(arg1:string):Promise<void>;
 

@@ -99,7 +99,7 @@ func generateRandomDeviceKey() ([]byte, error) {
 	return key, nil
 }
 
-func (p *deviceKeyProtector) ensureKey() ([]byte, string, error) {
+func (p *deviceKeyProtector) ensureKey(allowCreate bool) ([]byte, string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if len(p.key) == deviceKeySize {
@@ -124,9 +124,18 @@ func (p *deviceKeyProtector) ensureKey() ([]byte, string, error) {
 		}
 		if errors.Is(err, errDeviceKeyNotFound) {
 			writable = append(writable, b)
-		} else {
-			lastErr = err
+			continue
 		}
+		// Abort immediately on transient/auth/lock errors from higher-priority backends
+		// so we never mint a split-brain key in a lower-priority fallback store.
+		return nil, "", err
+	}
+
+	if !allowCreate {
+		if lastErr != nil {
+			return nil, "", lastErr
+		}
+		return nil, "", fmt.Errorf("load device key: %w", errDeviceKeyNotFound)
 	}
 
 	candidate, err := generateRandomDeviceKey()
@@ -157,7 +166,7 @@ func (p *deviceKeyProtector) ensureKey() ([]byte, string, error) {
 }
 
 func (p *deviceKeyProtector) Protect(plaintext []byte) ([]byte, error) {
-	key, _, err := p.ensureKey()
+	key, _, err := p.ensureKey(true)
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +186,7 @@ func (p *deviceKeyProtector) Protect(plaintext []byte) ([]byte, error) {
 }
 
 func (p *deviceKeyProtector) Unprotect(ciphertext []byte) ([]byte, error) {
-	key, _, err := p.ensureKey()
+	key, _, err := p.ensureKey(false)
 	if err != nil {
 		return nil, err
 	}
@@ -197,11 +206,11 @@ func (p *deviceKeyProtector) Unprotect(ciphertext []byte) ([]byte, error) {
 }
 
 func (p *deviceKeyProtector) EngineName() string {
-	if _, engine, err := p.ensureKey(); err == nil && engine != "" {
+	if _, engine, err := p.ensureKey(false); err == nil && engine != "" {
 		return engine
 	}
 	if len(p.backends) > 0 {
-		return p.backends[len(p.backends)-1].EngineName()
+		return p.backends[0].EngineName()
 	}
 	return "Device KeyStore + AES-256-GCM"
 }
