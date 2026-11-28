@@ -480,4 +480,40 @@ func TestVaultSyncSanitizesKeysJumpCyclesAndKeepAliveZero(t *testing.T) {
 	if owR1.JumpHost.Mode == models.JumpServer && owR2.JumpHost.Mode == models.JumpServer {
 		t.Fatal("expected 2-hop jump cycle broken in overwrite mode")
 	}
+
+	// Verify overwrite ID remapping, missing JumpHost.ServerID reset, and DeleteSSHKey AuthType fallback!
+	pemK, parsedK, err := sshkey.GenerateKeyPair("ed25519", "ow@test", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	owRemapBundle := models.SyncBundle{
+		SchemaVersion: 1, SourcePlatform: "android", SourceDevice: "Pixel",
+		SSHKeys: []models.SSHKeyRecord{
+			{ID: "k-canon", Name: "Primary", PrivateKeyPEM: pemK, PublicKey: parsedK.PublicKey, Fingerprint: parsedK.Fingerprint},
+			{ID: "k-dup-fp", Name: "DupSameFP", PrivateKeyPEM: pemK, PublicKey: parsedK.PublicKey, Fingerprint: parsedK.Fingerprint},
+			{ID: "k-corrupt", Name: "BadPEM", PrivateKeyPEM: "INVALID"},
+		},
+		Servers: []models.ServerConfig{
+			{ID: "srv-a", Name: "NodeA", Host: "10.9.0.1", Port: 22, Username: "root", AuthType: models.AuthKey, SSHKeyID: "k-dup-fp", JumpHost: models.JumpHostConfig{Mode: models.JumpServer, ServerID: "missing-bastion"}},
+			{ID: "srv-b", Name: "NodeB", Host: "10.9.0.2", Port: 22, Username: "root", AuthType: models.AuthKey, Password: "pw", SSHKeyID: "k-corrupt"},
+		},
+	}
+	if _, err := store.ImportSyncBundle(owRemapBundle, "overwrite"); err != nil {
+		t.Fatalf("overwrite remap failed: %v", err)
+	}
+	gotA, _ := store.GetServerInternal("srv-a")
+	if gotA.SSHKeyID != "k-canon" || gotA.JumpHost.Mode != models.JumpNone || gotA.JumpHost.ServerID != "" {
+		t.Fatalf("expected srv-a remapped to k-canon and missing bastion cleared, got %+v", gotA)
+	}
+	gotB, _ := store.GetServerInternal("srv-b")
+	if gotB.SSHKeyID != "" || gotB.AuthType != models.AuthPassword {
+		t.Fatalf("expected srv-b with dropped key downgraded to AuthPassword, got %+v", gotB)
+	}
+	if err := store.DeleteSSHKey("k-canon"); err != nil {
+		t.Fatalf("DeleteSSHKey failed: %v", err)
+	}
+	gotAAfterDel, _ := store.GetServerInternal("srv-a")
+	if gotAAfterDel.SSHKeyID != "" || gotAAfterDel.AuthType != models.AuthPassword {
+		t.Fatalf("expected DeleteSSHKey to downgrade AuthKey server to AuthPassword, got %+v", gotAAfterDel)
+	}
 }
