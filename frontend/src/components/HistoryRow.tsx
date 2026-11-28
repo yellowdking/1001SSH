@@ -53,7 +53,7 @@ export const HistoryRow: React.FC<Props> = React.memo(({
           <div className="mt-1.5 flex items-center justify-between text-[10px] text-ag-subtle">
             <span className="truncate">{rec.serverName} · {timeStr}</span>
             <div className="flex items-center gap-0.5 opacity-80 group-hover:opacity-100">
-              <button onClick={() => onSaveAsShortcut(rec.command)} title="保存为加密快捷命令" className="p-1 rounded hover:bg-indigo-500/20 text-indigo-300"><BookmarkPlus className="w-3.5 h-3.5" /></button>
+              <button onClick={() => onSaveAsShortcut(rec.command)} title="保存快捷命令" className="p-1 rounded hover:bg-indigo-500/20 text-indigo-300"><BookmarkPlus className="w-3.5 h-3.5" /></button>
               {hasActiveSession && (
                 <>
                   <button onClick={() => onRun(rec.command, true)} title="立即执行" className="p-1 rounded hover:bg-emerald-500/20 text-emerald-400"><Play className="w-3.5 h-3.5" /></button>
