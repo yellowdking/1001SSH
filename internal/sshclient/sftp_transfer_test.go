@@ -355,13 +355,24 @@ func TestSFTPDownloadCleanupOnErrorAndOpenFileEvent(t *testing.T) {
 		t.Fatal("expected sftp:progress error event on os.OpenFile failure")
 	}
 
-	// 2. Mid-transfer read failure must remove the truncated local file.
+	// 2. Mid-transfer read failure must NOT create partial target and MUST preserve any existing target!
 	partialPath := filepath.Join(tmpDir, "partial.bin")
 	if err := m.SFTPDownload("s1", "/large.bin", partialPath); err == nil {
 		t.Fatal("expected mid-transfer download error")
 	}
 	if _, statErr := os.Stat(partialPath); !os.IsNotExist(statErr) {
-		t.Fatalf("expected truncated file %q to be removed on failure, statErr=%v", partialPath, statErr)
+		t.Fatalf("expected non-existent file %q on failed atomic download, statErr=%v", partialPath, statErr)
+	}
+	existingLocal := filepath.Join(tmpDir, "keep-me.bin")
+	if err := os.WriteFile(existingLocal, []byte("PRECIOUS-LOCAL-CONTENT"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SFTPDownload("s1", "/large.bin", existingLocal); err == nil {
+		t.Fatal("expected mid-transfer download error over existing local file")
+	}
+	gotExisting, err := os.ReadFile(existingLocal)
+	if err != nil || string(gotExisting) != "PRECIOUS-LOCAL-CONTENT" {
+		t.Fatalf("existing local file was truncated or deleted on failed download: %q err=%v", gotExisting, err)
 	}
 }
 
