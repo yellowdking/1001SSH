@@ -199,21 +199,22 @@ describe('useSessionActions', () => {
     expect(h.getState().sessions.map((s) => s.sessionId)).toEqual(['sess-2'])
   })
 
-  it('routes shortcut fill-only (execute=false) through pasteText without trailing newline, and execute=true to RunShortcut', async () => {
+  it('routes shortcut and command fill-only (execute=false) through fillInput without trailing newline, and execute=true to RunShortcut', async () => {
     const RunShortcut = vi.fn().mockResolvedValue(undefined)
     const ListShortcuts = vi.fn().mockResolvedValue([])
     const h = createHarness({ RunShortcut, ListShortcuts })
 
     const pasteText = vi.fn()
+    const fillInput = vi.fn()
     const resetInputLine = vi.fn()
-    h.terminalActionsRef.current.set('sess-1', { pasteText, resetInputLine })
+    h.terminalActionsRef.current.set('sess-1', { pasteText, fillInput, resetInputLine })
     h.activeSessionIdRef.current = 'sess-1'
     h.activeNavRef.current = 'shortcuts'
 
     const sc: CommandShortcut = {
       id: 'sc-1',
       name: 'List',
-      command: 'ls -la\n',
+      command: 'echo 1\necho 2\n',
       description: '',
       category: '常用',
       autoExecute: true,
@@ -224,9 +225,13 @@ describe('useSessionActions', () => {
     }
 
     await h.actions.handleRunShortcut(sc, false)
-    expect(pasteText).toHaveBeenCalledWith('ls -la')
+    expect(fillInput).toHaveBeenCalledWith('echo 1\necho 2')
+    expect(pasteText).not.toHaveBeenCalled()
     expect(RunShortcut).not.toHaveBeenCalled()
     expect(h.getState().activeNav).toBe('servers')
+
+    await h.actions.handleRunCommand('uname -a\r\n', false)
+    expect(fillInput).toHaveBeenCalledWith('uname -a')
 
     await h.actions.handleRunShortcut(sc, true)
     expect(resetInputLine).toHaveBeenCalledTimes(1)

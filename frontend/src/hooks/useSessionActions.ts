@@ -158,7 +158,10 @@ export function createSessionActions(d: ActionDeps) {
     }
     const fillText = raw.replace(/[\r\n]+$/, '')
     if (getActiveNav() !== 'servers') d.setActiveNav('servers')
-    if (fillText) termAct.pasteText(fillText)
+    if (fillText) {
+      if (termAct.fillInput) termAct.fillInput(fillText)
+      else termAct.pasteText(fillText)
+    }
     return true
   }
 
