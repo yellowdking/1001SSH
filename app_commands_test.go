@@ -13,9 +13,10 @@ var _ func(*App, string, string, bool) error = (*App).RunShortcut
 
 func TestFormatShortcutFillInputSafety(t *testing.T) {
 	cases := []struct {
-		name string
-		raw  string
-		want string
+		name    string
+		raw     string
+		want    string
+		wantErr bool
 	}{
 		{
 			name: "single_line_no_newline",
@@ -28,14 +29,14 @@ func TestFormatShortcutFillInputSafety(t *testing.T) {
 			want: "rm -rf /tmp/test",
 		},
 		{
-			name: "multiline_wrapped_in_bracketed_paste",
-			raw:  "echo one\r\necho two\n",
-			want: "\x1b[200~echo one\necho two\x1b[201~",
+			name: "single_line_nested_breakout_stripped_iteratively",
+			raw:  "echo safe\x1b[20\x1b[201~1~\x9b201~",
+			want: "echo safe",
 		},
 		{
-			name: "multiline_nested_breakout_stripped_iteratively",
-			raw:  "echo safe\n\x1b[20\x1b[201~1~\necho after\x9b201~",
-			want: "\x1b[200~echo safe\n\necho after\x1b[201~",
+			name:    "multiline_rejected_on_raw_pty_fill",
+			raw:     "echo one\r\necho two\n",
+			wantErr: true,
 		},
 		{
 			name: "only_newlines_becomes_empty",
@@ -46,37 +47,47 @@ func TestFormatShortcutFillInputSafety(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := formatShortcutFillInput(tc.raw)
+			got, err := formatShortcutFillInput(tc.raw)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected formatShortcutFillInput(%q) to fail, got %q", tc.raw, got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error for %q: %v", tc.raw, err)
+			}
 			if got != tc.want {
 				t.Fatalf("formatShortcutFillInput(%q) = %q, want %q", tc.raw, got, tc.want)
 			}
-			if strings.HasSuffix(got, "\r") || strings.HasSuffix(got, "\n") {
-				t.Fatalf("fill input must never end with CR/LF: %q", got)
-			}
-			if strings.HasPrefix(got, "\x1b[200~") && strings.HasSuffix(got, "\x1b[201~") {
-				inner := got[len("\x1b[200~") : len(got)-len("\x1b[201~")]
-				for _, forbidden := range []string{"\x1b[200~", "\x1b[201~", "\x9b200~", "\x9b201~"} {
-					if strings.Contains(inner, forbidden) {
-						t.Fatalf("bracketed-paste inner payload still contains %q: %q", forbidden, inner)
-					}
-				}
+			if strings.ContainsAny(got, "\r\n") {
+				t.Fatalf("fill input must never contain CR/LF: %q", got)
 			}
 		})
 	}
 }
 
 func TestRunShortcutPayloadFillVsExecute(t *testing.T) {
-	// execute=false MUST NEVER append \r even for multi-line scripts.
+	// Single-line execute=false writes plain command without CR/LF.
 	var writes []string
-	err := runShortcutPayload(nil, nil, "echo a\necho b\n", false, func(s string) error {
+	err := runShortcutPayload(nil, nil, "echo single\r\n", false, func(s string) error {
 		writes = append(writes, s)
 		return nil
 	})
 	if err != nil {
-		t.Fatalf("fill runShortcutPayload failed: %v", err)
+		t.Fatalf("single-line fill runShortcutPayload failed: %v", err)
 	}
-	if len(writes) != 1 || writes[0] != "\x1b[200~echo a\necho b\x1b[201~" {
-		t.Fatalf("unexpected fill writes: %#v", writes)
+	if len(writes) != 1 || writes[0] != "echo single" {
+		t.Fatalf("unexpected single-line fill writes: %#v", writes)
+	}
+
+	// Multi-line execute=false must NOT blindly send \x1b[200~ or \n to raw PTY stdin.
+	var multiWrites []string
+	if err := runShortcutPayload(nil, nil, "echo a\necho b\n", false, func(s string) error {
+		multiWrites = append(multiWrites, s)
+		return nil
+	}); err == nil || len(multiWrites) != 0 {
+		t.Fatalf("expected multi-line execute=false rejected without writing, err=%v writes=%#v", err, multiWrites)
 	}
 
 	// execute=true sends first line immediately with \r and subsequent lines paced.

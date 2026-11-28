@@ -110,24 +110,19 @@ func stripBracketedPasteMarkers(s string) string {
 	}
 }
 
-// formatShortcutFillInput prepares a shortcut command for fill-only (non-executing)
-// terminal insertion: normalizes line endings, strips trailing newlines so it never
-// submits, and wraps multi-line payloads in sanitized bracketed-paste sequences so
-// lines 1..N-1 cannot silently execute.
-func formatShortcutFillInput(raw string) string {
+// formatShortcutFillInput prepares a single-line shortcut command for fill-only
+// (non-executing) terminal insertion. Multi-line scripts return an error because
+// raw PTY writes cannot verify whether remote bracketed paste mode is active.
+func formatShortcutFillInput(raw string) (string, error) {
 	norm := strings.ReplaceAll(strings.ReplaceAll(raw, "\r\n", "\n"), "\r", "\n")
 	norm = strings.TrimRight(norm, "\n")
 	if norm == "" {
-		return ""
+		return "", nil
 	}
-	if !strings.Contains(norm, "\n") {
-		return norm
+	if strings.Contains(norm, "\n") {
+		return "", errors.New("多行命令请通过终端填入")
 	}
-	safe := stripBracketedPasteMarkers(norm)
-	if safe == "" {
-		return ""
-	}
-	return "\x1b[200~" + safe + "\x1b[201~"
+	return stripBracketedPasteMarkers(norm), nil
 }
 
 type heredocSpec struct {
@@ -298,9 +293,9 @@ func (r *sessionShortcutRunner) run(
 	defer r.mu.Unlock()
 
 	if !execute {
-		fill := formatShortcutFillInput(command)
-		if fill == "" {
-			return nil
+		fill, err := formatShortcutFillInput(command)
+		if err != nil || fill == "" {
+			return err
 		}
 		return writeInput(fill)
 	}

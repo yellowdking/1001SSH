@@ -17,7 +17,8 @@ func (a *App) cancelAllSyncOnLock() {
 }
 
 func (a *App) buildSyncPreview(bundle models.SyncBundle) models.SyncReceivePreview {
-	if a.syncCache == nil {
+	store, _, _, err := a.unlockedDeps()
+	if err != nil || store == nil || store.IsLocked() || a.syncCache == nil {
 		zeroSyncBundle(&bundle)
 		return models.SyncReceivePreview{}
 	}
@@ -31,6 +32,10 @@ func (a *App) buildSyncPreview(bundle models.SyncBundle) models.SyncReceivePrevi
 	dev := bundle.SourceDevice
 	id := a.syncCache.put(bundle)
 	if id == "" {
+		return models.SyncReceivePreview{}
+	}
+	if store.IsLocked() {
+		a.syncCache.clear(id)
 		return models.SyncReceivePreview{}
 	}
 	return models.SyncReceivePreview{
