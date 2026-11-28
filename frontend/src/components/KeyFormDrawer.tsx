@@ -42,7 +42,7 @@ export const KeyFormDrawer: React.FC<Props> = ({
     <div className="flex items-center justify-between mb-4">
       <h3 className="text-sm font-semibold text-ag-text flex items-center gap-2">
         {mode === 'import' ? <FileKey2 className="w-4 h-4 text-indigo-400" /> : <Sparkles className="w-4 h-4 text-indigo-400" />}
-        {mode === 'import' ? '导入 SSH 私钥' : '自定义生成 SSH 密钥对'}
+        {mode === 'import' ? '导入私钥' : '生成密钥'}
       </h3>
       <button type="button" disabled={busy} onClick={onCancel} aria-label="关闭密钥表单" className="p-1 rounded-lg hover:bg-ag-hover text-ag-muted disabled:opacity-40 disabled:cursor-not-allowed">
         <X className="w-4 h-4" />
@@ -57,7 +57,7 @@ export const KeyFormDrawer: React.FC<Props> = ({
             <input required disabled={busy} className="ag-input disabled:opacity-60" placeholder="例如：生产集群主密钥" value={name} onChange={(e) => onNameChange(e.target.value)} />
           </div>
           <div>
-            <label className="block text-xs text-ag-muted mb-1">私钥口令 Passphrase（可选）</label>
+            <label className="block text-xs text-ag-muted mb-1">私钥口令</label>
             <input type="password" disabled={busy} className="ag-input font-mono disabled:opacity-60" placeholder="无口令请留空" value={passphrase} onChange={(e) => onPassphraseChange(e.target.value)} />
           </div>
         </div>
@@ -68,7 +68,6 @@ export const KeyFormDrawer: React.FC<Props> = ({
               type="button"
               disabled={busy}
               onClick={onPickFile}
-              title="在后端直接读取并加密保存，私钥明文不经过界面"
               className="text-[11px] text-sky-400 hover:underline disabled:opacity-40 disabled:cursor-not-allowed"
             >
               从文件直接导入...
@@ -85,7 +84,7 @@ export const KeyFormDrawer: React.FC<Props> = ({
           />
         </div>
         <div>
-          <label className="block text-xs text-ag-muted mb-1">备注（可选）</label>
+          <label className="block text-xs text-ag-muted mb-1">备注</label>
           <input disabled={busy} className="ag-input disabled:opacity-60" placeholder="用于哪些服务器或云厂商" value={comment} onChange={(e) => onCommentChange(e.target.value)} />
         </div>
         <div className="flex justify-end gap-2 pt-2">
@@ -100,7 +99,7 @@ export const KeyFormDrawer: React.FC<Props> = ({
       <form onSubmit={onSubmitGenerate} className="space-y-3.5">
         <div className="grid grid-cols-3 gap-3">
           <div>
-            <label className="block text-xs text-ag-muted mb-1">密钥名称（留空自动命名）</label>
+            <label className="block text-xs text-ag-muted mb-1">密钥名称</label>
             <input disabled={busy} className="ag-input disabled:opacity-60" placeholder="例如：my-ed25519" value={name} onChange={(e) => onNameChange(e.target.value)} />
           </div>
           <div>
@@ -111,12 +110,12 @@ export const KeyFormDrawer: React.FC<Props> = ({
             </select>
           </div>
           <div>
-            <label className="block text-xs text-ag-muted mb-1">保护口令（可选）</label>
+            <label className="block text-xs text-ag-muted mb-1">保护口令</label>
             <input type="password" disabled={busy} className="ag-input font-mono disabled:opacity-60" placeholder="可留空" value={passphrase} onChange={(e) => onPassphraseChange(e.target.value)} />
           </div>
         </div>
         <div>
-          <label className="block text-xs text-ag-muted mb-1">备注（可选）</label>
+          <label className="block text-xs text-ag-muted mb-1">备注</label>
           <input disabled={busy} className="ag-input font-mono disabled:opacity-60" placeholder="user@gravityssh" value={comment} onChange={(e) => onCommentChange(e.target.value)} />
         </div>
         <div className="flex justify-end gap-2 pt-2">

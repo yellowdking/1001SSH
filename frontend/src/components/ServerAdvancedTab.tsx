@@ -12,7 +12,7 @@ export const ServerAdvancedTab: React.FC<Props> = ({ form, defaultKeepAliveSecon
   <div className="space-y-4">
     <div className="grid grid-cols-2 gap-3.5">
       <div>
-        <label className="block text-xs text-ag-muted mb-1.5">连接超时 (秒)</label>
+        <label className="block text-xs text-ag-muted mb-1.5">连接超时</label>
         <NumericInput
           min={5}
           max={120}
@@ -23,7 +23,7 @@ export const ServerAdvancedTab: React.FC<Props> = ({ form, defaultKeepAliveSecon
         />
       </div>
       <div>
-        <label className="block text-xs text-ag-muted mb-1.5">心跳保活间隔 (秒 · 防止弱网断连)</label>
+        <label className="block text-xs text-ag-muted mb-1.5">心跳间隔</label>
         <NumericInput
           min={5}
           max={300}
@@ -35,7 +35,7 @@ export const ServerAdvancedTab: React.FC<Props> = ({ form, defaultKeepAliveSecon
       </div>
     </div>
     <div>
-      <label className="block text-xs text-ag-muted mb-1.5">SFTP 默认打开目录（留空则自动进入用户主目录）</label>
+      <label className="block text-xs text-ag-muted mb-1.5">默认远程目录</label>
       <input
         className="ag-input font-mono"
         placeholder="/var/www 或 /opt/app"
@@ -44,7 +44,7 @@ export const ServerAdvancedTab: React.FC<Props> = ({ form, defaultKeepAliveSecon
       />
     </div>
     <div>
-      <label className="block text-xs text-ag-muted mb-1.5">连接后自动执行的启动命令（可选）</label>
+      <label className="block text-xs text-ag-muted mb-1.5">启动命令</label>
       <input
         className="ag-input font-mono"
         placeholder="例如：cd /srv/app && ls -la"

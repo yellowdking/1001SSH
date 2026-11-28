@@ -16,7 +16,8 @@ interface Props {
 
 export const KeyDeployModal: React.FC<Props> = ({ open, sshKey, servers, onClose, onDeployed, onToast }) => {
   const [selectedIds, setSelectedIds] = useState<string[]>([])
-  const [bindAsAuth, setBindAsAuth] = useState(true)
+  const [changePort, setChangePort] = useState(false)
+  const [portInput, setPortInput] = useState('')
   const [deploying, setDeploying] = useState(false)
   const [results, setResults] = useState<KeyDeployResult[] | null>(null)
   const mountedRef = useRef(true)
@@ -38,12 +39,17 @@ export const KeyDeployModal: React.FC<Props> = ({ open, sshKey, servers, onClose
       deployingRef.current = false
       setDeploying(false)
       setSelectedIds([])
-      setBindAsAuth(true)
+      setChangePort(false)
+      setPortInput('')
       setResults(null)
     }
   }, [open, sshKey?.id])
 
   if (!sshKey) return null
+
+  const parsedPort = /^\d+$/.test(portInput) ? Number.parseInt(portInput, 10) : 0
+  const portValid = !changePort || (Number.isInteger(parsedPort) && parsedPort >= 1 && parsedPort <= 65535)
+  const targetPort = changePort ? parsedPort : 0
 
   const allSelected = servers.length > 0 && selectedIds.length === servers.length
   const toggleOne = (id: string) => {
@@ -60,22 +66,21 @@ export const KeyDeployModal: React.FC<Props> = ({ open, sshKey, servers, onClose
   }
 
   const handleDeploy = async () => {
-    if (!selectedIds.length || deployingRef.current) return
+    if (!selectedIds.length || !portValid || deployingRef.current) return
     const gen = ++reqGenRef.current
     const targetKeyId = sshKey.id
-    const targetKeyName = sshKey.name
     deployingRef.current = true
     setDeploying(true)
     setResults(null)
     try {
-      const res = await api.deploySSHKeyToServers(targetKeyId, selectedIds, bindAsAuth)
+      const res = await api.deploySSHKeyToServers(targetKeyId, selectedIds, targetPort)
       if (!mountedRef.current || reqGenRef.current !== gen) return
       setResults(res)
       const ok = res.filter((r) => r.ok).length
       const fail = res.length - ok
       onDeployed()
       onToast(
-        fail === 0 ? `已将密钥 "${targetKeyName}" 部署到 ${ok} 台服务器` : `部署完成：${ok} 成功，${fail} 失败`,
+        fail === 0 ? '已部署' : `完成：${ok} 成功，${fail} 失败`,
         fail === 0 ? 'info' : 'error',
       )
     } catch (err) {
@@ -96,11 +101,10 @@ export const KeyDeployModal: React.FC<Props> = ({ open, sshKey, servers, onClose
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-300 shrink-0"><UploadCloud className="w-4 h-4" /></div>
             <div className="min-w-0">
-              <h3 className="text-sm font-semibold text-ag-text truncate">部署密钥到服务器</h3>
+              <h3 className="text-sm font-semibold text-ag-text truncate">部署密钥</h3>
               <p className="text-[11px] text-ag-muted flex items-center gap-1.5 truncate">
                 <KeyRound className="w-3 h-3 text-indigo-400 shrink-0" />
-                <span>{sshKey.name}</span>
-                <span className="font-mono text-ag-subtle">({sshKey.keyType})</span>
+                <span className="truncate">{sshKey.name}</span>
               </p>
             </div>
           </div>
@@ -111,12 +115,12 @@ export const KeyDeployModal: React.FC<Props> = ({ open, sshKey, servers, onClose
           {servers.length === 0 ? (
             <div className="rounded-xl bg-[#0d1017] border border-dashed border-ag-border py-10 text-center">
               <Server className="w-7 h-7 text-ag-subtle mx-auto mb-2" />
-              <p className="text-xs text-ag-muted">暂无已保存的服务器，请先添加服务器后再部署</p>
+              <p className="text-xs text-ag-muted">暂无主机</p>
             </div>
           ) : (
             <>
               <div className="flex items-center justify-between">
-                <span className="text-xs text-ag-muted">选择目标服务器 ({selectedIds.length}/{servers.length})</span>
+                <span className="text-xs text-ag-muted">选择主机 ({selectedIds.length}/{servers.length})</span>
                 <button type="button" disabled={deploying} onClick={toggleAll} className="text-xs text-indigo-400 hover:text-indigo-300 disabled:opacity-40 disabled:cursor-not-allowed">{allSelected ? '取消全选' : '全选'}</button>
               </div>
               <div className="rounded-xl bg-[#0d1017] border border-ag-border divide-y divide-ag-border/70 max-h-60 overflow-y-auto">
@@ -134,10 +138,30 @@ export const KeyDeployModal: React.FC<Props> = ({ open, sshKey, servers, onClose
                   </label>
                 ))}
               </div>
-              <label className="flex items-center gap-2 text-xs text-ag-text cursor-pointer select-none">
-                <input type="checkbox" checked={bindAsAuth} disabled={deploying} onChange={(e) => setBindAsAuth(e.target.checked)} className="w-4 h-4 accent-indigo-500" />
-                <span>部署成功后自动将该服务器切换为密钥登录</span>
-              </label>
+
+              <div className="space-y-2.5 pt-0.5">
+                <label className="flex items-center justify-between gap-2 text-xs text-ag-text cursor-pointer select-none">
+                  <span>修改 SSH 端口</span>
+                  <input
+                    type="checkbox"
+                    checked={changePort}
+                    disabled={deploying}
+                    onChange={(e) => setChangePort(e.target.checked)}
+                    className="w-4 h-4 accent-indigo-500 shrink-0"
+                  />
+                </label>
+                {changePort && (
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    disabled={deploying}
+                    placeholder="端口 (1-65535)"
+                    value={portInput}
+                    onChange={(e) => setPortInput(e.target.value.replace(/\D/g, '').slice(0, 5))}
+                    className="ag-input font-mono text-xs disabled:opacity-60"
+                  />
+                )}
+              </div>
             </>
           )}
 
@@ -155,9 +179,9 @@ export const KeyDeployModal: React.FC<Props> = ({ open, sshKey, servers, onClose
 
         <div className="px-5 py-3.5 border-t border-ag-border flex justify-end gap-2 bg-[#11151f]">
           <button type="button" disabled={deploying} onClick={handleClose} className="ag-btn-ghost disabled:opacity-40 disabled:cursor-not-allowed">关闭</button>
-          <button type="button" disabled={deploying || !selectedIds.length} onClick={() => void handleDeploy()} className="ag-btn-primary">
+          <button type="button" disabled={deploying || !selectedIds.length || !portValid} onClick={() => void handleDeploy()} className="ag-btn-primary">
             {deploying ? <Loader2 className="w-4 h-4 animate-spin" /> : <UploadCloud className="w-4 h-4" />}
-            {deploying ? '正在部署...' : '一键加载部署到所选服务器'}
+            {deploying ? '部署中...' : '部署'}
           </button>
         </div>
       </div>

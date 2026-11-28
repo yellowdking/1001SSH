@@ -37,10 +37,7 @@ export const PasteGuardModal: React.FC<Props> = ({
             <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-300">
               <ShieldAlert className="w-4 h-4" />
             </div>
-            <div>
-              <h3 className="text-sm font-semibold text-ag-text">粘贴安全检查</h3>
-              <p className="text-[11px] text-ag-muted">检测到潜在风险内容，可修改后再发送到终端</p>
-            </div>
+            <h3 className="text-sm font-semibold text-ag-text">粘贴安全检查</h3>
           </div>
           <button type="button" onClick={onCancel} aria-label="关闭粘贴安全检查" className="p-1.5 rounded-lg hover:bg-ag-hover text-ag-muted hover:text-ag-text">
             <X className="w-4 h-4" />
@@ -52,7 +49,7 @@ export const PasteGuardModal: React.FC<Props> = ({
             {live.warnings.length === 0 ? (
               <div className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs border bg-emerald-500/10 border-emerald-500/30 text-emerald-200">
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                <span>当前内容已无明显安全风险，可放心粘贴</span>
+                <span>未检测到风险</span>
               </div>
             ) : (
               live.warnings.map((w, idx) => (
@@ -76,7 +73,7 @@ export const PasteGuardModal: React.FC<Props> = ({
 
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <span className="text-xs text-ag-muted">即将粘贴的内容（可直接编辑）</span>
+              <span className="text-xs text-ag-muted">粘贴内容</span>
               {live.hasHiddenChars && (
                 <button
                   type="button"

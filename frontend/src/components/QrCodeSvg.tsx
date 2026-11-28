@@ -35,7 +35,7 @@ export const QrCodeSvg: React.FC<QrCodeSvgProps> = ({ value, size = 184, classNa
       return {
         dim: 0,
         pathData: '',
-        error: '二维码生成失败（链接超出容量限制），请改用复制链接或 8 位房间码',
+        error: '二维码生成失败，请改用复制链接或房间码',
       }
     }
   }, [value])
