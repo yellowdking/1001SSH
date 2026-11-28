@@ -48,13 +48,13 @@ export const ServerListItem: React.FC<Props> = React.memo(({ server, isLive, onC
                 {hasKey && (
                   <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/20">
                     <KeyRound className="w-2.5 h-2.5" />
-                    Key
+                    密钥
                   </span>
                 )}
                 {hasProxy && (
                   <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/20">
                     <Globe className="w-2.5 h-2.5" />
-                    {server.proxy.type.toUpperCase()}
+                    代理
                   </span>
                 )}
                 {hasJump && (
