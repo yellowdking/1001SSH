@@ -17,8 +17,8 @@ export const KeyCardItem: React.FC<Props> = React.memo(({ item: k, onDeploy, onD
   const handleCopyPublicKey = async () => {
     if (!hasPublicKey) return
     const ok = await copy(k.publicKey.trim())
-    if (ok) onToast?.('已复制 SSH 公钥')
-    else onToast?.('复制 SSH 公钥失败', 'error')
+    if (ok) onToast?.('已复制公钥')
+    else onToast?.('复制公钥失败', 'error')
   }
 
   return (
@@ -55,7 +55,7 @@ export const KeyCardItem: React.FC<Props> = React.memo(({ item: k, onDeploy, onD
             <button
               type="button"
               onClick={() => void handleCopyPublicKey()}
-              title="复制 OpenSSH 公钥"
+              title="复制公钥"
               className="ag-btn-secondary text-xs py-1.5 px-2.5"
             >
               {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-sky-400" />}
@@ -64,7 +64,7 @@ export const KeyCardItem: React.FC<Props> = React.memo(({ item: k, onDeploy, onD
           )}
           <button type="button" onClick={() => onDeploy(k)} className="ag-btn-secondary text-xs py-1.5 px-2.5">
             <UploadCloud className="w-3.5 h-3.5 text-indigo-400" />
-            部署到服务器
+            部署
           </button>
           <button
             type="button"
