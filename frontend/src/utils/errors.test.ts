@@ -84,8 +84,8 @@ describe('isAllowedExternalUrl & isMacPlatform', () => {
   })
 })
 
-describe('Wails native clipboard priority & navigator fallback', () => {
-  it('prefers window.runtime.ClipboardSetText / ClipboardGetText over navigator.clipboard', async () => {
+describe('OS-aware clipboard priority & fallback', () => {
+  it('prefers window.runtime.ClipboardSetText / ClipboardGetText on macOS with navigator.clipboard fallback', async () => {
     const origWin = (globalThis as { window?: unknown }).window
     const origNav = globalThis.navigator
     const wailsSet = vi.fn().mockResolvedValue(true)
@@ -102,7 +102,11 @@ describe('Wails native clipboard priority & navigator fallback', () => {
     } as unknown as Window
     Object.defineProperty(globalThis, 'navigator', {
       configurable: true,
-      value: { clipboard: { writeText: navWrite, readText: navRead } },
+      value: {
+        platform: 'MacIntel',
+        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15',
+        clipboard: { writeText: navWrite, readText: navRead },
+      },
     })
 
     try {
@@ -121,6 +125,52 @@ describe('Wails native clipboard priority & navigator fallback', () => {
       expect(navWrite).toHaveBeenCalledWith('fallback')
       expect(await readFromClipboard()).toBe('from-navigator')
       expect(navRead).toHaveBeenCalledTimes(1)
+    } finally {
+      ;(globalThis as { window?: unknown }).window = origWin
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: origNav })
+    }
+  })
+
+  it('prefers navigator.clipboard on Windows (avoiding Win32 GlobalUnlock bug) with window.runtime fallback', async () => {
+    const origWin = (globalThis as { window?: unknown }).window
+    const origNav = globalThis.navigator
+    const wailsSet = vi.fn().mockResolvedValue(true)
+    const wailsGet = vi.fn().mockResolvedValue('from-wails-fallback')
+    const navWrite = vi.fn().mockResolvedValue(undefined)
+    const navRead = vi.fn().mockResolvedValue('    indented_line1\r\n\t\tline2')
+
+    ;(globalThis as unknown as { window: Window }).window = {
+      runtime: {
+        EventsOn: vi.fn(() => () => {}),
+        ClipboardSetText: wailsSet,
+        ClipboardGetText: wailsGet,
+      },
+    } as unknown as Window
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        platform: 'Win32',
+        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Edg/131.0',
+        clipboard: { writeText: navWrite, readText: navRead },
+      },
+    })
+
+    try {
+      expect(await copyToClipboard('win-copy')).toBe(true)
+      expect(navWrite).toHaveBeenCalledWith('win-copy')
+      expect(wailsSet).not.toHaveBeenCalled()
+
+      expect(await readFromClipboard()).toBe('    indented_line1\r\n\t\tline2')
+      expect(navRead).toHaveBeenCalledTimes(1)
+      expect(wailsGet).not.toHaveBeenCalled()
+
+      // Falls back to window.runtime if navigator.clipboard rejects
+      navWrite.mockRejectedValueOnce(new Error('NotAllowedError'))
+      navRead.mockRejectedValueOnce(new Error('NotAllowedError'))
+      expect(await copyToClipboard('win-fallback')).toBe(true)
+      expect(wailsSet).toHaveBeenCalledWith('win-fallback')
+      expect(await readFromClipboard()).toBe('from-wails-fallback')
+      expect(wailsGet).toHaveBeenCalledTimes(1)
     } finally {
       ;(globalThis as { window?: unknown }).window = origWin
       Object.defineProperty(globalThis, 'navigator', { configurable: true, value: origNav })

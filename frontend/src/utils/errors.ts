@@ -14,45 +14,64 @@ export function isMacPlatform(ua?: string): boolean {
   return /Mac|Macintosh|MacIntel|MacPPC|Mac68K/i.test(source) && !/iPhone|iPad|iPod/i.test(source)
 }
 
-export async function copyToClipboard(text: string): Promise<boolean> {
+async function tryRuntimeSetClipboard(text: string): Promise<boolean> {
   const rt = typeof window !== 'undefined' ? window.runtime : undefined
-  if (typeof rt?.ClipboardSetText === 'function') {
-    try {
-      const ok = await rt.ClipboardSetText(text)
-      if (ok !== false) return true
-    } catch {
-      // Fall through to navigator.clipboard
-    }
-  }
+  if (typeof rt?.ClipboardSetText !== 'function') return false
   try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text)
-      return true
-    }
-    return false
+    const ok = await rt.ClipboardSetText(text)
+    return ok !== false
   } catch {
     return false
   }
 }
 
-export async function readFromClipboard(): Promise<string | null> {
-  const rt = typeof window !== 'undefined' ? window.runtime : undefined
-  if (typeof rt?.ClipboardGetText === 'function') {
-    try {
-      const text = await rt.ClipboardGetText()
-      if (typeof text === 'string') return text
-    } catch {
-      // Fall through to navigator.clipboard
-    }
-  }
+async function tryNavigatorSetClipboard(text: string): Promise<boolean> {
+  if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) return false
   try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
-      return await navigator.clipboard.readText()
-    }
-    return null
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export async function copyToClipboard(text: string): Promise<boolean> {
+  if (isMacPlatform()) {
+    return (await tryRuntimeSetClipboard(text)) || (await tryNavigatorSetClipboard(text))
+  }
+  return (await tryNavigatorSetClipboard(text)) || (await tryRuntimeSetClipboard(text))
+}
+
+async function tryRuntimeGetClipboard(): Promise<string | null> {
+  const rt = typeof window !== 'undefined' ? window.runtime : undefined
+  if (typeof rt?.ClipboardGetText !== 'function') return null
+  try {
+    const text = await rt.ClipboardGetText()
+    return typeof text === 'string' ? text : null
   } catch {
     return null
   }
+}
+
+async function tryNavigatorGetClipboard(): Promise<string | null> {
+  if (typeof navigator === 'undefined' || !navigator.clipboard?.readText) return null
+  try {
+    const text = await navigator.clipboard.readText()
+    return typeof text === 'string' ? text : null
+  } catch {
+    return null
+  }
+}
+
+export async function readFromClipboard(): Promise<string | null> {
+  if (isMacPlatform()) {
+    const rtText = await tryRuntimeGetClipboard()
+    if (rtText !== null) return rtText
+    return tryNavigatorGetClipboard()
+  }
+  const navText = await tryNavigatorGetClipboard()
+  if (navText !== null) return navText
+  return tryRuntimeGetClipboard()
 }
 
 export function isAllowedExternalUrl(uri: string): boolean {

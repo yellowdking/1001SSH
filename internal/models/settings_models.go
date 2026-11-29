@@ -1,5 +1,7 @@
 package models
 
+import "runtime"
+
 type AppSettings struct {
 	AutocompleteEnabled     bool   `json:"autocompleteEnabled"`
 	AutocompleteFromHistory bool   `json:"autocompleteFromHistory"`
@@ -19,11 +21,15 @@ type AppSettings struct {
 }
 
 func DefaultSettings() AppSettings {
+	fontFamily := "\"SF Mono\", \"Menlo\", \"Monaco\", \"Cascadia Mono\", \"JetBrains Mono\", \"Consolas\", \"Courier New\", monospace"
+	if runtime.GOOS == "windows" {
+		fontFamily = "\"Cascadia Mono\", \"JetBrains Mono\", \"Consolas\", \"SF Mono\", \"Menlo\", monospace"
+	}
 	return AppSettings{
 		AutocompleteEnabled:     true,
 		AutocompleteFromHistory: true,
 		AutoOpenSFTP:            true,
-		TerminalFontFamily:      "\"SF Mono\", \"Menlo\", \"Monaco\", \"Cascadia Mono\", \"Consolas\", \"Courier New\", monospace",
+		TerminalFontFamily:      fontFamily,
 		TerminalFontSize:        14,
 		DefaultKeepAliveSeconds: 30,
 		MaxHistoryEntries:       2000,

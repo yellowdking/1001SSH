@@ -94,5 +94,12 @@ describe('pasteGuard', () => {
     expect(rSingleTrailing.warnings.some((w) => w.kind === 'multiline')).toBe(true)
 
     expect(inspectPasteSafety('sudo systemctl stop nginx\n', true).needsConfirm).toBe(false)
+
+    // Multi-line indented code with Line-1 leading spaces and \t tabs passes cleanly when bracketed paste is active
+    const indented = '    server {\n        listen 80;\n\t\troot /var/www;\n    }'
+    const resIndented = inspectPasteSafety(indented, true)
+    expect(resIndented.needsConfirm).toBe(false)
+    expect(resIndented.warnings).toHaveLength(0)
+    expect(stripHiddenChars(indented)).toBe(indented)
   })
 })
