@@ -8,8 +8,8 @@ import { applyTerminalInputToLine, sanitizePasteText } from '../utils/autocomple
 import { copyToClipboard } from '../utils/errors'
 import { inspectPasteSafety } from '../utils/pasteGuard'
 import { createLogHighlighter } from '../utils/keywordHighlight'
-import { base64ToUint8Array, DEFAULT_TERMINAL_FONT } from '../components/terminalTheme'
-import { attachTerminalImeGuard as bindIme, attachTerminalInputHandlers as bindInput, createConfiguredTerminal as initTerm, syncTerminalImeAttrs as syncIme } from './terminalHandlers'
+import { base64ToUint8Array, resolveTerminalFontFamily } from '../components/terminalTheme'
+import { attachRightClickPasteGuard, attachTerminalImeGuard as bindIme, attachTerminalInputHandlers as bindInput, createConfiguredTerminal as initTerm, syncTerminalImeAttrs as syncIme } from './terminalHandlers'
 import { attachTerminalListener } from './terminalStream'
 
 function isTerminalFocusBlocked(termTextarea?: HTMLTextAreaElement | null): boolean {
@@ -146,7 +146,7 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
     const t = termRef.current
     if (t) {
       t.options.fontSize = settings.terminalFontSize
-      t.options.fontFamily = settings.terminalFontFamily || DEFAULT_TERMINAL_FONT
+      t.options.fontFamily = resolveTerminalFontFamily(settings.terminalFontFamily)
       if (cRef.current.active) syncSize()
     }
   }, [settings.terminalFontSize, settings.terminalFontFamily, syncSize])
@@ -251,7 +251,8 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
     }
     el.addEventListener('copy', onCopy, true)
     el.addEventListener('paste', onPaste, true)
-    bindInput({
+    const rightClickGuard = attachRightClickPasteGuard(el, term)
+    const inputHandlers = bindInput({
       term,
       enqueueWrite,
       pasteText,
@@ -361,6 +362,8 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
       clearTimeout(roT)
       el.removeEventListener('copy', onCopy, true)
       el.removeEventListener('paste', onPaste, true)
+      rightClickGuard.detach()
+      inputHandlers.detach()
       ime.detach()
       imeRef.current = null
       ro.disconnect()

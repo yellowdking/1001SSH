@@ -150,5 +150,14 @@ describe('autocomplete helpers', () => {
     expect(sanitizePasteText('safe\x9b201~evil\x9b200~')).toBe('safeevil')
     expect(sanitizePasteText('safe\x9b20\x9b201~1~evil')).toBe('safeevil')
     expect(sanitizePasteText('x\x1b[20\x1b[20\x1b[201~1~1~y')).toBe('xy')
+
+    // Preserves Line-1 leading spaces and \t tabs 100% verbatim for nano/vim code pastes
+    const indentedCode = '    def handler():\r\n        if ready:\r\n\t\treturn 42\r    handler()'
+    const sanitized = sanitizePasteText(indentedCode)
+    expect(sanitized).toBe('    def handler():\n        if ready:\n\t\treturn 42\n    handler()')
+    // xterm.js prepareTextForTerminal converts \r?\n -> \r before framing \x1b[200~...\x1b[201~
+    const framedForPty = `\x1b[200~${sanitized.replace(/\r?\n/g, '\r')}\x1b[201~`
+    expect(framedForPty).toBe('\x1b[200~    def handler():\r        if ready:\r\t\treturn 42\r    handler()\x1b[201~')
+    expect(framedForPty.includes('\n')).toBe(false)
   })
 })
