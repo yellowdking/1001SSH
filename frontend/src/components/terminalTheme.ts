@@ -1,6 +1,26 @@
 import type { ITheme } from '@xterm/xterm'
+import { isMacPlatform } from '../utils/errors'
 
-export const DEFAULT_TERMINAL_FONT = '"SF Mono", "Menlo", "Monaco", "Cascadia Mono", "JetBrains Mono", "Consolas", "Courier New", monospace'
+export const MAC_TERMINAL_FONT = '"SF Mono", "Menlo", "Monaco", "Cascadia Mono", "JetBrains Mono", "Consolas", "Courier New", monospace'
+export const WIN_TERMINAL_FONT = '"Cascadia Mono", "JetBrains Mono", "Consolas", "SF Mono", "Menlo", monospace'
+export const DEFAULT_TERMINAL_FONT = isMacPlatform() ? MAC_TERMINAL_FONT : WIN_TERMINAL_FONT
+
+const LEGACY_MAC_FIRST_DEFAULTS = new Set([
+  '"SF Mono", "Menlo", "Monaco", "Cascadia Mono", "JetBrains Mono", "Consolas", monospace',
+  '"SF Mono", "Menlo", "Monaco", "Cascadia Mono", "JetBrains Mono", "Consolas", "Courier New", monospace',
+  '"SF Mono", "Menlo", "Monaco", "Cascadia Mono", "Consolas", "Courier New", monospace',
+])
+
+export function resolveTerminalFontFamily(configured?: string, isMac = isMacPlatform()): string {
+  const trimmed = configured?.trim() ?? ''
+  if (!trimmed) {
+    return isMac ? MAC_TERMINAL_FONT : WIN_TERMINAL_FONT
+  }
+  if (!isMac && LEGACY_MAC_FIRST_DEFAULTS.has(trimmed)) {
+    return WIN_TERMINAL_FONT
+  }
+  return trimmed
+}
 
 export const ANTIGRAVITY_TERM_THEME: ITheme = {
   background: '#0b0d12',

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, CheckCircle2, ShieldAlert, Sparkles, X } from 'lucide-react'
+import { insertTabIndent } from '../utils/errors'
 import { inspectPasteSafety, stripHiddenChars } from '../utils/pasteGuard'
 import { ModalShell } from './ModalShell'
 
@@ -86,10 +87,14 @@ export const PasteGuardModal: React.FC<Props> = ({
             </div>
             <textarea
               rows={8}
+              wrap="off"
               spellCheck={false}
               value={text}
               onChange={(e) => setText(e.target.value)}
-              className="ag-input font-mono text-xs leading-relaxed resize-y"
+              onKeyDown={(e) => {
+                insertTabIndent(e, text, setText)
+              }}
+              className="ag-input font-mono text-xs leading-relaxed whitespace-pre overflow-x-auto resize-y"
             />
           </div>
         </div>
