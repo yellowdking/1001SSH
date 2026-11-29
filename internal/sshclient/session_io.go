@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/yellowdking/GravitySSH/internal/models"
@@ -316,14 +317,26 @@ func (m *Manager) initSessionSFTP(sess *sessionState, client *ssh.Client, defaul
 	}
 }
 
+func formatStartupCommandPayload(cmd string) string {
+	trimmed := strings.TrimRight(cmd, "\r\n")
+	if trimmed == "" {
+		return ""
+	}
+	return strings.NewReplacer("\r\n", "\r", "\n", "\r").Replace(trimmed) + "\r"
+}
+
 func (m *Manager) scheduleStartupCommand(sessionID, cmd string, stopCh <-chan struct{}) {
+	payload := formatStartupCommandPayload(cmd)
+	if payload == "" {
+		return
+	}
 	timer := time.NewTimer(450 * time.Millisecond)
 	defer timer.Stop()
 	select {
 	case <-stopCh:
 		return
 	case <-timer.C:
-		_ = m.WriteInput(sessionID, cmd+"\n")
+		_ = m.WriteInput(sessionID, payload)
 	}
 }
 
