@@ -5,8 +5,8 @@ import { SearchAddon } from '@xterm/addon-search'
 import { Unicode11Addon } from '@xterm/addon-unicode11'
 import type { AppSettings, CompletionItem } from '../types'
 import { api } from '../wailsApi'
-import { copyToClipboard, isAllowedExternalUrl, readFromClipboard } from '../utils/errors'
-import { ANTIGRAVITY_TERM_THEME, DEFAULT_TERMINAL_FONT } from '../components/terminalTheme'
+import { copyToClipboard, isAllowedExternalUrl, isMacPlatform, readFromClipboard } from '../utils/errors'
+import { ANTIGRAVITY_TERM_THEME, resolveTerminalFontFamily } from '../components/terminalTheme'
 
 function openTerminalExternalUrl(uri: string) {
   if (!isAllowedExternalUrl(uri)) return
@@ -18,7 +18,7 @@ export function createConfiguredTerminal(el: HTMLDivElement, settings: AppSettin
     cursorBlink: true,
     cursorStyle: 'bar',
     cursorWidth: 2,
-    fontFamily: settings.terminalFontFamily || DEFAULT_TERMINAL_FONT,
+    fontFamily: resolveTerminalFontFamily(settings.terminalFontFamily),
     fontSize: settings.terminalFontSize,
     fontWeight: '400',
     fontWeightBold: '600',
@@ -49,7 +49,7 @@ export function createConfiguredTerminal(el: HTMLDivElement, settings: AppSettin
   return { term, fit, searchAddon }
 }
 
-interface HandlerDeps {
+export interface HandlerDeps {
   term: Terminal
   enqueueWrite: (data: string) => void
   pasteText: (raw: string) => void
@@ -58,24 +58,106 @@ interface HandlerDeps {
   onMoveSelection: (delta: number) => void
   onApplySelected: () => void
   onClearSuggestions: () => void
+  isMac?: boolean
+}
+
+const WHEEL_IDLE_MS = 250
+const ALT_PACE_MS = 16
+const MAX_ALT_PENDING = 8
+
+export function attachRightClickPasteGuard(el: HTMLElement, term: Pick<Terminal, 'focus'>) {
+  const suppressRightButton = (e: MouseEvent) => {
+    if (e.button === 2 && !e.shiftKey && !e.altKey) {
+      e.preventDefault()
+      e.stopPropagation()
+      term.focus?.()
+    }
+  }
+  el.addEventListener('mousedown', suppressRightButton, true)
+  el.addEventListener('mouseup', suppressRightButton, true)
+  return {
+    detach: () => {
+      el.removeEventListener('mousedown', suppressRightButton, true)
+      el.removeEventListener('mouseup', suppressRightButton, true)
+    },
+  }
 }
 
 export function attachTerminalInputHandlers(d: HandlerDeps) {
+  const isMac = d.isMac ?? isMacPlatform()
   let pixelRemainder = 0
   let lastWheelAt = 0
+  let trackpadGesture = false
+  let altPendingSteps = 0
+  let lastAltDir: -1 | 0 | 1 = 0
+  let altPaceTimer: ReturnType<typeof setTimeout> | null = null
+
+  const cancelAltPacer = () => {
+    if (altPaceTimer !== null) {
+      clearTimeout(altPaceTimer)
+      altPaceTimer = null
+    }
+    altPendingSteps = 0
+    lastAltDir = 0
+  }
+
+  const emitSingleAltArrow = (dir: -1 | 1) => {
+    const prefix = d.term.modes?.applicationCursorKeysMode ? '\x1bO' : '\x1b['
+    d.enqueueWrite(dir > 0 ? `${prefix}B` : `${prefix}A`)
+  }
+
+  const scheduleAltCooldownOrDrain = () => {
+    if (altPaceTimer !== null) return
+    altPaceTimer = setTimeout(() => {
+      altPaceTimer = null
+      const isAltStillValid =
+        d.term.buffer.active.type !== 'normal' &&
+        d.term.modes.mouseTrackingMode === 'none'
+      if (!isAltStillValid || altPendingSteps <= 0 || lastAltDir === 0) {
+        cancelAltPacer()
+        return
+      }
+      const dir = lastAltDir
+      altPendingSteps--
+      emitSingleAltArrow(dir)
+      scheduleAltCooldownOrDrain()
+    }, ALT_PACE_MS)
+  }
+
+  const bufSub =
+    typeof d.term.buffer?.onBufferChange === 'function'
+      ? d.term.buffer.onBufferChange((buf) => {
+          if (buf.type === 'normal') cancelAltPacer()
+        })
+      : null
 
   d.term.attachCustomWheelEventHandler((ev: WheelEvent) => {
-    if (ev.deltaY === 0) return true
+    const now = Date.now()
+    if (now - lastWheelAt > WHEEL_IDLE_MS) {
+      pixelRemainder = 0
+      trackpadGesture = false
+    }
+    if (ev.deltaY === 0) {
+      if (ev.deltaX) {
+        trackpadGesture = true
+        lastWheelAt = now
+      }
+      return true
+    }
+
     const isNormal = d.term.buffer.active.type === 'normal'
     const isAltNoMouse = !isNormal && d.term.modes.mouseTrackingMode === 'none'
     if (!isNormal && !isAltNoMouse) {
       pixelRemainder = 0
+      cancelAltPacer()
       return true
+    }
+    if (isNormal && (altPaceTimer !== null || altPendingSteps > 0)) {
+      cancelAltPacer()
     }
 
     ev.preventDefault()
-    const now = Date.now()
-    if (now - lastWheelAt > 250 || (pixelRemainder > 0 && ev.deltaY < 0) || (pixelRemainder < 0 && ev.deltaY > 0)) {
+    if ((pixelRemainder > 0 && ev.deltaY < 0) || (pixelRemainder < 0 && ev.deltaY > 0)) {
       pixelRemainder = 0
     }
     lastWheelAt = now
@@ -94,12 +176,33 @@ export function attachTerminalInputHandlers(d: HandlerDeps) {
       const rounded = Math.round(ev.deltaY * pageLines)
       steps = rounded !== 0 ? rounded : ev.deltaY > 0 ? pageLines : -pageLines
     } else {
-      // DOM_DELTA_PIXEL (macOS Magic Trackpad / Windows Precision Touchpad / smooth wheel)
-      const fontSize = d.term.options?.fontSize || 14
-      const pxPerLine = Math.max(14, Math.round(fontSize * 1.15))
-      pixelRemainder += ev.deltaY
-      steps = Math.trunc(pixelRemainder / pxPerLine)
-      pixelRemainder -= steps * pxPerLine
+      // DOM_DELTA_PIXEL (Windows WebView2 notched wheel / Precision Touchpad / macOS Magic Trackpad)
+      const rawWheelDeltaY = (ev as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY
+      const hasExactWheelNotch =
+        typeof rawWheelDeltaY === 'number' &&
+        rawWheelDeltaY !== 0 &&
+        Math.abs(rawWheelDeltaY) >= 120 &&
+        Math.abs(rawWheelDeltaY) % 120 === 0 &&
+        (!isMac || Math.abs(ev.deltaY) >= 80)
+      const hasFallbackWheelNotch =
+        rawWheelDeltaY === undefined && Math.abs(ev.deltaY) >= 80
+
+      if (!trackpadGesture && !ev.deltaX && (hasExactWheelNotch || hasFallbackWheelNotch)) {
+        pixelRemainder = 0
+        const notches = hasExactWheelNotch
+          ? Math.max(1, Math.min(6, Math.round(Math.abs(rawWheelDeltaY!) / 120)))
+          : Math.max(1, Math.min(6, Math.round(Math.abs(ev.deltaY) / 100)))
+        steps = ev.deltaY > 0 ? notches : -notches
+      } else {
+        trackpadGesture = true
+        const fontSize = d.term.options?.fontSize || 14
+        const pxPerLine = isMac
+          ? Math.max(14, Math.round(fontSize * 1.15))
+          : Math.max(28, Math.round(fontSize * 2.35))
+        pixelRemainder += ev.deltaY
+        steps = Math.trunc(pixelRemainder / pxPerLine)
+        pixelRemainder -= steps * pxPerLine
+      }
     }
 
     if (steps === 0) return false
@@ -110,9 +213,21 @@ export function attachTerminalInputHandlers(d: HandlerDeps) {
       return false
     }
 
-    const count = Math.min(12, Math.abs(steps))
-    const seq = steps > 0 ? '\x1b[B' : '\x1b[A'
-    d.enqueueWrite(seq.repeat(count))
+    const dir: -1 | 1 = steps > 0 ? 1 : -1
+    const count = Math.abs(steps)
+    if (lastAltDir !== 0 && lastAltDir !== dir) {
+      cancelAltPacer()
+    }
+
+    if (altPaceTimer === null) {
+      lastAltDir = dir
+      emitSingleAltArrow(dir)
+      altPendingSteps = Math.min(MAX_ALT_PENDING, count - 1)
+      scheduleAltCooldownOrDrain()
+    } else {
+      lastAltDir = dir
+      altPendingSteps = Math.min(MAX_ALT_PENDING, altPendingSteps + count)
+    }
     return false
   })
 
@@ -166,6 +281,13 @@ export function attachTerminalInputHandlers(d: HandlerDeps) {
     }
     return true
   })
+
+  return {
+    detach: () => {
+      cancelAltPacer()
+      bufSub?.dispose()
+    },
+  }
 }
 
 export function syncTerminalImeAttrs(term: Terminal | null, enabled: boolean) {
