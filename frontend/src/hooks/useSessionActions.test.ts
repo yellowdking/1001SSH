@@ -199,10 +199,11 @@ describe('useSessionActions', () => {
     expect(h.getState().sessions.map((s) => s.sessionId)).toEqual(['sess-2'])
   })
 
-  it('routes shortcut and command fill-only (execute=false) through fillInput without trailing newline, and execute=true to RunShortcut', async () => {
+  it('routes shortcut and command fill-only (execute=false) through fillInput without trailing newline, and execute=true to RunShortcut / CR-normalized WriteTerminal', async () => {
     const RunShortcut = vi.fn().mockResolvedValue(undefined)
     const ListShortcuts = vi.fn().mockResolvedValue([])
-    const h = createHarness({ RunShortcut, ListShortcuts })
+    const WriteTerminal = vi.fn().mockResolvedValue(undefined)
+    const h = createHarness({ RunShortcut, ListShortcuts, WriteTerminal })
 
     const pasteText = vi.fn()
     const fillInput = vi.fn()
@@ -236,6 +237,14 @@ describe('useSessionActions', () => {
     await h.actions.handleRunShortcut(sc, true)
     expect(resetInputLine).toHaveBeenCalledTimes(1)
     expect(RunShortcut).toHaveBeenCalledWith('sess-1', 'sc-1', true)
+
+    // Direct execute=true command normalizes all \r\n and \n to \r (zero 0x0A LF bytes sent to PTY!)
+    await h.actions.handleRunCommand('echo 1\necho 2\n', true)
+    expect(WriteTerminal).toHaveBeenLastCalledWith('sess-1', 'echo 1\recho 2\r')
+    expect(WriteTerminal.mock.calls.at(-1)?.[1]).not.toContain('\n')
+
+    await h.actions.handleRunCommand('  step1\r\n\tstep2', true)
+    expect(WriteTerminal).toHaveBeenLastCalledWith('sess-1', '  step1\r\tstep2\r')
   })
 
   it('rolls back autocomplete toggle on SaveSettings error and ignores stale out-of-order responses', async () => {

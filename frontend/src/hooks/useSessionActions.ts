@@ -176,7 +176,9 @@ export function createSessionActions(d: ActionDeps) {
     }
     try {
       d.terminalActionsRef.current.get(activeSid)?.resetInputLine()
-      await api.writeTerminal(activeSid, !/[\r\n]$/.test(cmd) ? cmd + '\r' : cmd)
+      const normalized = cmd.replace(/\r\n|\r|\n/g, '\r')
+      const payload = normalized.endsWith('\r') ? normalized : normalized + '\r'
+      await api.writeTerminal(activeSid, payload)
       if (getActiveNav() !== 'servers') d.setActiveNav('servers')
       return true
     } catch (err) {
