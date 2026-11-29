@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@xterm/xterm', () => ({ Terminal: vi.fn() }))
 vi.mock('@xterm/addon-fit', () => ({ FitAddon: vi.fn() }))
@@ -16,21 +16,32 @@ vi.mock('../utils/errors', async () => {
 
 import type { Terminal } from '@xterm/xterm'
 import type { CompletionItem } from '../types'
+import { MAC_TERMINAL_FONT, WIN_TERMINAL_FONT, resolveTerminalFontFamily } from '../components/terminalTheme'
 import { copyToClipboard, readFromClipboard } from '../utils/errors'
 import { api } from '../wailsApi'
-import { attachTerminalInputHandlers, syncTerminalImeAttrs } from './terminalHandlers'
+import { attachRightClickPasteGuard, attachTerminalInputHandlers, syncTerminalImeAttrs } from './terminalHandlers'
+
+interface WheelDispatchOpts {
+  deltaMode?: number
+  deltaX?: number
+  wheelDeltaY?: number
+}
 
 function createMockTerminal(options?: {
   bufferType?: 'normal' | 'alternate'
   mouseTrackingMode?: string
+  applicationCursorKeysMode?: boolean
   selection?: string
+  fontSize?: number
 }) {
   let wheelHandler: ((ev: WheelEvent) => boolean) | null = null
   let keyHandler: ((ev: KeyboardEvent) => boolean) | null = null
+  let bufferChangeListeners: Array<(buf: { type: string }) => void> = []
   let currentSelection = options?.selection ?? ''
   const scrollLines = vi.fn()
   const clear = vi.fn()
   const selectAll = vi.fn()
+  const focus = vi.fn()
   const attrs = new Map<string, string>()
 
   const textarea = {
@@ -43,15 +54,32 @@ function createMockTerminal(options?: {
     getAttribute: (k: string) => attrs.get(k) ?? null,
   }
 
+  const activeBuf = { type: options?.bufferType ?? 'normal' }
+  const modes = {
+    mouseTrackingMode: options?.mouseTrackingMode ?? 'none',
+    applicationCursorKeysMode: options?.applicationCursorKeysMode ?? false,
+  }
+
   const term = {
-    options: { fontSize: 14 },
+    options: { fontSize: options?.fontSize ?? 14 },
     rows: 24,
-    buffer: { active: { type: options?.bufferType ?? 'normal' } },
-    modes: { mouseTrackingMode: options?.mouseTrackingMode ?? 'none' },
+    buffer: {
+      active: activeBuf,
+      onBufferChange: vi.fn((cb: (buf: { type: string }) => void) => {
+        bufferChangeListeners.push(cb)
+        return {
+          dispose: () => {
+            bufferChangeListeners = bufferChangeListeners.filter((fn) => fn !== cb)
+          },
+        }
+      }),
+    },
+    modes,
     textarea,
     scrollLines,
     clear,
     selectAll,
+    focus,
     hasSelection: vi.fn(() => currentSelection.length > 0),
     getSelection: vi.fn(() => currentSelection),
     attachCustomWheelEventHandler: vi.fn((fn: (ev: WheelEvent) => boolean) => {
@@ -68,12 +96,26 @@ function createMockTerminal(options?: {
     scrollLines,
     clear,
     selectAll,
+    focus,
+    modes,
+    setBufferType: (type: 'normal' | 'alternate') => {
+      activeBuf.type = type
+      for (const fn of bufferChangeListeners) fn(activeBuf)
+    },
     setSelection: (s: string) => {
       currentSelection = s
     },
-    dispatchWheel: (deltaY: number, deltaMode = 1) => {
+    dispatchWheel: (deltaY: number, modeOrOpts: number | WheelDispatchOpts = 0) => {
+      const opts: WheelDispatchOpts =
+        typeof modeOrOpts === 'number' ? { deltaMode: modeOrOpts } : modeOrOpts
       const preventDefault = vi.fn()
-      const res = wheelHandler!({ deltaY, deltaMode, preventDefault } as unknown as WheelEvent)
+      const res = wheelHandler!({
+        deltaY,
+        deltaX: opts.deltaX ?? 0,
+        deltaMode: opts.deltaMode ?? 0,
+        wheelDeltaY: opts.wheelDeltaY,
+        preventDefault,
+      } as unknown as WheelEvent)
       return { res, preventDefault }
     },
     dispatchKey: (overrides: Partial<KeyboardEvent> & { key: string }) => {
@@ -96,6 +138,10 @@ function createMockTerminal(options?: {
 }
 
 describe('terminalHandlers & wailsApi file-drop multiplexing', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('passes through IME composition key events even when autocomplete suggestions are open', () => {
     const mock = createMockTerminal({ bufferType: 'normal' })
     const onMoveSelection = vi.fn()
@@ -105,7 +151,7 @@ describe('terminalHandlers & wailsApi file-drop multiplexing', () => {
       current: [{ command: 'ls -la', description: '', category: '', source: 'history', insertText: 'ls -la', score: 1 }] as CompletionItem[],
     }
 
-    attachTerminalInputHandlers({
+    const h = attachTerminalInputHandlers({
       term: mock.term,
       enqueueWrite: vi.fn(),
       pasteText: vi.fn(),
@@ -122,6 +168,7 @@ describe('terminalHandlers & wailsApi file-drop multiplexing', () => {
     expect(onMoveSelection).not.toHaveBeenCalled()
     expect(onApplySelected).not.toHaveBeenCalled()
     expect(onClearSuggestions).not.toHaveBeenCalled()
+    h.detach()
   })
 
   it('intercepts Ctrl+F and autocomplete navigation only in normal buffer', () => {
@@ -134,7 +181,7 @@ describe('terminalHandlers & wailsApi file-drop multiplexing', () => {
       current: [{ command: 'git status', description: '', category: '', source: 'builtin', insertText: 'git status', score: 10 }] as CompletionItem[],
     }
 
-    attachTerminalInputHandlers({
+    const h = attachTerminalInputHandlers({
       term: mock.term,
       enqueueWrite: vi.fn(),
       pasteText: vi.fn(),
@@ -163,11 +210,12 @@ describe('terminalHandlers & wailsApi file-drop multiplexing', () => {
     expect(onClearSuggestions).toHaveBeenCalledTimes(1)
 
     // In alternate screen, autocomplete keys must pass through to TUI app
-    ;(mock.term.buffer.active as { type: string }).type = 'alternate'
+    mock.setBufferType('alternate')
     expect(mock.dispatchKey({ key: 'ArrowDown' }).res).toBe(true)
     expect(mock.dispatchKey({ key: 'Tab' }).res).toBe(true)
     expect(onMoveSelection).toHaveBeenCalledTimes(2)
     expect(onApplySelected).toHaveBeenCalledTimes(1)
+    h.detach()
   })
 
   it('supports macOS Cmd+C (only when term.hasSelection()) and Cmd+V paste', async () => {
@@ -176,7 +224,7 @@ describe('terminalHandlers & wailsApi file-drop multiplexing', () => {
 
     const mock = createMockTerminal({ selection: '' })
     const pasteText = vi.fn()
-    attachTerminalInputHandlers({
+    const h = attachTerminalInputHandlers({
       term: mock.term,
       enqueueWrite: vi.fn(),
       pasteText,
@@ -220,6 +268,7 @@ describe('terminalHandlers & wailsApi file-drop multiplexing', () => {
     expect(selAllRes.res).toBe(false)
     expect(selAllRes.preventDefault).toHaveBeenCalledTimes(1)
     expect(mock.selectAll).toHaveBeenCalledTimes(1)
+    h.detach()
   })
 
   it('multiplexes global Wails OnFileDrop across multiple subscribers without premature OnFileDropOff', () => {
@@ -258,10 +307,11 @@ describe('terminalHandlers & wailsApi file-drop multiplexing', () => {
     expect(onFileDropOff).toHaveBeenCalledTimes(1)
   })
 
-  it('handles wheel scrolling with pixel accumulation, line delta, batched alt-screen arrows, and mouse-tracking passthrough', () => {
+  it('maps 1 physical Windows WebView2 mouse wheel notch (100px / 120px / PerMonitorV2 DPI / 1-line) to exactly 1 step', () => {
+    vi.useFakeTimers()
     const mock = createMockTerminal({ bufferType: 'normal', mouseTrackingMode: 'none' })
     const enqueueWrite = vi.fn()
-    attachTerminalInputHandlers({
+    const h = attachTerminalInputHandlers({
       term: mock.term,
       enqueueWrite,
       pasteText: vi.fn(),
@@ -270,36 +320,297 @@ describe('terminalHandlers & wailsApi file-drop multiplexing', () => {
       onMoveSelection: vi.fn(),
       onApplySelected: vi.fn(),
       onClearSuggestions: vi.fn(),
+      isMac: false,
     })
 
-    // DOM_DELTA_PIXEL (mode=0): small trackpad deltas accumulate until >= 16px (round(14 * 1.15))
-    expect(mock.dispatchWheel(5, 0).res).toBe(false)
-    expect(mock.scrollLines).not.toHaveBeenCalled()
-    expect(mock.dispatchWheel(6, 0).res).toBe(false)
-    expect(mock.scrollLines).not.toHaveBeenCalled()
-    expect(mock.dispatchWheel(7, 0).res).toBe(false)
-    expect(mock.scrollLines).toHaveBeenCalledWith(1)
+    // Normal buffer: 1 Windows wheel click (deltaMode=0, deltaY=100, wheelDeltaY=-120) -> 1 line (NOT 6!)
+    expect(mock.dispatchWheel(100, { deltaMode: 0, wheelDeltaY: -120 }).res).toBe(false)
+    expect(mock.scrollLines).toHaveBeenCalledTimes(1)
+    expect(mock.scrollLines).toHaveBeenLastCalledWith(1)
 
-    // Direction reversal resets pixel remainder immediately
-    mock.scrollLines.mockClear()
-    expect(mock.dispatchWheel(-16, 0).res).toBe(false)
-    expect(mock.scrollLines).toHaveBeenCalledWith(-1)
+    // Synthetic DOM_DELTA_PIXEL without wheelDeltaY (deltaY=120) -> 1 line
+    expect(mock.dispatchWheel(-120, { deltaMode: 0 }).res).toBe(false)
+    expect(mock.scrollLines).toHaveBeenLastCalledWith(-1)
 
-    // DOM_DELTA_LINE (mode=1): multi-line wheel spin honors deltaY magnitude
-    mock.scrollLines.mockClear()
-    const normalDown = mock.dispatchWheel(3, 1)
-    expect(normalDown.res).toBe(false)
-    expect(mock.scrollLines).toHaveBeenCalledWith(3)
+    // Alternate screen (GNU nano without mouse tracking):
+    mock.setBufferType('alternate')
 
-    // Alternate screen without mouse tracking batches arrow sequences in a single write
-    ;(mock.term.buffer.active as { type: string }).type = 'alternate'
-    const altUp = mock.dispatchWheel(-3, 1)
-    expect(altUp.res).toBe(false)
-    expect(enqueueWrite).toHaveBeenCalledWith('\x1b[A\x1b[A\x1b[A')
+    // 1st click: standard 100px notch -> exactly 1 '\x1b[B'
+    mock.dispatchWheel(100, { deltaMode: 0, wheelDeltaY: -120 })
+    expect(enqueueWrite).toHaveBeenCalledTimes(1)
+    expect(enqueueWrite).toHaveBeenLastCalledWith('\x1b[B')
 
-    ;(mock.term.modes as { mouseTrackingMode: string }).mouseTrackingMode = 'any'
-    const altMouse = mock.dispatchWheel(3, 1)
-    expect(altMouse.res).toBe(true)
+    // Advance past 16ms frame cooldown: no extra arrows queued
+    vi.advanceTimersByTime(20)
+    expect(enqueueWrite).toHaveBeenCalledTimes(1)
+
+    // PerMonitorV2 DPI-scaled 100.00001px notch -> 1 '\x1b[B'
+    mock.dispatchWheel(100.00001, { deltaMode: 0, wheelDeltaY: -120 })
+    expect(enqueueWrite).toHaveBeenCalledTimes(2)
+    expect(enqueueWrite).toHaveBeenLastCalledWith('\x1b[B')
+
+    vi.advanceTimersByTime(20)
+
+    // Windows 1-line wheel setting (deltaY=33.333, wheelDeltaY=120) -> 1 '\x1b[A'
+    mock.dispatchWheel(-33.333, { deltaMode: 0, wheelDeltaY: 120 })
+    expect(enqueueWrite).toHaveBeenCalledTimes(3)
+    expect(enqueueWrite).toHaveBeenLastCalledWith('\x1b[A')
+
+    h.detach()
+  })
+
+  it('paces multi-step alt-screen scrolling at 60fps (1 arrow per 16ms) and cancels immediately on direction flip, normal buffer, or detach', () => {
+    vi.useFakeTimers()
+    const mock = createMockTerminal({ bufferType: 'alternate', mouseTrackingMode: 'none' })
+    const enqueueWrite = vi.fn()
+    const h = attachTerminalInputHandlers({
+      term: mock.term,
+      enqueueWrite,
+      pasteText: vi.fn(),
+      suggestionsRef: { current: [] },
+      onOpenSearch: vi.fn(),
+      onMoveSelection: vi.fn(),
+      onApplySelected: vi.fn(),
+      onClearSuggestions: vi.fn(),
+      isMac: false,
+    })
+
+    // Multi-step wheel event (-3 lines): emits 1st arrow at t=0ms, 2nd at t=16ms, 3rd at t=32ms (zero coalesced '\x1b[A\x1b[A\x1b[A')
+    expect(mock.dispatchWheel(-3, { deltaMode: 1 }).res).toBe(false)
+    expect(enqueueWrite.mock.calls).toEqual([['\x1b[A']])
+
+    vi.advanceTimersByTime(16)
+    expect(enqueueWrite.mock.calls).toEqual([['\x1b[A'], ['\x1b[A']])
+
+    vi.advanceTimersByTime(16)
+    expect(enqueueWrite.mock.calls).toEqual([['\x1b[A'], ['\x1b[A'], ['\x1b[A']])
+
+    vi.advanceTimersByTime(32)
+    expect(enqueueWrite).toHaveBeenCalledTimes(3)
+
+    // Direction reversal at t=8ms cancels queued upward arrows and fires downward arrow immediately at t=8ms
+    enqueueWrite.mockClear()
+    mock.dispatchWheel(-4, { deltaMode: 1 })
+    expect(enqueueWrite.mock.calls).toEqual([['\x1b[A']])
+
+    vi.advanceTimersByTime(8)
+    mock.dispatchWheel(100, { deltaMode: 0, wheelDeltaY: -120 })
+    expect(enqueueWrite.mock.calls).toEqual([['\x1b[A'], ['\x1b[B']])
+
+    vi.advanceTimersByTime(64)
+    expect(enqueueWrite.mock.calls).toEqual([['\x1b[A'], ['\x1b[B']])
+
+    // Exiting nano to normal buffer cancels queued arrows so zero arrows leak into shell history
+    enqueueWrite.mockClear()
+    mock.dispatchWheel(4, { deltaMode: 1 })
+    expect(enqueueWrite).toHaveBeenCalledTimes(1)
+    mock.setBufferType('normal')
+    vi.advanceTimersByTime(100)
+    expect(enqueueWrite).toHaveBeenCalledTimes(1)
+
+    // detach() also cancels pending pacer timers immediately
+    mock.setBufferType('alternate')
+    enqueueWrite.mockClear()
+    mock.dispatchWheel(4, { deltaMode: 1 })
+    expect(enqueueWrite).toHaveBeenCalledTimes(1)
+    h.detach()
+    vi.advanceTimersByTime(100)
+    expect(enqueueWrite).toHaveBeenCalledTimes(1)
+  })
+
+  it('honors DECCKM applicationCursorKeysMode (\\x1bOA / \\x1bOB) and passes through when mouseTrackingMode !== none', () => {
+    vi.useFakeTimers()
+    const mock = createMockTerminal({
+      bufferType: 'alternate',
+      mouseTrackingMode: 'none',
+      applicationCursorKeysMode: true,
+    })
+    const enqueueWrite = vi.fn()
+    const h = attachTerminalInputHandlers({
+      term: mock.term,
+      enqueueWrite,
+      pasteText: vi.fn(),
+      suggestionsRef: { current: [] },
+      onOpenSearch: vi.fn(),
+      onMoveSelection: vi.fn(),
+      onApplySelected: vi.fn(),
+      onClearSuggestions: vi.fn(),
+      isMac: false,
+    })
+
+    mock.dispatchWheel(-100, { deltaMode: 0, wheelDeltaY: 120 })
+    expect(enqueueWrite).toHaveBeenLastCalledWith('\x1bOA')
+
+    vi.advanceTimersByTime(20)
+    mock.dispatchWheel(100, { deltaMode: 0, wheelDeltaY: -120 })
+    expect(enqueueWrite).toHaveBeenLastCalledWith('\x1bOB')
+
+    mock.modes.applicationCursorKeysMode = false
+    vi.advanceTimersByTime(20)
+    mock.dispatchWheel(100, { deltaMode: 0, wheelDeltaY: -120 })
+    expect(enqueueWrite).toHaveBeenLastCalledWith('\x1b[B')
+
+    // Mouse tracking mode enabled (e.g. nano -m / vim mouse=a): passes wheel through to xterm
+    mock.modes.mouseTrackingMode = 'sgr'
+    expect(mock.dispatchWheel(100, { deltaMode: 0, wheelDeltaY: -120 }).res).toBe(true)
+    expect(enqueueWrite).toHaveBeenCalledTimes(3)
+
+    h.detach()
+  })
+
+  it('preserves macOS 16px Magic Trackpad micro-delta guard (isMac: true) and Windows 33px smooth wheel scale (isMac: false)', () => {
+    vi.useFakeTimers()
+
+    // 1. macOS Magic Trackpad (isMac: true -> pxPerLine = 16px)
+    const macMock = createMockTerminal({ bufferType: 'alternate', mouseTrackingMode: 'none' })
+    const macWrite = vi.fn()
+    const macHandler = attachTerminalInputHandlers({
+      term: macMock.term,
+      enqueueWrite: macWrite,
+      pasteText: vi.fn(),
+      suggestionsRef: { current: [] },
+      onOpenSearch: vi.fn(),
+      onMoveSelection: vi.fn(),
+      onApplySelected: vi.fn(),
+      onClearSuggestions: vi.fn(),
+      isMac: true,
+    })
+
+    // 1px..5px micro-deltas do NOT fire prematurely
+    macMock.dispatchWheel(5, { deltaMode: 0, wheelDeltaY: -15 })
+    macMock.dispatchWheel(5, { deltaMode: 0, wheelDeltaY: -15 })
+    macMock.dispatchWheel(5, { deltaMode: 0, wheelDeltaY: -15 })
+    expect(macWrite).not.toHaveBeenCalled()
+
+    // Reaching 16px emits 1 arrow
+    macMock.dispatchWheel(2, { deltaMode: 0, wheelDeltaY: -6 })
+    expect(macWrite).toHaveBeenCalledTimes(1)
+    expect(macWrite).toHaveBeenLastCalledWith('\x1b[B')
+
+    // Locked trackpadGesture prevents mid-swipe deltaY=96, wheelDeltaY=-120 frame from collapsing to 1 discrete notch
+    vi.advanceTimersByTime(20)
+    macWrite.mockClear()
+    macMock.dispatchWheel(96, { deltaMode: 0, wheelDeltaY: -120 }) // (1 + 96) / 16 = 6 paced steps
+    expect(macWrite).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(16 * 6)
+    expect(macWrite).toHaveBeenCalledTimes(6)
+    macHandler.detach()
+
+    // 2. Windows high-res smooth wheel / Precision Touchpad (isMac: false -> pxPerLine = 33px)
+    const winMock = createMockTerminal({ bufferType: 'alternate', mouseTrackingMode: 'none' })
+    const winWrite = vi.fn()
+    const winHandler = attachTerminalInputHandlers({
+      term: winMock.term,
+      enqueueWrite: winWrite,
+      pasteText: vi.fn(),
+      suggestionsRef: { current: [] },
+      onOpenSearch: vi.fn(),
+      onMoveSelection: vi.fn(),
+      onApplySelected: vi.fn(),
+      onClearSuggestions: vi.fn(),
+      isMac: false,
+    })
+
+    // 4 micro-events of 25px (total 100px, wheelDeltaY=-30): 3 lines total, paced 1 arrow per 16ms frame
+    winMock.dispatchWheel(25, { deltaMode: 0, wheelDeltaY: -30 })
+    expect(winWrite).not.toHaveBeenCalled()
+    winMock.dispatchWheel(25, { deltaMode: 0, wheelDeltaY: -30 })
+    expect(winWrite).toHaveBeenCalledTimes(1)
+    winMock.dispatchWheel(25, { deltaMode: 0, wheelDeltaY: -30 })
+    winMock.dispatchWheel(25, { deltaMode: 0, wheelDeltaY: -30 })
+    // Still 1 synchronous write before 16ms timer ticks
+    expect(winWrite).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(16)
+    expect(winWrite).toHaveBeenCalledTimes(2)
+    vi.advanceTimersByTime(16)
+    expect(winWrite).toHaveBeenCalledTimes(3)
+    vi.advanceTimersByTime(32)
+    expect(winWrite).toHaveBeenCalledTimes(3)
+    winHandler.detach()
+  })
+
+  it('suppresses plain right-click mousedown/mouseup in capture phase so SGR mouse reporting never jumps cursor before paste', () => {
+    type ListenerEntry = { type: string; fn: (e: MouseEvent) => void; capture: boolean }
+    const listeners: ListenerEntry[] = []
+    const el = {
+      addEventListener: vi.fn((type: string, fn: (e: MouseEvent) => void, capture = false) => {
+        listeners.push({ type, fn, capture: Boolean(capture) })
+      }),
+      removeEventListener: vi.fn((type: string, fn: (e: MouseEvent) => void, capture = false) => {
+        const idx = listeners.findIndex(
+          (l) => l.type === type && l.fn === fn && l.capture === Boolean(capture)
+        )
+        if (idx >= 0) listeners.splice(idx, 1)
+      }),
+    } as unknown as HTMLElement
+
+    const focus = vi.fn()
+    const xtermMouseReporter = vi.fn()
+    // Simulate xterm's inner bubble/target mouse-reporting listener attached after capture phase
+    el.addEventListener('mousedown', xtermMouseReporter, false)
+    el.addEventListener('mouseup', xtermMouseReporter, false)
+
+    const guard = attachRightClickPasteGuard(el, { focus })
+
+    const fireMouse = (type: 'mousedown' | 'mouseup', button: number, mods?: { shiftKey?: boolean; altKey?: boolean }) => {
+      let stopped = false
+      const preventDefault = vi.fn()
+      const stopPropagation = vi.fn(() => {
+        stopped = true
+      })
+      const ev = {
+        type,
+        button,
+        shiftKey: mods?.shiftKey ?? false,
+        altKey: mods?.altKey ?? false,
+        preventDefault,
+        stopPropagation,
+      } as unknown as MouseEvent
+      for (const l of [...listeners].filter((x) => x.type === type && x.capture)) {
+        l.fn(ev)
+      }
+      if (!stopped) {
+        for (const l of [...listeners].filter((x) => x.type === type && !x.capture)) {
+          l.fn(ev)
+        }
+      }
+      return { preventDefault, stopPropagation }
+    }
+
+    // Plain right-click (button === 2): suppressed before reaching xterm mouse reporter!
+    const down2 = fireMouse('mousedown', 2)
+    const up2 = fireMouse('mouseup', 2)
+    expect(down2.preventDefault).toHaveBeenCalledTimes(1)
+    expect(down2.stopPropagation).toHaveBeenCalledTimes(1)
+    expect(up2.preventDefault).toHaveBeenCalledTimes(1)
+    expect(up2.stopPropagation).toHaveBeenCalledTimes(1)
+    expect(focus).toHaveBeenCalledTimes(2)
+    expect(xtermMouseReporter).not.toHaveBeenCalled()
+
+    // Left-click (button === 0) and Shift+RightClick still reach xterm
+    fireMouse('mousedown', 0)
+    fireMouse('mousedown', 2, { shiftKey: true })
+    fireMouse('mousedown', 2, { altKey: true })
+    expect(xtermMouseReporter).toHaveBeenCalledTimes(3)
+
+    // detach() removes capture listeners cleanly
+    guard.detach()
+    xtermMouseReporter.mockClear()
+    fireMouse('mousedown', 2)
+    expect(xtermMouseReporter).toHaveBeenCalledTimes(1)
+  })
+
+  it('normalizes legacy v1.6.0/v1.7.0 macOS-first saved font strings to Windows-first stack on non-Mac platforms', () => {
+    for (const legacy of [
+      '',
+      '"SF Mono", "Menlo", "Monaco", "Cascadia Mono", "JetBrains Mono", "Consolas", monospace',
+      '"SF Mono", "Menlo", "Monaco", "Cascadia Mono", "JetBrains Mono", "Consolas", "Courier New", monospace',
+      '"SF Mono", "Menlo", "Monaco", "Cascadia Mono", "Consolas", "Courier New", monospace',
+    ]) {
+      expect(resolveTerminalFontFamily(legacy, false)).toBe(WIN_TERMINAL_FONT)
+    }
+    expect(resolveTerminalFontFamily('"Fira Code", monospace', false)).toBe('"Fira Code", monospace')
+    expect(resolveTerminalFontFamily('', true)).toBe(MAC_TERMINAL_FONT)
   })
 
   it('toggles terminal textarea IME attributes cleanly', () => {
