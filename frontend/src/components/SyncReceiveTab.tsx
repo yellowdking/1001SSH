@@ -5,6 +5,7 @@ import { useSyncFlow } from '../hooks/useSyncFlow'
 import { formatBytes } from '../utils/autocomplete'
 import { errMsg } from '../utils/errors'
 import {
+  applySyncInputPaste,
   formatSyncCodeOrUriInput,
   isReadySyncCodeOrUri,
   isSynctoolUri,
@@ -186,6 +187,23 @@ export const SyncReceiveTab: React.FC<Props> = ({ onBusyChange, onSynced, onToas
             onChange={(e) => {
               if (flow.error) flow.setError('')
               setInputCodeOrUri(formatSyncCodeOrUriInput(e.target.value))
+            }}
+            onPaste={(e) => {
+              const pasted = e.clipboardData?.getData('text')
+              if (!pasted) return
+              if (/[\r\n]/.test(pasted) || isSynctoolUri(pasted)) {
+                e.preventDefault()
+                if (flow.error) flow.setError('')
+                setInputCodeOrUri(
+                  applySyncInputPaste(
+                    inputCodeOrUri,
+                    pasted,
+                    e.currentTarget.selectionStart,
+                    e.currentTarget.selectionEnd,
+                    formatSyncCodeOrUriInput
+                  )
+                )
+              }
             }}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing || e.keyCode === 229) return

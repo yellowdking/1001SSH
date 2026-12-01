@@ -6,7 +6,14 @@ import {
 import type { SyncPingInfo, SyncRelayStatus } from '../syncTypes'
 import { useCopyFeedback } from '../hooks/useCopyFeedback'
 import { errMsg, isMacPlatform } from '../utils/errors'
-import { certExpiryAlert, formatPingSummary, formatRelaySummary, redactSyncUri } from '../utils/syncUri'
+import {
+  applySyncInputPaste,
+  certExpiryAlert,
+  formatPingSummary,
+  formatRelaySummary,
+  normalizeSynctoolUri,
+  redactSyncUri,
+} from '../utils/syncUri'
 import { api } from '../wailsApi'
 
 interface Props {
@@ -69,7 +76,7 @@ export const SyncRelayBar: React.FC<Props> = ({
     setTesting(true)
     setPingError('')
     try {
-      const info = await api.testSyncRelay(customUriInput.trim())
+      const info = await api.testSyncRelay(normalizeSynctoolUri(customUriInput))
       if (!mountedRef.current || testReqIdRef.current !== reqId) return
       setPingInfo(info)
     } catch (err) {
@@ -82,7 +89,7 @@ export const SyncRelayBar: React.FC<Props> = ({
   }
 
   const handleSaveCustomRelay = async () => {
-    const trimmed = customUriInput.trim()
+    const trimmed = normalizeSynctoolUri(customUriInput)
     if (!trimmed) {
       onToast('请粘贴完整的 synctool://relay?...#k=... 链接', 'error')
       return
@@ -285,9 +292,29 @@ export const SyncRelayBar: React.FC<Props> = ({
                 onChange={(e) => {
                   testReqIdRef.current++
                   setTesting(false)
-                  setCustomUriInput(e.target.value)
+                  setCustomUriInput(normalizeSynctoolUri(e.target.value))
                   setPingInfo(null)
                   setPingError('')
+                }}
+                onPaste={(e) => {
+                  const pasted = e.clipboardData?.getData('text')
+                  if (!pasted) return
+                  if (/[\r\n]/.test(pasted) || /^synctool:\/\//i.test(pasted.trim())) {
+                    e.preventDefault()
+                    testReqIdRef.current++
+                    setTesting(false)
+                    setCustomUriInput(
+                      applySyncInputPaste(
+                        customUriInput,
+                        pasted,
+                        e.currentTarget.selectionStart,
+                        e.currentTarget.selectionEnd,
+                        normalizeSynctoolUri
+                      )
+                    )
+                    setPingInfo(null)
+                    setPingError('')
+                  }
                 }}
                 placeholder="synctool://relay?...#k=..."
                 aria-label="自定义中继地址"
