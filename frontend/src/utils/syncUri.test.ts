@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { syncApi } from '../wailsSyncApi'
 import {
+  applySyncInputPaste,
   certExpiryAlert,
   formatPingSummary,
   formatRelaySummary,
@@ -8,6 +9,7 @@ import {
   formatSasDisplay,
   formatSyncCodeOrUriInput,
   isReadySyncCodeOrUri,
+  normalizeSynctoolUri,
   parseSyncTimestampMs,
   redactSyncUri,
 } from './syncUri'
@@ -54,6 +56,20 @@ describe('syncUri helpers', () => {
     expect(formatSyncCodeOrUriInput('o1il-9k7m')).toBe('0111-9K7M')
     expect(isReadySyncCodeOrUri('0111-9K7M')).toBe(true)
     expect(isReadySyncCodeOrUri('0111')).toBe(false)
+
+    // Wrapped multi-line synctool://relay and synctool://pair URIs from terminals strip \r, \n, \t, and spaces.
+    const wrappedRelay =
+      '  SYNCTOOL://relay?v=1&u=https%3A%2F%2F1.2.3.4%3A54843\r\n  &pin=' +
+      'a'.repeat(64) +
+      '\t\n #k=SecretKey_CaseSensitive_123456  '
+    expect(normalizeSynctoolUri(wrappedRelay)).toBe(
+      `SYNCTOOL://relay?v=1&u=https%3A%2F%2F1.2.3.4%3A54843&pin=${'a'.repeat(64)}#k=SecretKey_CaseSensitive_123456`
+    )
+    const wrappedPair = 'synctool://pair?v=1&r=01AB9XYZ\n  &m=1&p=oneshot\r\n#s=CaseSensitive_Secret'
+    expect(applySyncInputPaste('', wrappedPair, 0, 0, formatSyncCodeOrUriInput)).toBe(
+      'synctool://pair?v=1&r=01AB9XYZ&m=1&p=oneshot#s=CaseSensitive_Secret'
+    )
+    expect(isReadySyncCodeOrUri(wrappedPair)).toBe(true)
   })
 
   it('formats SAS, room codes, timestamps, and cert rotation alerts accurately', () => {
