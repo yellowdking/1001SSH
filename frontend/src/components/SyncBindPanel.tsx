@@ -7,6 +7,7 @@ import { useCopyFeedback } from '../hooks/useCopyFeedback'
 import { fmtSec, useSyncCountdown } from '../hooks/useSyncCountdown'
 import { useSyncFlow } from '../hooks/useSyncFlow'
 import {
+  applySyncInputPaste,
   formatRoomCodeDisplay,
   formatSyncCodeOrUriInput,
   isReadySyncCodeOrUri,
@@ -180,6 +181,22 @@ export const SyncBindPanel: React.FC<Props> = ({ relay, onClose, onDeviceBound, 
                   disabled={flow.starting}
                   value={joinInput}
                   onChange={(e) => setJoinInput(formatSyncCodeOrUriInput(e.target.value))}
+                  onPaste={(e) => {
+                    const pasted = e.clipboardData?.getData('text')
+                    if (!pasted) return
+                    if (/[\r\n]/.test(pasted) || isSynctoolUri(pasted)) {
+                      e.preventDefault()
+                      setJoinInput(
+                        applySyncInputPaste(
+                          joinInput,
+                          pasted,
+                          e.currentTarget.selectionStart,
+                          e.currentTarget.selectionEnd,
+                          formatSyncCodeOrUriInput
+                        )
+                      )
+                    }
+                  }}
                   onKeyDown={(e) => {
                     if (e.nativeEvent.isComposing || e.keyCode === 229) return
                     if (e.key === 'Enter' && isReadySyncCodeOrUri(joinInput)) void handleAcceptBind()
