@@ -23,10 +23,33 @@ export function isSynctoolUri(raw: string): boolean {
   return /^synctool:\/\//i.test(raw.trim())
 }
 
+// Strips ASCII whitespace (\r, \n, \t, ' ') when trimmed input starts with synctool:// (case-insensitive)
+// so multi-line terminal-wrapped synctool://relay and synctool://pair URIs paste cleanly.
+export function normalizeSynctoolUri(raw: string): string {
+  const trimmed = raw.trim()
+  if (/^synctool:\/\//i.test(trimmed)) {
+    return trimmed.replace(/[ \t\r\n]+/g, '')
+  }
+  return trimmed
+}
+
+export function applySyncInputPaste(
+  current: string,
+  pasted: string,
+  selStart: number | null,
+  selEnd: number | null,
+  formatter: (v: string) => string = normalizeSynctoolUri
+): string {
+  const start = selStart ?? current.length
+  const end = selEnd ?? current.length
+  const next = current.slice(0, start) + pasted + current.slice(end)
+  return formatter(next)
+}
+
 // Formats either a synctool://pair URI (preserving case-sensitive b64u #s=/#k=!)
 // or an 8-character Crockford Base32 room code (XXXX-XXXX).
 export function formatSyncCodeOrUriInput(raw: string): string {
-  const trimmed = raw.trim()
+  const trimmed = normalizeSynctoolUri(raw)
   if (!trimmed) return ''
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) || trimmed.includes('://') || /^synctool:/i.test(trimmed)) {
     return trimmed
@@ -41,7 +64,7 @@ export function formatSyncCodeOrUriInput(raw: string): string {
 }
 
 export function isReadySyncCodeOrUri(raw: string): boolean {
-  const trimmed = raw.trim()
+  const trimmed = normalizeSynctoolUri(raw)
   if (!trimmed) return false
   if (isSynctoolUri(trimmed)) return trimmed.length >= 20
   const clean = trimmed.replace(/-/g, '')
