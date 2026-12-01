@@ -4,21 +4,30 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/yellowdking/GravitySSH/internal/models"
 	"github.com/yellowdking/GravitySSH/internal/sshkey"
 	"github.com/yellowdking/GravitySSH/internal/vault"
+	synccrypto "github.com/yellowdking/synctool/sdk/go/crypto"
 	"github.com/yellowdking/synctool/sdk/go/envelope"
 )
 
@@ -602,5 +611,230 @@ func TestFormatSyncErrorMinimalistCopyAndRedaction(t *testing.T) {
 				t.Fatalf("FormatSyncError leaked non-minimalist token %q in %q", banned, got)
 			}
 		}
+	}
+}
+
+func TestAckSpoolItemDirectStealth404JSON404ClockSkewAndErrors(t *testing.T) {
+	var mode atomic.Int32
+	var seenAttempts atomic.Int32
+	var secondReqTS atomic.Int64
+	skewedServerTS := time.Now().Unix() + 3600
+
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := seenAttempts.Add(1)
+		switch mode.Load() {
+		case 1:
+			// Stealth empty-body 404 (auth gate rejection) -> ErrCodeAuthFailed
+			w.WriteHeader(http.StatusNotFound)
+		case 2:
+			// JSON ERR_NOT_FOUND (already burned) -> nil success
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":"ERR_NOT_FOUND","message":"already burned"}`))
+		case 3:
+			// 409 ERR_CLOCK_SKEW with JSON server_ts -> calibrate + 1x retry -> 200 OK
+			if n == 1 {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusConflict)
+				_, _ = fmt.Fprintf(w, `{"error":"ERR_CLOCK_SKEW","server_ts":%d}`, skewedServerTS)
+				return
+			}
+			tsVal, _ := strconv.ParseInt(r.Header.Get(synccrypto.HeaderRelayTS), 10, 64)
+			secondReqTS.Store(tsVal)
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{}`))
+		case 4:
+			// Preserve wire error code ERR_RATE_LIMITED
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Retry-After", "5")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"error":"ERR_RATE_LIMITED","retryable":true,"message":"slow down"}`))
+		case 5:
+			// HTTP 3xx redirect blocked -> ErrCodeRelayUnreachable
+			w.Header().Set("Location", "https://evil.example/steal")
+			w.WriteHeader(http.StatusFound)
+		}
+	}))
+	srv.StartTLS()
+	defer srv.Close()
+
+	leaf := srv.Certificate()
+	sum := sha256.Sum256(leaf.RawSubjectPublicKeyInfo)
+	pinHex := hex.EncodeToString(sum[:])
+
+	prof := &envelope.RelayProfile{
+		RelayID:   synccrypto.DeriveRelayID(srv.URL),
+		Endpoint:  srv.URL,
+		AccessKey: "test-access-key-32-chars-minimum-ok",
+		TLSMode:   envelope.TLSModeSPKIPin,
+		SPKIPins:  []string{pinHex},
+	}
+	_, mbPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	// 1. Stealth empty-body 404 must fail with ErrCodeAuthFailed (NOT nil!).
+	mode.Store(1)
+	seenAttempts.Store(0)
+	if err := ackSpoolItemDirect(ctx, prof, "mb-1", mbPriv, "item-1", 0, nil); !envelope.IsCode(err, envelope.ErrCodeAuthFailed) {
+		t.Fatalf("expected ErrCodeAuthFailed on empty 404, got %v", err)
+	}
+
+	// 2. JSON ERR_NOT_FOUND must succeed cleanly as idempotent burn.
+	mode.Store(2)
+	seenAttempts.Store(0)
+	if err := ackSpoolItemDirect(ctx, prof, "mb-1", mbPriv, "item-1", 0, nil); err != nil {
+		t.Fatalf("expected nil on JSON ERR_NOT_FOUND, got %v", err)
+	}
+
+	// 3. 409 ERR_CLOCK_SKEW JSON server_ts calibrates offset, notifies callback, and retries once!
+	mode.Store(3)
+	seenAttempts.Store(0)
+	var calibrated atomic.Int64
+	if err := ackSpoolItemDirect(ctx, prof, "mb-1", mbPriv, "item-1", 0, func(off int64) { calibrated.Store(off) }); err != nil {
+		t.Fatalf("expected 409 ERR_CLOCK_SKEW retry to succeed, got %v", err)
+	}
+	if seenAttempts.Load() != 2 {
+		t.Fatalf("expected 2 attempts on clock skew retry, got %d", seenAttempts.Load())
+	}
+	if calibrated.Load() < 3590 || calibrated.Load() > 3610 {
+		t.Fatalf("expected calibrated offset ~3600s, got %d", calibrated.Load())
+	}
+	if secondReqTS.Load() < skewedServerTS-5 || secondReqTS.Load() > skewedServerTS+5 {
+		t.Fatalf("expected retried X-Sync-TS near %d, got %d", skewedServerTS, secondReqTS.Load())
+	}
+
+	// 4. ERR_RATE_LIMITED preserves wire error code.
+	mode.Store(4)
+	seenAttempts.Store(0)
+	if err := ackSpoolItemDirect(ctx, prof, "mb-1", mbPriv, "item-1", 0, nil); !envelope.IsCode(err, envelope.ErrCodeRateLimited) {
+		t.Fatalf("expected ErrCodeRateLimited, got %v", err)
+	}
+
+	// 5. HTTP 3xx redirect blocked as ErrCodeRelayUnreachable.
+	mode.Store(5)
+	seenAttempts.Store(0)
+	if err := ackSpoolItemDirect(ctx, prof, "mb-1", mbPriv, "item-1", 0, nil); !envelope.IsCode(err, envelope.ErrCodeRelayUnreachable) {
+		t.Fatalf("expected ErrCodeRelayUnreachable on 302, got %v", err)
+	}
+
+	// 6. Bare-IP https relay without spki_pin must be rejected by buildPinnedControlClient.
+	bareIPProf := &envelope.RelayProfile{
+		Endpoint:  "https://43.155.231.14:54843",
+		AccessKey: "test-access-key-32-chars-minimum-ok",
+		TLSMode:   envelope.TLSModeSystemCA,
+	}
+	if _, err := buildPinnedControlClient(bareIPProf); !envelope.IsCode(err, envelope.ErrCodeURIInvalid) {
+		t.Fatalf("expected ErrCodeURIInvalid for bare-IP system_ca relay, got %v", err)
+	}
+}
+
+func TestWrappedSynctoolURINormalizationAndWatchAcrossRelayAndLabelSwitch(t *testing.T) {
+	noSpoolURI := startLiveRelay(t, "off")
+	diskURI := startLiveRelay(t, "disk")
+
+	// Wrapped multi-line synctool://relay URI with \r\n, \t, and spaces must work in TestRelay, SetCustomRelay, and validateCodeOrPairURI.
+	rest := noSpoolURI[len("synctool://"):]
+	p1, p2 := len(rest)/3, (2*len(rest))/3
+	wrappedRelayURI := "  SYNCTOOL://" + rest[:p1] + "\r\n  " + rest[p1:p2] + "\t\n " + rest[p2:] + "  "
+	if got := normalizeSynctoolInput(wrappedRelayURI); !strings.EqualFold(got, noSpoolURI) || strings.ContainsAny(got, " \t\r\n") {
+		t.Fatalf("normalizeSynctoolInput failed: %q", got)
+	}
+
+	alice := newTestPeer(t, "Alice-Watch")
+	bob := newTestPeer(t, "Bob-Watch")
+	seedVaultSample(t, alice.store)
+	ctx := context.Background()
+
+	if _, err := alice.mgr.SetCustomRelay(alice.store, diskURI); err != nil {
+		t.Fatalf("SetCustomRelay(diskURI) on Alice failed: %v", err)
+	}
+	if _, err := bob.mgr.SetCustomRelay(bob.store, wrappedRelayURI); err != nil {
+		t.Fatalf("SetCustomRelay(wrappedRelayURI) on Bob failed: %v", err)
+	}
+	if pingInfo, err := bob.mgr.TestRelay(ctx, bob.store, wrappedRelayURI); err != nil || pingInfo.SpoolMode != "off" {
+		t.Fatalf("TestRelay with wrapped URI failed: %+v err=%v", pingInfo, err)
+	}
+
+	// Start WatchInbox while Bob is on --spool=off relay (WatchInbox exits, watchDesired must remain true!).
+	if err := bob.mgr.StartWatchInbox(ctx, bob.store); err != nil {
+		t.Fatalf("StartWatchInbox on --spool=off failed: %v", err)
+	}
+	time.Sleep(150 * time.Millisecond)
+
+	// Start an active flow on Bob, then switch relay -> active flow must cancel and WatchInbox must revive on diskURI!
+	offerWhileOff, err := bob.mgr.StartDeviceBind(ctx, bob.store, 1, false)
+	if err != nil {
+		t.Fatalf("StartDeviceBind on --spool=off failed: %v", err)
+	}
+	if _, err := bob.mgr.SetCustomRelay(bob.store, diskURI); err != nil {
+		t.Fatalf("SetCustomRelay(diskURI) on Bob failed: %v", err)
+	}
+	cancelledFound := false
+	bob.mu.Lock()
+	for _, ev := range bob.events {
+		if ev.SessionID == offerWhileOff.SessionID && ev.State == "cancelled" && ev.Message == "中继已切换，请重新发起" {
+			cancelledFound = true
+			break
+		}
+	}
+	bob.mu.Unlock()
+	if !cancelledFound {
+		t.Fatalf("expected active flow cancelled event on SetCustomRelay, got events=%+v", bob.events)
+	}
+
+	// Pair Alice & Bob on diskURI using a wrapped synctool://pair URI!
+	bindOffer, err := alice.mgr.StartDeviceBind(ctx, alice.store, 1, false)
+	if err != nil {
+		t.Fatalf("StartDeviceBind on Alice failed: %v", err)
+	}
+	mid := len(bindOffer.PairURI) / 2
+	wrappedPairURI := bindOffer.PairURI[:mid] + "\r\n  " + bindOffer.PairURI[mid:]
+	bindAcc, err := bob.mgr.AcceptDeviceBind(ctx, bob.store, wrappedPairURI)
+	if err != nil {
+		t.Fatalf("AcceptDeviceBind(wrappedPairURI) failed: %v", err)
+	}
+	waitFlowState(t, alice.mgr, bindOffer.SessionID, "completed")
+	waitFlowState(t, bob.mgr, bindAcc.SessionID, "completed")
+
+	// Rename Bob's device label -> WatchInbox must continue running!
+	if err := bob.mgr.SetDeviceLabel(bob.store, "Bob-Renamed"); err != nil {
+		t.Fatalf("SetDeviceLabel failed: %v", err)
+	}
+	time.Sleep(200 * time.Millisecond)
+
+	ovBob, _ := bob.mgr.GetOverview(bob.store)
+	if _, err := alice.mgr.SendToDevice(ctx, alice.store, ovBob.LocalDeviceID, "spool"); err != nil {
+		t.Fatalf("SendToDevice spool failed: %v", err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		bob.mu.Lock()
+		hits := bob.inboxHits
+		bob.mu.Unlock()
+		if hits > 0 {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	bob.mu.Lock()
+	gotHits := bob.inboxHits
+	bob.mu.Unlock()
+	if gotHits == 0 {
+		t.Fatal("expected WatchInbox to survive --spool=off -> disk relay switch and SetDeviceLabel")
+	}
+
+	// StopWatchInbox clears watchDesired so subsequent SetCustomRelay does NOT restart watching.
+	bob.mgr.StopWatchInbox()
+	if _, err := bob.mgr.SetCustomRelay(bob.store, ""); err != nil {
+		t.Fatalf("SetCustomRelay reset failed: %v", err)
+	}
+	bob.mgr.watchMu.Lock()
+	stillWatching := bob.mgr.watchDesired || bob.mgr.watchCancel != nil
+	bob.mgr.watchMu.Unlock()
+	if stillWatching {
+		t.Fatal("expected StopWatchInbox to clear watchDesired across SetCustomRelay")
 	}
 }
