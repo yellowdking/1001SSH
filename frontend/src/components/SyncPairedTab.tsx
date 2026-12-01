@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   AlertTriangle, Check, CheckCircle2, Clock, Copy, Download, GitMerge,
   Inbox, Laptop, Loader2, Plus, RefreshCw, Send, ShieldAlert, Smartphone, Trash2, Zap,
@@ -29,6 +29,7 @@ interface Props {
   pairedDevices: SyncPairedDevice[]
   inboxItems: SyncInboxItem[]
   loadingInbox: boolean
+  onBusyChange?: (busy: boolean) => void
   onRefreshAll: () => Promise<void> | void
   onRefreshInbox: () => Promise<void> | void
   onSynced: () => void
@@ -40,6 +41,7 @@ export const SyncPairedTab: React.FC<Props> = ({
   pairedDevices,
   inboxItems,
   loadingInbox,
+  onBusyChange,
   onRefreshAll,
   onRefreshInbox,
   onSynced,
@@ -59,6 +61,14 @@ export const SyncPairedTab: React.FC<Props> = ({
   const [revokingId, setRevokingId] = useState<string | null>(null)
 
   const { copied, copy } = useCopyFeedback()
+
+  const busy = Boolean(applyingItemId || dismissingItemId || pushingDeviceId || revokingId)
+  useEffect(() => {
+    onBusyChange?.(busy)
+    return () => {
+      onBusyChange?.(false)
+    }
+  }, [busy, onBusyChange])
 
   const pipeFlow = useSyncFlow({
     onToast,
