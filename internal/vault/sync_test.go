@@ -516,4 +516,8 @@ func TestVaultSyncSanitizesKeysJumpCyclesAndKeepAliveZero(t *testing.T) {
 	if gotAAfterDel.SSHKeyID != "" || gotAAfterDel.AuthType != models.AuthPassword {
 		t.Fatalf("expected DeleteSSHKey to downgrade AuthKey server to AuthPassword, got %+v", gotAAfterDel)
 	}
+
+	if _, err := store.ImportSyncBundle(models.SyncBundle{SchemaVersion: 99}, "merge"); err == nil || err.Error() != "版本不兼容，请将两端升级至最新版本" {
+		t.Fatalf("expected unified SchemaVersion error copy, got %v", err)
+	}
 }
