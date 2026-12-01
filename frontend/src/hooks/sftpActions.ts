@@ -50,30 +50,51 @@ export function createSftpActions(d: SftpActionDeps) {
 
   const reload = () => d.loadDir(d.getCurrentPath(), false, true)
   const fail = (label: string, err: unknown) => d.onToast(`${label}: ${errMsg(err)}`, 'error')
+  const isCanceledErr = (err: unknown) => errMsg(err).includes('传输已取消')
 
   return {
     handleUpload: async () => {
+      const dest = d.getCurrentPath()
       try {
-        const dest = d.getCurrentPath()
         const count = await api.sftpUploadDialog(d.sessionId, dest)
         if (count > 0) {
           d.onToast(`已成功上传 ${count} 个文件`)
           if (d.scheduleUploadRefresh) d.scheduleUploadRefresh(dest)
           else if (d.getCurrentPath() === dest) void reload()
         }
-      } catch (err) { fail('上传失败', err) }
+      } catch (err) {
+        if (isCanceledErr(err)) {
+          d.onToast('已取消传输')
+          if (d.scheduleUploadRefresh) d.scheduleUploadRefresh(dest)
+          else if (d.getCurrentPath() === dest) void reload()
+          return
+        }
+        fail('上传失败', err)
+      }
     },
     handleDownload: async (entry: SFTPFileEntry) => {
       try {
         const saved = await api.sftpDownloadDialog(d.sessionId, entry.path)
         if (saved) d.onToast(`已下载 ${entry.name} → ${saved}`)
-      } catch (err) { fail('下载失败', err) }
+      } catch (err) {
+        if (isCanceledErr(err)) {
+          d.onToast('已取消传输')
+          return
+        }
+        fail('下载失败', err)
+      }
     },
     handleDownloadFolder: (entry: SFTPFileEntry) => withBusy(entry.path, async () => {
       try {
         const res = await api.sftpDownloadFolderDialog(d.sessionId, entry.path)
         if (!res.cancelled) d.onToast(`已下载 ${entry.name} → ${res.localDir}`)
-      } catch (err) { fail('下载失败', err) }
+      } catch (err) {
+        if (isCanceledErr(err)) {
+          d.onToast('已取消传输')
+          return
+        }
+        fail('下载失败', err)
+      }
     }),
     handleEditFile: (entry: SFTPFileEntry) => withBusy(entry.path, async () => {
       try {

@@ -144,4 +144,43 @@ describe('sftpActions', () => {
     expect(SFTPCompress).toHaveBeenCalledWith('sess-comp', '/data', ['dir'], 'tar.gz')
     expect(loadDir).not.toHaveBeenCalled()
   })
+
+  it('shows info toast instead of error toast when SFTP transfer is cancelled, and wires cancelSftpTransfer RPC', async () => {
+    const SFTPUploadDialog = vi.fn().mockRejectedValue(new Error('传输已取消'))
+    const SFTPDownloadDialog = vi.fn().mockRejectedValue(new Error('传输已取消'))
+    const SFTPDownloadFolderDialog = vi.fn().mockRejectedValue(new Error('传输已取消'))
+    const CancelSFTPTransfer = vi.fn().mockResolvedValue(undefined)
+    ;(globalThis as unknown as { window: unknown }).window = {
+      go: { main: { App: { SFTPUploadDialog, SFTPDownloadDialog, SFTPDownloadFolderDialog, CancelSFTPTransfer } } },
+    }
+
+    const { sftpApi } = await import('../wailsSftpApi')
+    await sftpApi.cancelSftpTransfer('xfer-99')
+    expect(CancelSFTPTransfer).toHaveBeenCalledWith('xfer-99')
+
+    const onToast = vi.fn()
+    const actions = createSftpActions({
+      sessionId: 'sess-cancel',
+      getCurrentPath: () => '/var/www',
+      getEditingFile: () => null,
+      addBusyPath: vi.fn(),
+      removeBusyPath: vi.fn(),
+      removeEntryLocally: vi.fn(),
+      setEditingFile: vi.fn(),
+      updateEditingFileIfCurrent: vi.fn(),
+      beginSaving: () => true,
+      endSaving: vi.fn(),
+      loadDir: vi.fn().mockResolvedValue(undefined),
+      confirm: vi.fn().mockResolvedValue(true),
+      prompt: vi.fn().mockResolvedValue(null),
+      onToast,
+    })
+
+    await actions.handleUpload()
+    await actions.handleDownload(makeEntry('/var/www/a.bin', 'a.bin'))
+    await actions.handleDownloadFolder(makeEntry('/var/www/dir', 'dir', true))
+    expect(onToast).toHaveBeenNthCalledWith(1, '已取消传输')
+    expect(onToast).toHaveBeenNthCalledWith(2, '已取消传输')
+    expect(onToast).toHaveBeenNthCalledWith(3, '已取消传输')
+  })
 })
