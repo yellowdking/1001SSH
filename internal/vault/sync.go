@@ -71,7 +71,7 @@ func (s *Store) ImportSyncBundle(bundle models.SyncBundle, mode string) (models.
 		return models.SyncImportSummary{}, errors.New("配置文件已锁定，请先解锁后再同步")
 	}
 	if bundle.SchemaVersion < 1 || bundle.SchemaVersion > 2 {
-		return models.SyncImportSummary{}, fmt.Errorf("不支持的同步数据版本: %d", bundle.SchemaVersion)
+		return models.SyncImportSummary{}, errors.New("版本不兼容，请将两端升级至最新版本")
 	}
 	mode = strings.ToLower(strings.TrimSpace(mode))
 	if mode == "" {
