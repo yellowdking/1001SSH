@@ -467,7 +467,7 @@ func (m *Manager) StartDeviceBind(ctx context.Context, store *vault.Store, mode 
 }
 
 func validateCodeOrPairURI(raw string) (string, *envelope.RelayProfile, bool, error) {
-	trimmed := strings.TrimSpace(raw)
+	trimmed := normalizeSynctoolInput(raw)
 	if trimmed == "" {
 		return "", nil, false, errors.New("请输入配对链接或 8 位房间码")
 	}
