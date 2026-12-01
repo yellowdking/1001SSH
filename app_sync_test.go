@@ -216,8 +216,10 @@ func TestLockVaultCancelsShortcutsSyncSessionsAndGatesSessionRPCs(t *testing.T) 
 		{"SFTPCompress", func() error { _, e := app.SFTPCompress("s1", "/tmp", []string{"a"}, "tgz"); return e }},
 		{"SFTPUploadFiles", func() error { _, e := app.SFTPUploadFiles("s1", []string{"a"}, "/tmp"); return e }},
 		{"GetSyncOverview", func() error { _, e := app.GetSyncOverview(); return e }},
+		{"TestSyncRelay", func() error { _, e := app.TestSyncRelay("synctool://relay?v=1&u=https%3A%2F%2F127.0.0.1%3A54843&pin=" + strings.Repeat("a1", 32) + "#k=abc"); return e }},
 		{"ListSyncInbox", func() error { _, e := app.ListSyncInbox(); return e }},
 		{"StartSyncOneShotSend", func() error { _, e := app.StartSyncOneShotSend(1, false); return e }},
+		{"CancelSFTPTransfer", func() error { return app.CancelSFTPTransfer("xfer-1") }},
 	}
 	for _, tc := range lockedChecks {
 		if err := tc.fn(); err == nil {

@@ -40,7 +40,7 @@ func (a *App) WriteTerminal(sessionID, data string) error {
 	return sshMgr.WriteInput(sessionID, data)
 }
 
-func (a *App) ResizeTerminal(sessionID string, cols, rows int) error {
+func (a *App) ResizeTerminal(sessionID, cols, rows int) error {
 	_, sshMgr, _, err := a.unlockedDeps()
 	if err != nil {
 		return err
@@ -223,4 +223,13 @@ func (a *App) SFTPDownloadDialog(sessionID, remotePath string) (string, error) {
 		return "", err
 	}
 	return savePath, nil
+}
+
+func (a *App) CancelSFTPTransfer(transferID string) error {
+	_, sshMgr, _, err := a.unlockedDeps()
+	if err != nil {
+		return err
+	}
+	sshMgr.CancelSFTPTransfer(transferID)
+	return nil
 }

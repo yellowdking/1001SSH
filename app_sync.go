@@ -72,15 +72,12 @@ func (a *App) SetCustomSyncRelay(rawURI string) (models.SyncRelayStatus, error) 
 
 // TestSyncRelay checks TLS 1.3 + SPKI pin + HMAC connectivity and capabilities for rawURI (or active relay when empty).
 func (a *App) TestSyncRelay(rawURI string) (models.SyncPingInfo, error) {
-	if strings.TrimSpace(rawURI) != "" {
-		if err := a.ensureReady(); err != nil {
-			return models.SyncPingInfo{}, err
-		}
-		return a.syncMgr.TestRelay(a.bgContext(), nil, rawURI)
-	}
 	store, _, _, err := a.unlockedDeps()
 	if err != nil {
 		return models.SyncPingInfo{}, err
+	}
+	if strings.TrimSpace(rawURI) != "" {
+		return a.syncMgr.TestRelay(a.bgContext(), nil, rawURI)
 	}
 	return a.syncMgr.TestRelay(a.bgContext(), store, "")
 }
