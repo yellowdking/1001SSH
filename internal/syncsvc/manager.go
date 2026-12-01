@@ -110,11 +110,12 @@ type Manager struct {
 	certMu     sync.RWMutex
 	certHealth map[string]relayCertHealth
 
-	watchMu     sync.Mutex
-	watchCancel context.CancelFunc
-	watchStore  *vault.Store
-	watchCtx    context.Context
-	watchSeq    uint64
+	watchMu      sync.Mutex
+	watchCancel  context.CancelFunc
+	watchStore   *vault.Store
+	watchCtx     context.Context
+	watchDesired bool
+	watchSeq     uint64
 
 	flowMu sync.Mutex
 	flows  map[string]*flowSession
@@ -391,13 +392,14 @@ func (m *Manager) GetOverview(store *vault.Store) (models.SyncOverview, error) {
 // SetCustomRelay validates and persists a custom synctool://relay URI (or resets to default when rawURI == "").
 func (m *Manager) SetCustomRelay(store *vault.Store, rawURI string) (models.SyncRelayStatus, error) {
 	ks := store.SyncKeyStore()
-	trimmed := strings.TrimSpace(rawURI)
+	trimmed := normalizeSynctoolInput(rawURI)
 	if trimmed == "" {
 		if err := ks.SetCustomRelay(nil); err != nil {
 			return models.SyncRelayStatus{}, FormatSyncError(err)
 		}
-		m.StopWatchInbox()
+		m.cancelAllFlows("中继已切换，请重新发起")
 		m.evictActiveClient(false)
+		m.restartWatchInboxIfRunning(store)
 		def, err := BuiltInRelayProfile()
 		if err != nil {
 			return models.SyncRelayStatus{}, FormatSyncError(err)
@@ -413,8 +415,9 @@ func (m *Manager) SetCustomRelay(store *vault.Store, rawURI string) (models.Sync
 	if err := ks.SetCustomRelay(prof); err != nil {
 		return models.SyncRelayStatus{}, FormatSyncError(err)
 	}
-	m.StopWatchInbox()
+	m.cancelAllFlows("中继已切换，请重新发起")
 	m.evictActiveClient(false)
+	m.restartWatchInboxIfRunning(store)
 	ch := m.getCertHealth(prof.RelayID)
 	return BuildRelayStatus(prof, "custom", ch.expiresAt, ch.rotateRecommended), nil
 }
@@ -425,7 +428,7 @@ func (m *Manager) TestRelay(ctx context.Context, store *vault.Store, rawURI stri
 		prof *envelope.RelayProfile
 		err  error
 	)
-	if trimmed := strings.TrimSpace(rawURI); trimmed != "" {
+	if trimmed := normalizeSynctoolInput(rawURI); trimmed != "" {
 		prof, err = envelope.ParseRelayURI(trimmed)
 		if err != nil {
 			return models.SyncPingInfo{}, FormatSyncError(err)
@@ -494,5 +497,6 @@ func (m *Manager) SetDeviceLabel(store *vault.Store, label string) error {
 	// Gracefully evict cached client so future sends advertise the new label while
 	// any in-flight transfer keeps its staging temp directory until completion.
 	m.evictActiveClient(false)
+	m.restartWatchInboxIfRunning(store)
 	return nil
 }

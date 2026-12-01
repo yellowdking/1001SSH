@@ -76,13 +76,27 @@ func (m *Manager) ListInbox(ctx context.Context, store *vault.Store) ([]models.S
 
 // StartWatchInbox starts a background SSE/Long-Poll inbox watcher emitting "sync:inbox_updated".
 func (m *Manager) StartWatchInbox(ctx context.Context, store *vault.Store) error {
+	m.watchMu.Lock()
+	if m.watchCancel != nil && m.watchStore == store {
+		m.watchDesired = true
+		m.watchCtx = ctx
+		m.watchMu.Unlock()
+		return nil
+	}
+	m.watchDesired = true
+	m.watchStore = store
+	m.watchCtx = ctx
+	m.watchSeq++
+	mySeq := m.watchSeq
+	m.watchMu.Unlock()
+
 	h, err := m.acquireClient(store)
 	if err != nil {
 		return FormatSyncError(err)
 	}
 
 	m.watchMu.Lock()
-	if m.watchCancel != nil && m.watchStore == store {
+	if !m.watchDesired || m.watchSeq != mySeq || m.watchStore != store {
 		m.watchMu.Unlock()
 		h.release()
 		return nil
@@ -91,12 +105,8 @@ func (m *Manager) StartWatchInbox(ctx context.Context, store *vault.Store) error
 		m.watchCancel()
 		m.watchCancel = nil
 	}
-	m.watchSeq++
-	mySeq := m.watchSeq
 	watchCtx, cancel := context.WithCancel(ctx)
 	m.watchCancel = cancel
-	m.watchStore = store
-	m.watchCtx = ctx
 	m.watchMu.Unlock()
 
 	go func() {
@@ -116,8 +126,6 @@ func (m *Manager) StartWatchInbox(ctx context.Context, store *vault.Store) error
 		m.watchMu.Lock()
 		if m.watchSeq == mySeq {
 			m.watchCancel = nil
-			m.watchStore = nil
-			m.watchCtx = nil
 		}
 		m.watchMu.Unlock()
 	}()
@@ -130,6 +138,7 @@ func (m *Manager) StopWatchInbox() {
 	m.watchSeq++
 	cancel := m.watchCancel
 	m.watchCancel = nil
+	m.watchDesired = false
 	m.watchStore = nil
 	m.watchCtx = nil
 	m.watchMu.Unlock()
@@ -140,11 +149,16 @@ func (m *Manager) StopWatchInbox() {
 
 func (m *Manager) restartWatchInboxIfRunning(store *vault.Store) {
 	m.watchMu.Lock()
-	wasWatching := m.watchCancel != nil && m.watchStore == store
+	wasWatching := m.watchDesired && m.watchStore == store
 	parentCtx := m.watchCtx
+	cancel := m.watchCancel
+	m.watchCancel = nil
+	m.watchSeq++
 	m.watchMu.Unlock()
 
-	m.StopWatchInbox()
+	if cancel != nil {
+		cancel()
+	}
 	if wasWatching && parentCtx != nil && parentCtx.Err() == nil && store != nil && !store.IsLocked() {
 		_ = m.StartWatchInbox(parentCtx, store)
 	}
@@ -221,7 +235,7 @@ func (m *Manager) DismissInboxItem(ctx context.Context, store *vault.Store, item
 	reqCtx, cancel := context.WithTimeout(ctx, defaultControlTimeout)
 	defer cancel()
 
-	if err := ackSpoolItemDirect(reqCtx, prof, mk.MailboxID, mk.AuthPriv, cleanID, h.cli.ClockOffsetSec()); err != nil {
+	if err := ackSpoolItemDirect(reqCtx, prof, mk.MailboxID, mk.AuthPriv, cleanID, h.cli.ClockOffsetSec(), h.cli.SetClockOffsetSec); err != nil {
 		return FormatSyncError(err)
 	}
 	if cached, _ := ks.GetCachedManifest(cleanID); cached != nil && cached.Manifest.MsgID != "" {
