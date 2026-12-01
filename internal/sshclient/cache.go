@@ -251,7 +251,7 @@ func MigrateKnownHostPort(khPath, host string, oldPort, newPort int, verifiedKey
 			removedNew := false
 			for _, pat := range strings.Split(hostField, ",") {
 				tp := strings.TrimSpace(pat)
-				if tp != "" && !strings.HasPrefix(tp, "!") && matchesHostKeyPattern(tp, newTargets) {
+				if tp != "" && !strings.HasPrefix(tp, "!") && !strings.ContainsAny(tp, "*?") && matchesKnownHostPattern(tp, nh, newP, newTargets) {
 					removedNew = true
 					continue
 				}
