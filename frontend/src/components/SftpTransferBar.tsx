@@ -12,9 +12,26 @@ interface Props {
 
 export const SftpTransferBar: React.FC<Props> = React.memo(({ sessionId, sessionStatus, onUploadDone }) => {
   const [transfers, setTransfers] = useState<Record<string, TransferProgress>>({})
+  const [cancellingIds, setCancellingIds] = useState<Record<string, boolean>>({})
   const dismissTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
   const onUploadDoneRef = useRef(onUploadDone)
   onUploadDoneRef.current = onUploadDone
+
+  const cancelTransfer = useCallback(async (transferId: string) => {
+    setCancellingIds((prev) => (prev[transferId] ? prev : { ...prev, [transferId]: true }))
+    try {
+      await api.cancelSftpTransfer(transferId)
+    } catch {
+      // Ignore if transfer already finished or session closed
+    } finally {
+      setCancellingIds((prev) => {
+        if (!prev[transferId]) return prev
+        const next = { ...prev }
+        delete next[transferId]
+        return next
+      })
+    }
+  }, [])
 
   const dismissTransfer = useCallback((transferId: string) => {
     const existing = dismissTimersRef.current.get(transferId)
@@ -139,7 +156,18 @@ export const SftpTransferBar: React.FC<Props> = React.memo(({ sessionId, session
             </span>
             <div className="flex items-center gap-1 shrink-0">
               <span className="font-mono text-ag-muted">{tr.percent}%</span>
-              {(tr.status === 'error' || tr.status === 'done') && (
+              {tr.status === 'running' ? (
+                <button
+                  type="button"
+                  disabled={Boolean(cancellingIds[tr.transferId])}
+                  onClick={() => void cancelTransfer(tr.transferId)}
+                  title="取消"
+                  aria-label="取消传输"
+                  className="p-0.5 rounded hover:bg-ag-hover text-ag-subtle hover:text-rose-300 disabled:opacity-40"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              ) : (
                 <button
                   type="button"
                   onClick={() => dismissTransfer(tr.transferId)}
