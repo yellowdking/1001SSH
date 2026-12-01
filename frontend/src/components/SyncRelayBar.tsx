@@ -19,7 +19,7 @@ interface Props {
 
 const DOCKER_DEPLOY_CMD = [
   'docker run --rm -v synctool_data:/data bbplin/synctool:latest init --public-host <公网IP>',
-  'docker run -d --name synctool-relay --restart unless-stopped -p 54843:54843 -v synctool_data:/data bbplin/synctool:latest',
+  'docker run -d --name synctool-relay --restart unless-stopped -p 54843:54843 -e SYNCTOOL_SPOOL_EPHEMERAL_WRAP=true -v synctool_data:/data bbplin/synctool:latest',
 ].join('\n')
 
 export const SyncRelayBar: React.FC<Props> = ({

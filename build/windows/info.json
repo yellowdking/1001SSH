@@ -1,10 +1,10 @@
 {
   "fixed": {
-    "file_version": "1.7.1"
+    "file_version": "1.7.2"
   },
   "info": {
     "0000": {
-      "ProductVersion": "1.7.1",
+      "ProductVersion": "1.7.2",
       "CompanyName": "GravitySSH",
       "FileDescription": "Antigravity-style Windows SSH Client with Encrypted Vault, Proxy/Jump Host, Auto SFTP & Smart Autocomplete",
       "LegalCopyright": "Copyright © 2026 yellowdking",

@@ -16,7 +16,7 @@
   - 支持已配对设备推送、离线收件箱与扫码/房间码直传；内置官方默认中继，亦支持自建中继：
     ```bash
     docker run --rm -v synctool_data:/data bbplin/synctool:latest init --public-host <公网IP>
-    docker run -d --name synctool-relay --restart unless-stopped -p 54843:54843 -v synctool_data:/data bbplin/synctool:latest
+    docker run -d --name synctool-relay --restart unless-stopped -p 54843:54843 -e SYNCTOOL_SPOOL_EPHEMERAL_WRAP=true -v synctool_data:/data bbplin/synctool:latest
     ```
 
 ## 下载与运行
