@@ -55,7 +55,7 @@ func (m *Manager) ListInbox(ctx context.Context, store *vault.Store) ([]models.S
 			item.PairingBroken = true
 		}
 		if pv.Manifest.Schema != Schema {
-			item.ErrorMessage = "不支持的数据格式: " + pv.Manifest.Schema
+			item.ErrorMessage = "不支持的数据格式"
 		} else {
 			sc, kc, shc, tc, _, plat, dev := ParseManifestSummary(pv.Manifest)
 			item.ServerCount = sc
