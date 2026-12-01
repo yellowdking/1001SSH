@@ -4,6 +4,8 @@ import (
 	"archive/tar"
 	"bufio"
 	"compress/gzip"
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -39,7 +41,12 @@ func (m *Manager) SFTPDownloadPacked(sessionID, remotePath, localDir string) (in
 	baseName := path.Base(clean)
 
 	dlCtx, cancel := m.sessionExecContext(sessionID, packedDownloadTimeout)
-	defer cancel()
+	transferID := uuid.NewString()
+	m.registerTransfer(transferID, cancel)
+	defer func() {
+		m.unregisterTransfer(transferID)
+		cancel()
+	}()
 	stopCh := m.SessionStopCh(sessionID)
 
 	sshSess, err := newSessionWithContext(dlCtx, client)
@@ -74,11 +81,14 @@ func (m *Manager) SFTPDownloadPacked(sessionID, remotePath, localDir string) (in
 	case <-dlCtx.Done():
 		abortedSession = true
 		guard.Abort()
+		if errors.Is(dlCtx.Err(), context.Canceled) {
+			return 0, errTransferCanceled
+		}
 		return 0, fmt.Errorf("启动远程流式打包失败: %w", dlCtx.Err())
 	}
 
 	prog := models.TransferProgress{
-		TransferID: uuid.NewString(),
+		TransferID: transferID,
 		SessionID:  sessionID,
 		Direction:  "download",
 		FileName:   baseName + " (打包下载)",
@@ -86,7 +96,7 @@ func (m *Manager) SFTPDownloadPacked(sessionID, remotePath, localDir string) (in
 		LocalPath:  localDir,
 		Status:     "running",
 	}
-	tracker := newProgressTracker(m, &prog, stopCh)
+	tracker := newProgressTracker(m, &prog, stopCh, dlCtx)
 	tracker.emitInitial()
 
 	type unpackResult struct {
@@ -134,7 +144,9 @@ func (m *Manager) SFTPDownloadPacked(sessionID, remotePath, localDir string) (in
 
 	if unpackErr != nil || waitErr != nil {
 		errText := ""
-		if unpackErr != nil {
+		if cErr := tracker.checkCanceled(); cErr != nil {
+			errText = cErr.Error()
+		} else if unpackErr != nil {
 			errText = unpackErr.Error()
 		} else if dlCtx.Err() != nil {
 			errText = dlCtx.Err().Error()
@@ -147,6 +159,9 @@ func (m *Manager) SFTPDownloadPacked(sessionID, remotePath, localDir string) (in
 		snap.Status = "error"
 		snap.Error = errText
 		m.emitTransfer(snap)
+		if errors.Is(tracker.checkCanceled(), errTransferCanceled) {
+			return fileCount, errTransferCanceled
+		}
 		return fileCount, fmt.Errorf("打包下载失败: %s", errText)
 	}
 
