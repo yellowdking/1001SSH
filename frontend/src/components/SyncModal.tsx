@@ -23,11 +23,14 @@ export const SyncModal: React.FC<SyncModalProps> = ({ open, onClose, onSynced, o
   const [overview, setOverview] = useState<SyncOverview | null>(null)
   const [inboxItems, setInboxItems] = useState<SyncInboxItem[]>([])
   const [loadingInbox, setLoadingInbox] = useState(false)
+  const [pairedBusy, setPairedBusy] = useState(false)
   const [sendBusy, setSendBusy] = useState(false)
   const [receiveBusy, setReceiveBusy] = useState(false)
 
   const mountedRef = useRef(true)
   const userPickedTabRef = useRef(false)
+  const inboxReqIdRef = useRef(0)
+  const pairedBusyRef = useRef(false)
   const sendBusyRef = useRef(false)
   const receiveBusyRef = useRef(false)
 
@@ -35,18 +38,24 @@ export const SyncModal: React.FC<SyncModalProps> = ({ open, onClose, onSynced, o
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      inboxReqIdRef.current++
     }
   }, [])
 
   const refreshInbox = useCallback(async () => {
+    const reqId = ++inboxReqIdRef.current
     setLoadingInbox(true)
     try {
       const list = await api.listSyncInbox()
-      if (mountedRef.current) setInboxItems(list || [])
+      if (mountedRef.current && inboxReqIdRef.current === reqId) {
+        setInboxItems(list || [])
+      }
     } catch {
       // Non-fatal when offline or relay unreachable on initial open
     } finally {
-      if (mountedRef.current) setLoadingInbox(false)
+      if (mountedRef.current && inboxReqIdRef.current === reqId) {
+        setLoadingInbox(false)
+      }
     }
   }, [])
 
@@ -70,9 +79,13 @@ export const SyncModal: React.FC<SyncModalProps> = ({ open, onClose, onSynced, o
 
   useEffect(() => {
     if (!open) {
+      inboxReqIdRef.current++
       userPickedTabRef.current = false
+      pairedBusyRef.current = false
       sendBusyRef.current = false
       receiveBusyRef.current = false
+      setLoadingInbox(false)
+      setPairedBusy(false)
       setSendBusy(false)
       setReceiveBusy(false)
       return
@@ -97,6 +110,8 @@ export const SyncModal: React.FC<SyncModalProps> = ({ open, onClose, onSynced, o
 
   const handleRelayUpdated = useCallback(
     (nextRelay: SyncRelayStatus) => {
+      inboxReqIdRef.current++
+      setInboxItems([])
       setOverview((prev) => (prev ? { ...prev, relay: nextRelay } : prev))
       void refreshInbox()
     },
@@ -105,6 +120,11 @@ export const SyncModal: React.FC<SyncModalProps> = ({ open, onClose, onSynced, o
 
   const handleDeviceLabelSaved = useCallback((label: string) => {
     setOverview((prev) => (prev ? { ...prev, localDeviceLabel: label } : prev))
+  }, [])
+
+  const handlePairedBusyChange = useCallback((busy: boolean) => {
+    pairedBusyRef.current = busy
+    setPairedBusy(busy)
   }, [])
 
   const handleSendBusyChange = useCallback((busy: boolean) => {
@@ -117,9 +137,9 @@ export const SyncModal: React.FC<SyncModalProps> = ({ open, onClose, onSynced, o
     setReceiveBusy(busy)
   }, [])
 
-  const modalBusy = sendBusy || receiveBusy
+  const modalBusy = pairedBusy || sendBusy || receiveBusy
   const handleClose = () => {
-    if (sendBusyRef.current || receiveBusyRef.current) return
+    if (pairedBusyRef.current || sendBusyRef.current || receiveBusyRef.current) return
     onClose()
   }
 
@@ -214,6 +234,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({ open, onClose, onSynced, o
               pairedDevices={pairedDevices}
               inboxItems={inboxItems}
               loadingInbox={loadingInbox}
+              onBusyChange={handlePairedBusyChange}
               onRefreshAll={refreshAll}
               onRefreshInbox={refreshInbox}
               onSynced={onSynced}
