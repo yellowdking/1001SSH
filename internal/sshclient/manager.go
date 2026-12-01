@@ -88,14 +88,54 @@ type Manager struct {
 	dirWarmupInFlight sync.Map
 	sftpDial          func(sessionID string) (*sftp.Client, error)
 	knownHostsPathFn  func() string
+	transferMu        sync.Mutex
+	transferCancel    map[string]context.CancelFunc
 }
 
 func NewManager(store *vault.Store, events EventSink) *Manager {
 	return &Manager{
-		store:    store,
-		events:   events,
-		sessions: make(map[string]*sessionState),
+		store:          store,
+		events:         events,
+		sessions:       make(map[string]*sessionState),
+		transferCancel: make(map[string]context.CancelFunc),
 	}
+}
+
+func (m *Manager) registerTransfer(transferID string, cancel context.CancelFunc) {
+	if m == nil || transferID == "" || cancel == nil {
+		return
+	}
+	m.transferMu.Lock()
+	if m.transferCancel == nil {
+		m.transferCancel = make(map[string]context.CancelFunc)
+	}
+	m.transferCancel[transferID] = cancel
+	m.transferMu.Unlock()
+}
+
+func (m *Manager) unregisterTransfer(transferID string) {
+	if m == nil || transferID == "" {
+		return
+	}
+	m.transferMu.Lock()
+	delete(m.transferCancel, transferID)
+	m.transferMu.Unlock()
+}
+
+// CancelSFTPTransfer cancels an active SFTP upload, download, or packed folder download by transferID.
+func (m *Manager) CancelSFTPTransfer(transferID string) bool {
+	id := strings.TrimSpace(transferID)
+	if m == nil || id == "" {
+		return false
+	}
+	m.transferMu.Lock()
+	cancel := m.transferCancel[id]
+	m.transferMu.Unlock()
+	if cancel == nil {
+		return false
+	}
+	cancel()
+	return true
 }
 
 func (m *Manager) emit(event string, payload any) {

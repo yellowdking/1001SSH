@@ -1,7 +1,9 @@
 package sshclient
 
 import (
+	"crypto/ed25519"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha1"
 	"encoding/base64"
 	"os"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yellowdking/GravitySSH/internal/models"
+	"golang.org/x/crypto/ssh"
 )
 
 func makeOpenSSHHash(salt []byte, target string) string {
@@ -268,5 +271,85 @@ func TestKnownHostsBracketedPortWildcardMatcher(t *testing.T) {
 	}
 	if hostFieldMatchesTargets("[10.0.0.*]:2222,![10.0.0.9]:2222", []string{"[10.0.0.9]:2222"}) {
 		t.Fatal("expected negated bracketed pattern to reject [10.0.0.9]:2222")
+	}
+}
+
+func TestMigrateKnownHostPortPreservesWildcardsAndPrunesExactHashed(t *testing.T) {
+	dir := t.TempDir()
+	khPath := filepath.Join(dir, "known_hosts")
+
+	newTestSSHKey := func() string {
+		pub, _, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sp, err := ssh.NewPublicKey(pub)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sp)))
+	}
+	pubOld, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spOld, err := ssh.NewPublicKey(pubOld)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authOld := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(spOld)))
+
+	pubVerified, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spVerified, err := ssh.NewPublicKey(pubVerified)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authVerified := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(spVerified)))
+
+	wildcardKey := newTestSSHKey()
+	staleKey := newTestSSHKey()
+	salt := []byte("01234567890123456789")
+	hashedNewPort := makeOpenSSHHash(salt, "[app.corp.internal]:2222")
+
+	initial := strings.Join([]string{
+		"*.corp.internal " + wildcardKey,
+		"[*.corp.internal]:2222 " + wildcardKey,
+		"* " + wildcardKey,
+		"app.corp.internal " + authOld,
+		"[app.corp.internal]:2222 " + staleKey,
+		hashedNewPort + " " + staleKey,
+		"other.example.com " + wildcardKey,
+	}, "\n") + "\n"
+	if err := os.WriteFile(khPath, []byte(initial), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := MigrateKnownHostPort(khPath, "app.corp.internal", 22, 2222, spVerified); err != nil {
+		t.Fatalf("MigrateKnownHostPort failed: %v", err)
+	}
+	afterBytes, err := os.ReadFile(khPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := string(afterBytes)
+
+	for _, mustKeep := range []string{
+		"*.corp.internal " + wildcardKey,
+		"[*.corp.internal]:2222 " + wildcardKey,
+		"* " + wildcardKey,
+		"app.corp.internal " + authOld,
+		"other.example.com " + wildcardKey,
+		"[app.corp.internal]:2222 " + authVerified,
+		"[app.corp.internal]:2222 " + authOld,
+	} {
+		if !strings.Contains(after, mustKeep) {
+			t.Fatalf("expected known_hosts to contain %q, got:\n%s", mustKeep, after)
+		}
+	}
+	if strings.Contains(after, staleKey) {
+		t.Fatalf("expected stale exact/hashed newPort entries to be pruned, got:\n%s", after)
 	}
 }
