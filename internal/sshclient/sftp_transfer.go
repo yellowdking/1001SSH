@@ -1,6 +1,7 @@
 package sshclient
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +17,8 @@ import (
 )
 
 const transferProgressMinInterval = 50 * time.Millisecond
+
+var errTransferCanceled = errors.New("传输已取消")
 
 func (m *Manager) emitTransferError(prog models.TransferProgress, err error) error {
 	prog.Status = "error"
@@ -86,6 +89,12 @@ func (m *Manager) SFTPUpload(sessionID, localPath, remoteDir string) error {
 		Total:      st.Size(),
 		Status:     "running",
 	}
+	xferCtx, cancelXfer := context.WithCancel(context.Background())
+	m.registerTransfer(prog.TransferID, cancelXfer)
+	defer func() {
+		m.unregisterTransfer(prog.TransferID)
+		cancelXfer()
+	}()
 
 	var (
 		dst          *sftp.File
@@ -122,7 +131,7 @@ func (m *Manager) SFTPUpload(sessionID, localPath, remoteDir string) error {
 		return m.emitTransferError(prog, fmt.Errorf("创建远程文件失败: %w", err))
 	}
 
-	tracker := newProgressTracker(m, &prog, m.SessionStopCh(sessionID))
+	tracker := newProgressTracker(m, &prog, m.SessionStopCh(sessionID), xferCtx)
 	tracker.emitInitial()
 	// Use ReadFromWithConcurrency so every chunk's server write status (including the
 	// final <32KB packet, which pkg/sftp's sequential ReadFrom swallows on ErrUnexpectedEOF)
@@ -130,6 +139,9 @@ func (m *Manager) SFTPUpload(sessionID, localPath, remoteDir string) error {
 	conc := uploadConcurrency(st.Size())
 	_, cpErr := dst.ReadFromWithConcurrency(&progressReader{r: src, size: st.Size(), tracker: tracker}, conc)
 	closeErr := dst.Close()
+	if cpErr == nil && closeErr == nil {
+		cpErr = tracker.checkCanceled()
+	}
 	if cpErr != nil || closeErr != nil {
 		if usingTemp && usedSC != nil {
 			_ = usedSC.Remove(tmpPath)
@@ -143,7 +155,10 @@ func (m *Manager) SFTPUpload(sessionID, localPath, remoteDir string) error {
 		}
 		if rErr := renameRemote(usedSC, tmpPath, remotePath, true); rErr != nil {
 			_ = usedSC.Remove(tmpPath)
-			if isSFTPConnError(rErr) {
+			if xferCtx.Err() != nil || isSFTPConnError(rErr) {
+				if xferCtx.Err() != nil {
+					rErr = errTransferCanceled
+				}
 				return m.finishTransfer(sessionID, usedSC, tracker, rErr, nil, cleanDir)
 			}
 			// Fallback to in-place upload if server disallows rename over existing target.
@@ -152,6 +167,9 @@ func (m *Manager) SFTPUpload(sessionID, localPath, remoteDir string) error {
 					tracker.reset()
 					_, cpErr2 := dst2.ReadFromWithConcurrency(&progressReader{r: src, size: st.Size(), tracker: tracker}, conc)
 					closeErr2 := dst2.Close()
+					if cpErr2 == nil && closeErr2 == nil {
+						cpErr2 = tracker.checkCanceled()
+					}
 					return m.finishTransfer(sessionID, usedSC, tracker, cpErr2, closeErr2, cleanDir)
 				}
 			}
@@ -187,6 +205,12 @@ func (m *Manager) SFTPDownload(sessionID, remotePath, localPath string) error {
 		LocalPath:  localPath,
 		Status:     "running",
 	}
+	xferCtx, cancelXfer := context.WithCancel(context.Background())
+	m.registerTransfer(prog.TransferID, cancelXfer)
+	defer func() {
+		m.unregisterTransfer(prog.TransferID)
+		cancelXfer()
+	}()
 
 	if err := os.MkdirAll(filepath.Dir(localPath), 0o755); err != nil {
 		return err
@@ -238,12 +262,15 @@ func (m *Manager) SFTPDownload(sessionID, remotePath, localPath string) error {
 	tmpPath := dst.Name()
 	_ = dst.Chmod(existingPerm)
 
-	tracker := newProgressTracker(m, &prog, m.SessionStopCh(sessionID))
+	tracker := newProgressTracker(m, &prog, m.SessionStopCh(sessionID), xferCtx)
 	tracker.emitInitial()
 	// Wrap dst as plain io.Writer (not io.ReaderFrom) so io.Copy invokes src.(*sftp.File).WriteTo
 	// and engages pkg/sftp pipelined concurrent reads.
 	_, cpErr := io.Copy(&progressWriter{w: dst, tracker: tracker}, src)
 	closeErr := dst.Close()
+	if cpErr == nil && closeErr == nil {
+		cpErr = tracker.checkCanceled()
+	}
 	if cpErr != nil || closeErr != nil {
 		_ = os.Remove(tmpPath)
 		return m.finishTransfer(sessionID, usedSC, tracker, cpErr, closeErr, "")
@@ -260,29 +287,41 @@ type progressTracker struct {
 	mu          sync.Mutex
 	prog        *models.TransferProgress
 	stopCh      <-chan struct{}
+	xferCtx     context.Context
 	lastPercent int
 	lastEmit    time.Time
 }
 
-func newProgressTracker(m *Manager, prog *models.TransferProgress, stopCh <-chan struct{}) *progressTracker {
+func newProgressTracker(m *Manager, prog *models.TransferProgress, stopCh <-chan struct{}, xferCtx ...context.Context) *progressTracker {
+	var ctx context.Context
+	if len(xferCtx) > 0 {
+		ctx = xferCtx[0]
+	}
 	return &progressTracker{
 		m:           m,
 		prog:        prog,
 		stopCh:      stopCh,
+		xferCtx:     ctx,
 		lastPercent: -1,
 	}
 }
 
 func (p *progressTracker) checkCanceled() error {
-	if p.stopCh == nil {
-		return nil
+	if p.stopCh != nil {
+		select {
+		case <-p.stopCh:
+			return errors.New("会话已断开，传输已取消")
+		default:
+		}
 	}
-	select {
-	case <-p.stopCh:
-		return errors.New("会话已断开，传输已取消")
-	default:
-		return nil
+	if p.xferCtx != nil {
+		select {
+		case <-p.xferCtx.Done():
+			return errTransferCanceled
+		default:
+		}
 	}
+	return nil
 }
 
 func (p *progressTracker) emitInitial() {
