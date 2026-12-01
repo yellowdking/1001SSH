@@ -101,13 +101,18 @@ func startLiveRelay(t *testing.T, spoolMode string) string {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	serveCmd := exec.CommandContext(ctx, testRelayBinPath, "serve",
+	serveArgs := []string{
+		"serve",
 		"--listen", addr,
 		"--public-host", "127.0.0.1",
 		"--profile", "standard",
 		"--spool", spoolMode,
 		"--data-dir", dataDir,
-	)
+	}
+	if spoolMode == "disk" {
+		serveArgs = append(serveArgs, "--spool-ephemeral-wrap")
+	}
+	serveCmd := exec.CommandContext(ctx, testRelayBinPath, serveArgs...)
 	if err := serveCmd.Start(); err != nil {
 		cancel()
 		t.Fatalf("start synctool-relay serve: %v", err)
@@ -562,5 +567,40 @@ func TestLiveRelaySpoolOffSuggestPipeAndDirectPipeTransfer(t *testing.T) {
 	waitFlowState(t, alice.mgr, pipeRes.SessionID, "completed")
 	if directPreview.Preview == nil || directPreview.Preview.ServerCount != 1 {
 		t.Fatalf("unexpected direct preview: %+v", directPreview.Preview)
+	}
+}
+
+func TestFormatSyncErrorMinimalistCopyAndRedaction(t *testing.T) {
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{
+			err:  envelope.NewError(envelope.ErrCodeSpoolDisabled, false, 403, "--spool=off on relay", nil),
+			want: "当前中继不支持离线暂存，请改用直传",
+		},
+		{
+			err:  envelope.NewError(envelope.ErrCodeCryptoDecryptFailed, false, 0, "chacha20poly1305: message authentication failed", nil),
+			want: "数据校验失败，已拒绝导入",
+		},
+		{
+			err:  envelope.NewError(envelope.ErrCodeUnsupportedVersion, false, 0, "unsupported synctool-v1 protocol version 99", nil),
+			want: "版本不兼容，请将两端升级至最新版本",
+		},
+		{
+			err:  envelope.NewError(envelope.ErrCodeURIInvalid, false, 0, "spki_pin mode requires SPKI pin #k=SUPER_SECRET_KEY", nil),
+			want: "同步链接或中继地址格式无效",
+		},
+	}
+	for _, tc := range cases {
+		got := FormatSyncError(tc.err).Error()
+		if got != tc.want {
+			t.Fatalf("FormatSyncError(%v) = %q, want %q", tc.err, got, tc.want)
+		}
+		for _, banned := range []string{"--spool", "chacha20", "synctool-v1", "spki_pin", "协议", "SUPER_SECRET_KEY", "ERR_"} {
+			if strings.Contains(got, banned) {
+				t.Fatalf("FormatSyncError leaked non-minimalist token %q in %q", banned, got)
+			}
+		}
 	}
 }
