@@ -511,3 +511,124 @@ func TestSFTPWriteTextFilePreservesSymlink(t *testing.T) {
 		t.Fatalf("expected in-place write to follow symlink to target, got %+v", targetNode2)
 	}
 }
+
+type cancelOnRunningSink struct {
+	mu       sync.Mutex
+	mgr      *Manager
+	armed    bool
+	events   []models.TransferProgress
+	canceled []string
+}
+
+func (s *cancelOnRunningSink) Emit(eventName string, data ...any) {
+	if eventName != "sftp:progress" || len(data) != 1 {
+		return
+	}
+	p, ok := data[0].(models.TransferProgress)
+	if !ok {
+		return
+	}
+	s.mu.Lock()
+	s.events = append(s.events, p)
+	shouldCancel := s.armed && p.Status == "running" && p.TransferID != ""
+	if shouldCancel {
+		s.armed = false
+		s.canceled = append(s.canceled, p.TransferID)
+	}
+	mgr := s.mgr
+	s.mu.Unlock()
+	if shouldCancel && mgr != nil {
+		mgr.CancelSFTPTransfer(p.TransferID)
+	}
+}
+
+func TestCancelSFTPTransferUploadDownloadAndPackedPreservesSession(t *testing.T) {
+	fs := &memRWFS{nodes: map[string]*memRWNode{
+		"/":            {name: "/", mode: os.ModeDir | 0o755},
+		"/dir":         {name: "dir", mode: os.ModeDir | 0o755},
+		"/dir/big.bin": {name: "big.bin", mode: 0o644, data: bytes.Repeat([]byte("DOWNLOAD-DATA-"), 8000)},
+	}}
+	sftpCli := newPipeConcurrentSFTPClient(t, fs)
+	sshCli := startMockSSHSFTPServer(t, &mFS{m: map[string]*mNode{"/": {"/", "", os.ModeDir | 0o755}}}, func(cmd string) (string, uint32) {
+		return "", 0
+	})
+	sink := &cancelOnRunningSink{}
+	m := NewManager(nil, sink)
+	sink.mgr = m
+	m.sessions["s1"] = &sessionState{
+		dialRes:          &DialResult{Client: sshCli},
+		sftpClient:       sftpCli,
+		stopCh:           make(chan struct{}),
+		sshSameFSChecked: true,
+		sshSameFS:        true,
+		dirCache:         map[string]dirCacheEntry{},
+	}
+
+	tmpDir := t.TempDir()
+	uploadSrc := filepath.Join(tmpDir, "upload.bin")
+	if err := os.WriteFile(uploadSrc, bytes.Repeat([]byte("UPLOAD-DATA-"), 8000), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Cancel active SFTPUpload -> returns errTransferCanceled, cleans .gssh-tmp-*, keeps session alive.
+	sink.mu.Lock()
+	sink.armed = true
+	sink.mu.Unlock()
+	err := m.SFTPUpload("s1", uploadSrc, "/dir")
+	if !errors.Is(err, errTransferCanceled) {
+		t.Fatalf("expected errTransferCanceled on cancelled upload, got %v", err)
+	}
+	fs.mu.Lock()
+	for k := range fs.nodes {
+		if strings.Contains(k, ".gssh-tmp-") {
+			t.Fatalf("expected upload temp file cleaned on cancel, found %q", k)
+		}
+	}
+	if _, exists := fs.nodes["/dir/upload.bin"]; exists {
+		t.Fatal("did not expect cancelled upload target to exist")
+	}
+	fs.mu.Unlock()
+
+	// 2. Cancel active SFTPDownload -> returns errTransferCanceled, cleans .gssh-dl-*.tmp, preserves existing file.
+	dlTarget := filepath.Join(tmpDir, "big.bin")
+	if err := os.WriteFile(dlTarget, []byte("keep-existing"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sink.mu.Lock()
+	sink.armed = true
+	sink.mu.Unlock()
+	err = m.SFTPDownload("s1", "/dir/big.bin", dlTarget)
+	if !errors.Is(err, errTransferCanceled) {
+		t.Fatalf("expected errTransferCanceled on cancelled download, got %v", err)
+	}
+	leftovers, _ := filepath.Glob(filepath.Join(tmpDir, ".gssh-dl-*.tmp"))
+	if len(leftovers) != 0 {
+		t.Fatalf("expected download temp files cleaned on cancel, found %v", leftovers)
+	}
+	gotExisting, _ := os.ReadFile(dlTarget)
+	if string(gotExisting) != "keep-existing" {
+		t.Fatalf("expected existing download target untouched, got %q", gotExisting)
+	}
+
+	// 3. Cancel active SFTPDownloadPacked -> returns errTransferCanceled without dropping SSH/SFTP session.
+	sink.mu.Lock()
+	sink.armed = true
+	sink.mu.Unlock()
+	if _, err := m.SFTPDownloadPacked("s1", "/dir", filepath.Join(tmpDir, "packed")); !errors.Is(err, errTransferCanceled) {
+		t.Fatalf("expected errTransferCanceled on cancelled packed download, got %v", err)
+	}
+
+	// 4. Subsequent SFTPUpload on the same session must succeed (SSH/SFTP session NOT dropped!).
+	if err := m.SFTPUpload("s1", uploadSrc, "/dir"); err != nil {
+		t.Fatalf("expected SFTPUpload after per-transfer cancellations to succeed, got %v", err)
+	}
+	if m.CancelSFTPTransfer("nonexistent-id") {
+		t.Fatal("expected CancelSFTPTransfer on unknown ID to return false")
+	}
+
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	if len(sink.canceled) != 3 {
+		t.Fatalf("expected 3 cancelled transfers, got %v", sink.canceled)
+	}
+}
