@@ -437,6 +437,14 @@ func (a *App) GenerateSSHKey(name, algorithm, passphrase, comment string) (model
 	return store.GenerateSSHKey(name, algorithm, passphrase, comment)
 }
 
+func (a *App) RenameSSHKey(id, name string) (models.SSHKeyMeta, error) {
+	store, _, _, err := a.unlockedDeps()
+	if err != nil {
+		return models.SSHKeyMeta{}, err
+	}
+	return store.RenameSSHKey(id, name)
+}
+
 func (a *App) DeleteSSHKey(id string) error {
 	store, _, _, err := a.unlockedDeps()
 	if err != nil {
@@ -445,7 +453,7 @@ func (a *App) DeleteSSHKey(id string) error {
 	return store.DeleteSSHKey(id)
 }
 
-func (a *App) DeploySSHKeyToServers(keyID string, serverIDs []string, newPort int) ([]models.KeyDeployResult, error) {
+func (a *App) DeploySSHKeyToServers(keyID string, serverIDs []string, newPort int, clearOldKeys bool) ([]models.KeyDeployResult, error) {
 	_, sshMgr, ctx, err := a.unlockedDeps()
 	if err != nil {
 		return nil, err
@@ -453,5 +461,5 @@ func (a *App) DeploySSHKeyToServers(keyID string, serverIDs []string, newPort in
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return sshMgr.DeploySSHKeyToServers(ctx, keyID, serverIDs, newPort)
+	return sshMgr.DeploySSHKeyToServers(ctx, keyID, serverIDs, newPort, clearOldKeys)
 }

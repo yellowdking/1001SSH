@@ -41,6 +41,15 @@ func TestAppVersionLifecycleNilCtxGuardsAndReadSSHKeyFileBounded(t *testing.T) {
 
 	app, store := newTestAppWithVault(t)
 
+	genMeta, err := app.GenerateSSHKey("", "ed25519", "", "")
+	if err != nil || genMeta.Name != "ed25519" {
+		t.Fatalf("expected sequential default key name 'ed25519', got %+v err=%v", genMeta, err)
+	}
+	renMeta, err := app.RenameSSHKey(genMeta.ID, "  办公机密钥  ")
+	if err != nil || renMeta.Name != "办公机密钥" {
+		t.Fatalf("RenameSSHKey failed: got %+v err=%v", renMeta, err)
+	}
+
 	// Nil a.ctx must be rejected cleanly by dialog-backed RPCs instead of panicking.
 	if _, err := app.PickAndReadSSHKeyFile(); err == nil {
 		t.Fatal("expected PickAndReadSSHKeyFile with nil ctx to return error")
@@ -99,6 +108,12 @@ func TestAppVersionLifecycleNilCtxGuardsAndReadSSHKeyFileBounded(t *testing.T) {
 	}
 	if _, err := app.ClearAllSSHCache(); err == nil {
 		t.Fatal("expected ClearAllSSHCache rejected while vault is locked")
+	}
+	if _, err := app.RenameSSHKey(genMeta.ID, "Nope"); err == nil {
+		t.Fatal("expected RenameSSHKey rejected while vault is locked")
+	}
+	if _, err := app.DeploySSHKeyToServers(genMeta.ID, []string{"s1"}, 0, true); err == nil {
+		t.Fatal("expected DeploySSHKeyToServers rejected while vault is locked")
 	}
 }
 

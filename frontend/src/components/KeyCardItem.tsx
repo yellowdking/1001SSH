@@ -1,16 +1,17 @@
 import React from 'react'
-import { Check, CheckCircle2, Copy, Fingerprint, Trash2, UploadCloud } from 'lucide-react'
+import { Check, CheckCircle2, Copy, Fingerprint, Pencil, Trash2, UploadCloud } from 'lucide-react'
 import type { SSHKeyMeta } from '../types'
 import { useCopyFeedback } from '../hooks/useCopyFeedback'
 
 interface Props {
   item: SSHKeyMeta
   onDeploy: (k: SSHKeyMeta) => void
+  onRename: (k: SSHKeyMeta) => void
   onDelete: (k: SSHKeyMeta) => void
   onToast?: (msg: string, type?: 'info' | 'error') => void
 }
 
-export const KeyCardItem: React.FC<Props> = React.memo(({ item: k, onDeploy, onDelete, onToast }) => {
+export const KeyCardItem: React.FC<Props> = React.memo(({ item: k, onDeploy, onRename, onDelete, onToast }) => {
   const { copied, copy } = useCopyFeedback()
   const hasPublicKey = Boolean(k.publicKey && k.publicKey.trim())
 
@@ -65,6 +66,15 @@ export const KeyCardItem: React.FC<Props> = React.memo(({ item: k, onDeploy, onD
           <button type="button" onClick={() => onDeploy(k)} className="ag-btn-secondary text-xs py-1.5 px-2.5">
             <UploadCloud className="w-3.5 h-3.5 text-indigo-400" />
             部署
+          </button>
+          <button
+            type="button"
+            onClick={() => onRename(k)}
+            className="p-2 rounded-lg hover:bg-ag-hover text-ag-muted hover:text-ag-text transition"
+            title="重命名"
+            aria-label={`重命名密钥 ${k.name}`}
+          >
+            <Pencil className="w-4 h-4" />
           </button>
           <button
             type="button"
