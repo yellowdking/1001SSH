@@ -622,3 +622,150 @@ func TestVaultTailAppendHistoryOrderingEvictionAndGetShortcut(t *testing.T) {
 		t.Fatalf("expected legacy newest-first history migrated to chronological tail-append order, got %+v", legacy.History)
 	}
 }
+
+func TestSSHKeySequentialDefaultNamingRenameRollbackAndSync(t *testing.T) {
+	fp := &failingProtector{}
+	vaultPath := filepath.Join(t.TempDir(), "vault.gsv")
+	store, err := Open(vaultPath, fp)
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer store.Close()
+
+	// 1. Unnamed GenerateSSHKey uses sequential "ed25519", "ed25519-2" with zero GravitySSH timestamp clutter.
+	k1, err := store.GenerateSSHKey("", "ed25519", "", "")
+	if err != nil {
+		t.Fatalf("GenerateSSHKey #1 failed: %v", err)
+	}
+	if k1.Name != "ed25519" || k1.Comment != "" {
+		t.Fatalf("expected clean 'ed25519' with empty comment, got name=%q comment=%q", k1.Name, k1.Comment)
+	}
+
+	k2, err := store.GenerateSSHKey("   ", "ed25519", "", "")
+	if err != nil {
+		t.Fatalf("GenerateSSHKey #2 failed: %v", err)
+	}
+	if k2.Name != "ed25519-2" {
+		t.Fatalf("expected 'ed25519-2', got %q", k2.Name)
+	}
+
+	// Case-insensitive collision check: rename k1 -> "ED25519", then unnamed ImportSSHKey -> "ed25519-3".
+	renamedUpper, err := store.RenameSSHKey(k1.ID, "ED25519")
+	if err != nil || renamedUpper.Name != "ED25519" {
+		t.Fatalf("RenameSSHKey to ED25519 failed: meta=%+v err=%v", renamedUpper, err)
+	}
+	rawPEM, _, err := sshkey.GenerateKeyPair("ed25519", "", "")
+	if err != nil {
+		t.Fatalf("GenerateKeyPair failed: %v", err)
+	}
+	k3, err := store.ImportSSHKey("", rawPEM, "", "")
+	if err != nil {
+		t.Fatalf("ImportSSHKey unnamed failed: %v", err)
+	}
+	if k3.Name != "ed25519-3" {
+		t.Fatalf("expected 'ed25519-3' with case-insensitive collision check, got %q", k3.Name)
+	}
+
+	// Imported key with file-derived name (e.g. id_ed25519_vps2) can be renamed cleanly,
+	// stripping \x00/\r/\n, capping at 128 runes, and preserving accurate UsageCount.
+	vpsPEM, vpsParsed, err := sshkey.GenerateKeyPair("ed25519", "", "")
+	if err != nil {
+		t.Fatalf("GenerateKeyPair vps failed: %v", err)
+	}
+	importedVPS, err := store.ImportSSHKey("id_ed25519_vps2", vpsPEM, "", "")
+	if err != nil {
+		t.Fatalf("ImportSSHKey vps2 failed: %v", err)
+	}
+	if _, err := store.SaveServer(models.ServerSaveRequest{
+		Name: "MainSrv", Host: "10.0.0.10", Username: "root", AuthType: models.AuthKey, SSHKeyID: importedVPS.ID,
+		JumpHost: models.JumpSaveReq{Mode: models.JumpCustom, Host: "10.0.0.254", Port: 22, Username: "jump", AuthType: models.AuthKey, SSHKeyID: importedVPS.ID},
+	}); err != nil {
+		t.Fatalf("SaveServer failed: %v", err)
+	}
+
+	renamedVPS, err := store.RenameSSHKey(importedVPS.ID, "  香港生产机\r\n\x00  ")
+	if err != nil {
+		t.Fatalf("RenameSSHKey failed: %v", err)
+	}
+	if renamedVPS.Name != "香港生产机" || renamedVPS.UsageCount != 2 {
+		t.Fatalf("expected Name='香港生产机' and UsageCount=2, got %+v", renamedVPS)
+	}
+
+	// Cap at 128 runes.
+	longRunes := make([]rune, 150)
+	for i := range longRunes {
+		longRunes[i] = '甲'
+	}
+	cappedMeta, err := store.RenameSSHKey(importedVPS.ID, string(longRunes))
+	if err != nil {
+		t.Fatalf("RenameSSHKey long name failed: %v", err)
+	}
+	if len([]rune(cappedMeta.Name)) != 128 {
+		t.Fatalf("expected name capped at 128 runes, got %d", len([]rune(cappedMeta.Name)))
+	}
+	if _, err := store.RenameSSHKey(importedVPS.ID, "Tokyo-VPS"); err != nil {
+		t.Fatalf("RenameSSHKey restore name failed: %v", err)
+	}
+
+	// Reject empty / control-only names and unknown IDs.
+	for _, bad := range []string{"", "   ", "\r\n\x00"} {
+		if _, err := store.RenameSSHKey(importedVPS.ID, bad); err == nil || err.Error() != "密钥名称不能为空" {
+			t.Fatalf("expected empty key name error for %q, got %v", bad, err)
+		}
+	}
+	if _, err := store.RenameSSHKey("missing-key-id", "Valid"); err == nil {
+		t.Fatal("expected error for missing key ID")
+	}
+
+	// Rollback on saveLocked() failure.
+	fp.failProtect = true
+	if _, err := store.RenameSSHKey(importedVPS.ID, "ShouldRollback"); err == nil {
+		t.Fatal("expected RenameSSHKey to fail when protector fails")
+	}
+	fp.failProtect = false
+	gotInternal, err := store.GetSSHKeyInternal(importedVPS.ID)
+	if err != nil || gotInternal.Name != "Tokyo-VPS" {
+		t.Fatalf("expected rollback to preserve 'Tokyo-VPS', got %+v err=%v", gotInternal, err)
+	}
+
+	// Sync merge updates existing key Name and increments KeysUpdated.
+	sum, err := store.ImportSyncBundle(models.SyncBundle{
+		SchemaVersion:  1,
+		SourcePlatform: "ios",
+		SourceDevice:   "iPhone",
+		SSHKeys: []models.SSHKeyRecord{{
+			ID:            "ios-key-id",
+			Name:          "Tokyo-VPS-Synced",
+			KeyType:       vpsParsed.KeyType,
+			Fingerprint:   vpsParsed.Fingerprint,
+			PublicKey:     vpsParsed.PublicKey,
+			PrivateKeyPEM: vpsPEM,
+		}},
+	}, "merge")
+	if err != nil {
+		t.Fatalf("ImportSyncBundle merge failed: %v", err)
+	}
+	if sum.KeysUpdated != 1 || sum.KeysAdded != 0 {
+		t.Fatalf("expected KeysUpdated=1 KeysAdded=0, got %+v", sum)
+	}
+	if syncedKey, err := store.GetSSHKeyInternal(importedVPS.ID); err != nil || syncedKey.Name != "Tokyo-VPS-Synced" {
+		t.Fatalf("expected synced Name 'Tokyo-VPS-Synced', got %+v err=%v", syncedKey, err)
+	}
+
+	// Reject RenameSSHKey while vault is locked or closed.
+	if err := store.SetPassword("", "pw-lock"); err != nil {
+		t.Fatalf("SetPassword failed: %v", err)
+	}
+	if err := store.Lock(); err != nil {
+		t.Fatalf("Lock failed: %v", err)
+	}
+	if _, err := store.RenameSSHKey(importedVPS.ID, "LockedRename"); !errors.Is(err, errVaultLocked) {
+		t.Fatalf("expected errVaultLocked while locked, got %v", err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatalf("Close failed: %v", err)
+	}
+	if _, err := store.RenameSSHKey(importedVPS.ID, "ClosedRename"); !errors.Is(err, errVaultClosed) {
+		t.Fatalf("expected errVaultClosed after Close, got %v", err)
+	}
+}
