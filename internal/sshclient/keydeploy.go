@@ -90,10 +90,96 @@ command -v restorecon >/dev/null 2>&1 && restorecon -Rv -- "$d" >/dev/null 2>&1 
 	return fmt.Sprintf("env LC_ALL=C sh -c %s _ %s", shellQuote(script), shellQuote(cleanPubKey))
 }
 
+func buildClearOldKeysCommand(cleanPubKey, token string) string {
+	script := `umask 077
+h=$(cd ~ && pwd -P 2>/dev/null || printf '%s' "$HOME")
+[ -n "$h" ] && [ "$h" != "/" ] && chmod go-w -- "$h" 2>/dev/null || true
+d=~/.ssh; ak="$d/authorized_keys"; ak2="$d/authorized_keys2"; pub="$1"; tok="$2"
+[ -n "$tok" ] || exit 1
+bak="$d/.authorized_keys.gssh.bak.$tok"
+bak2="$d/.authorized_keys2.gssh.bak.$tok"
+mkdir -p -- "$d" && chmod 700 -- "$d" || exit 1
+lockdir=""
+if command -v flock >/dev/null 2>&1; then
+  exec 9>"$d/.authorized_keys.gssh.lock"; i=0
+  while ! flock -n 9 2>/dev/null; do
+    [ "$i" -ge 100 ] && { echo "无法获取写锁" >&2; exit 1; }
+    if sleep 0.1 2>/dev/null; then i=$((i + 1)); else i=$((i + 10)); fi
+  done
+else
+  lockdir="$d/.authorized_keys.gssh.lockdir"; i=0
+  while ! mkdir -- "$lockdir" 2>/dev/null; do
+    [ "$i" -ge 100 ] && { echo "无法获取写锁" >&2; exit 1; }
+    if sleep 0.1 2>/dev/null; then i=$((i + 1)); else i=$((i + 10)); fi
+  done
+fi
+tmp="$d/.authorized_keys.gssh.tmp.$$"
+trap 'rm -f -- "$tmp"; [ -n "$lockdir" ] && rmdir -- "$lockdir" 2>/dev/null || true' EXIT INT TERM HUP
+if [ -f "$ak" ] || [ -L "$ak" ]; then
+  cp -pf -- "$ak" "$bak" && chmod 600 -- "$bak" || { rm -f -- "$bak"; exit 1; }
+fi
+printf '%s\n' "$pub" > "$tmp" && chmod 600 -- "$tmp" || { rm -f -- "$bak"; exit 1; }
+if [ -e "$ak2" ] || [ -L "$ak2" ]; then
+  mv -f -- "$ak2" "$bak2" || { rm -f -- "$bak"; exit 1; }
+fi
+if ! mv -f -- "$tmp" "$ak"; then
+  [ -f "$bak" ] && cp -pf -- "$bak" "$ak" && chmod 600 -- "$ak" 2>/dev/null || true
+  if [ -e "$bak2" ] || [ -L "$bak2" ]; then mv -f -- "$bak2" "$ak2" 2>/dev/null || true; fi
+  rm -f -- "$bak" 2>/dev/null || true
+  exit 1
+fi
+chmod 600 -- "$ak" 2>/dev/null || true
+command -v restorecon >/dev/null 2>&1 && restorecon -Rv -- "$d" >/dev/null 2>&1 || true`
+	return fmt.Sprintf("env LC_ALL=C sh -c %s _ %s %s", shellQuote(script), shellQuote(cleanPubKey), shellQuote(token))
+}
+
+func buildRestoreOldKeysCommand(token string) string {
+	script := `umask 077
+d=~/.ssh; ak="$d/authorized_keys"; ak2="$d/authorized_keys2"; tok="$1"
+[ -n "$tok" ] || exit 1
+bak="$d/.authorized_keys.gssh.bak.$tok"
+bak2="$d/.authorized_keys2.gssh.bak.$tok"
+[ -d "$d" ] || exit 0
+lockdir=""
+if command -v flock >/dev/null 2>&1; then
+  exec 9>"$d/.authorized_keys.gssh.lock"; i=0
+  while ! flock -n 9 2>/dev/null; do
+    [ "$i" -ge 100 ] && break
+    if sleep 0.1 2>/dev/null; then i=$((i + 1)); else i=$((i + 10)); fi
+  done
+else
+  lockdir="$d/.authorized_keys.gssh.lockdir"; i=0
+  while ! mkdir -- "$lockdir" 2>/dev/null; do
+    [ "$i" -ge 100 ] && break
+    if sleep 0.1 2>/dev/null; then i=$((i + 1)); else i=$((i + 10)); fi
+  done
+fi
+trap '[ -n "$lockdir" ] && rmdir -- "$lockdir" 2>/dev/null || true' EXIT INT TERM HUP
+rc=0
+if [ -f "$bak" ]; then
+  chmod 600 -- "$bak" 2>/dev/null || true
+  mv -f -- "$bak" "$ak" && chmod 600 -- "$ak" || rc=1
+fi
+if [ -e "$bak2" ] || [ -L "$bak2" ]; then
+  mv -f -- "$bak2" "$ak2" || rc=1
+  [ -f "$ak2" ] && [ ! -L "$ak2" ] && chmod 600 -- "$ak2" 2>/dev/null || true
+fi
+command -v restorecon >/dev/null 2>&1 && restorecon -Rv -- "$d" >/dev/null 2>&1 || true
+exit "$rc"`
+	return fmt.Sprintf("env LC_ALL=C sh -c %s _ %s", shellQuote(script), shellQuote(token))
+}
+
+func buildCleanupOldKeysBackupCommand(token string) string {
+	script := `d=~/.ssh; tok="$1"
+[ -n "$tok" ] && rm -f -- "$d/.authorized_keys.gssh.bak.$tok" "$d/.authorized_keys2.gssh.bak.$tok" 2>/dev/null || true`
+	return fmt.Sprintf("env LC_ALL=C sh -c %s _ %s", shellQuote(script), shellQuote(token))
+}
+
 // DeploySSHKeyToServers installs the selected key's public key into ~/.ssh/authorized_keys,
-// verifies key login, hardens sshd to disable password login, optionally migrates the SSH port,
-// and updates known_hosts + Vault server config atomically with zero-lockout rollback.
-func (m *Manager) DeploySSHKeyToServers(ctx context.Context, keyID string, serverIDs []string, newPort int) ([]models.KeyDeployResult, error) {
+// verifies key login, hardens sshd to disable password login, optionally migrates the SSH port
+// and clears previous authorized keys, and updates known_hosts + Vault server config atomically
+// with zero-lockout rollback.
+func (m *Manager) DeploySSHKeyToServers(ctx context.Context, keyID string, serverIDs []string, newPort int, clearOldKeys bool) ([]models.KeyDeployResult, error) {
 	if newPort != 0 && (newPort < 1 || newPort > 65535) {
 		return nil, errors.New("端口无效 (1-65535)")
 	}
@@ -155,14 +241,14 @@ func (m *Manager) DeploySSHKeyToServers(ctx context.Context, keyID string, serve
 				results[idx] = models.KeyDeployResult{ServerID: serverID, ServerName: serverID, Message: "部署已取消"}
 				return
 			}
-			results[idx] = m.deployKeyToOneServer(ctx, serverID, keyID, pubKey, newPort, acquireHost)
+			results[idx] = m.deployKeyToOneServer(ctx, serverID, keyID, pubKey, newPort, clearOldKeys, acquireHost)
 		}(i, sid)
 	}
 	wg.Wait()
 	return results, nil
 }
 
-func (m *Manager) deployKeyToOneServer(ctx context.Context, serverID, keyID, pubKey string, newPort int, acquireHost func(string) func()) models.KeyDeployResult {
+func (m *Manager) deployKeyToOneServer(ctx context.Context, serverID, keyID, pubKey string, newPort int, clearOldKeys bool, acquireHost func(string) func()) models.KeyDeployResult {
 	srv, err := m.store.GetServerInternal(serverID)
 	if err != nil {
 		return models.KeyDeployResult{ServerID: serverID, ServerName: serverID, Message: "服务器配置不存在"}
@@ -226,10 +312,37 @@ func (m *Manager) deployKeyToOneServer(ctx context.Context, serverID, keyID, pub
 		return res
 	}
 
-	if !m.verifyHardenedEndpoint(ctx, srv, finalPort, keyID, dialRes.PeerHostKey) {
+	rollbackRemote := func(restoreAuthorizedKeys bool) error {
+		var akRbErr error
+		if restoreAuthorizedKeys {
+			akCtx, akCancel := context.WithTimeout(context.Background(), keyDeployRollbackTimeout)
+			if out, err := runSSHExec(akCtx, dialRes.Client, buildRestoreOldKeysCommand(token), keyDeployRollbackTimeout, true); err != nil {
+				akRbErr = formatExecError("恢复原有密钥失败", out, err, 120)
+			}
+			akCancel()
+		}
 		rbCtx, rbCancel := context.WithTimeout(context.Background(), keyDeployRollbackTimeout)
 		rbErr := execRootScript(rbCtx, dialRes.Client, buildSSHDRollbackScript(), token, portArg, srv.Username, srv.Password, keyDeployRollbackTimeout)
 		rbCancel()
+		return errors.Join(akRbErr, rbErr)
+	}
+
+	if clearOldKeys {
+		clearCtx, clearCancel := context.WithTimeout(context.Background(), keyDeployExecTimeout)
+		_, clearErr := runSSHExec(clearCtx, dialRes.Client, buildClearOldKeysCommand(pubKey, token), keyDeployExecTimeout, true)
+		clearCancel()
+		if clearErr != nil {
+			if rbErr := rollbackRemote(true); rbErr != nil {
+				res.Message = fmt.Sprintf("清理原有密钥失败，回滚异常: %v", rbErr)
+			} else {
+				res.Message = "清理原有密钥失败，已回滚"
+			}
+			return res
+		}
+	}
+
+	if !m.verifyHardenedEndpoint(ctx, srv, finalPort, keyID, dialRes.PeerHostKey) {
+		rbErr := rollbackRemote(clearOldKeys)
 		if portArg > 0 {
 			if rbErr != nil {
 				res.Message = fmt.Sprintf("端口 %d 未连通，回滚异常: %v", newPort, rbErr)
@@ -246,6 +359,9 @@ func (m *Manager) deployKeyToOneServer(ctx context.Context, serverID, keyID, pub
 
 	cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	_ = execRootScript(cleanCtx, dialRes.Client, buildSSHDCleanupScript(), token, 0, srv.Username, srv.Password, 10*time.Second)
+	if clearOldKeys {
+		_, _ = runSSHExec(cleanCtx, dialRes.Client, buildCleanupOldKeysBackupCommand(token), 10*time.Second, true)
+	}
 	cleanCancel()
 	if portArg > 0 {
 		_ = MigrateKnownHostPort(m.knownHostsPath(), srv.Host, oldPort, newPort, dialRes.PeerHostKey)
@@ -255,9 +371,14 @@ func (m *Manager) deployKeyToOneServer(ctx context.Context, serverID, keyID, pub
 		return res
 	}
 	res.OK = true
-	if newPort > 0 {
+	switch {
+	case newPort > 0 && clearOldKeys:
+		res.Message = fmt.Sprintf("已部署 · 端口 %d · 已清除旧密钥", finalPort)
+	case newPort > 0:
 		res.Message = fmt.Sprintf("已部署 · 端口 %d", finalPort)
-	} else {
+	case clearOldKeys:
+		res.Message = "已部署 · 已清除旧密钥"
+	default:
 		res.Message = "已部署"
 	}
 	return res
