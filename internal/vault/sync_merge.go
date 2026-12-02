@@ -74,7 +74,7 @@ func parseStrictPublicKey(rawPub, comment string) (keyType, fingerprint, cleanPu
 func sanitizeIncomingSSHKey(raw models.SSHKeyRecord) (models.SSHKeyRecord, bool, bool) {
 	k := raw
 	k.ID = strings.TrimSpace(k.ID)
-	k.Name = strings.TrimSpace(k.Name)
+	k.Name = sanitizeSSHKeyName(k.Name)
 	k.KeyType = strings.TrimSpace(k.KeyType)
 	k.Fingerprint = strings.TrimSpace(k.Fingerprint)
 	k.PublicKey = strings.TrimSpace(k.PublicKey)
@@ -95,9 +95,6 @@ func sanitizeIncomingSSHKey(raw models.SSHKeyRecord) (models.SSHKeyRecord, bool,
 			}
 		}
 		k.PublicKey = formatAuthorizedPubKey(parsed.PublicKey, pubComment)
-		if k.Name == "" {
-			k.Name = k.KeyType
-		}
 		return k, true, true
 	}
 
@@ -134,6 +131,9 @@ func (s *Store) mergeSSHKeys(incoming []models.SSHKeyRecord, sum *models.SyncImp
 			local := s.data.SSHKeys[idx]
 			k.ID = local.ID
 			fillEmptyString(&k.Name, local.Name)
+			if k.Name == "" {
+				k.Name = defaultGeneratedKeyName(k.KeyType, s.data.SSHKeys)
+			}
 			if !hasPEM {
 				// Preserve local private key & matching public identity so incoming metadata
 				// cannot overwrite local.PublicKey/Fingerprint while keeping local.PrivateKeyPEM.
@@ -165,6 +165,9 @@ func (s *Store) mergeSSHKeys(incoming []models.SSHKeyRecord, sum *models.SyncImp
 			if !hasPEM {
 				// Do not insert blank or private-key-less records as brand new vault SSH keys.
 				continue
+			}
+			if k.Name == "" {
+				k.Name = defaultGeneratedKeyName(k.KeyType, s.data.SSHKeys)
 			}
 			k.ID = recordIDOrNew(origID)
 			s.data.SSHKeys = append(s.data.SSHKeys, k)
@@ -397,6 +400,9 @@ func sanitizeKeysWithMap(in []models.SSHKeyRecord) ([]models.SSHKeyRecord, map[s
 		k.ID = recordIDOrNew(origID)
 		if seenID[k.ID] {
 			k.ID = uuid.NewString()
+		}
+		if k.Name == "" {
+			k.Name = defaultGeneratedKeyName(k.KeyType, out)
 		}
 		seenID[k.ID] = true
 		validIDs[k.ID] = true
