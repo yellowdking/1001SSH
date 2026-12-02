@@ -45,9 +45,10 @@ export const api = {
   pickAndReadSSHKeyFile: () => callGo<{ cancelled: string; fileName?: string; content?: string }>('PickAndReadSSHKeyFile'),
   generateSSHKey: (name: string, algo: string, pass: string, comment: string) =>
     callGo<SSHKeyMeta>('GenerateSSHKey', name, algo, pass, comment),
+  renameSSHKey: (id: string, name: string) => callGo<SSHKeyMeta>('RenameSSHKey', id, name),
   deleteSSHKey: (id: string) => callGo<void>('DeleteSSHKey', id),
-  deploySSHKeyToServers: (keyId: string, serverIds: string[], newPort: number) =>
-    callGo<KeyDeployResult[]>('DeploySSHKeyToServers', keyId, serverIds, newPort),
+  deploySSHKeyToServers: (keyId: string, serverIds: string[], newPort: number, clearOldKeys = false) =>
+    callGo<KeyDeployResult[]>('DeploySSHKeyToServers', keyId, serverIds, newPort, clearOldKeys),
   connectServer: (serverId: string, cols: number, rows: number) =>
     callGo<SessionInfo>('ConnectServer', serverId, cols, rows),
   disconnectSession: (sessionId: string) => callGo<void>('DisconnectSession', sessionId),
