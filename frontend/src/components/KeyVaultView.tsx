@@ -7,6 +7,7 @@ import { useActionDialogs } from '../hooks/useActionDialogs'
 import { KeyFormDrawer } from './KeyFormDrawer'
 import { KeyCardItem } from './KeyCardItem'
 import { KeyDeployModal } from './KeyDeployModal'
+import { promptQuickGenerateSSHKey, promptRenameSSHKey } from './keyVaultActions'
 
 interface KeyVaultViewProps {
   keys: SSHKeyMeta[]
@@ -25,7 +26,7 @@ export const KeyVaultView: React.FC<KeyVaultViewProps> = ({ keys, servers, onRef
   const [busy, setBusy] = useState(false)
   const [quickBusy, setQuickBusy] = useState(false)
   const [deployKey, setDeployKey] = useState<SSHKeyMeta | null>(null)
-  const { confirm, dialogNode } = useActionDialogs()
+  const { confirm, prompt, dialogNode } = useActionDialogs()
 
   const mountedRef = useRef(true)
   const busyRef = useRef(false)
@@ -59,25 +60,20 @@ export const KeyVaultView: React.FC<KeyVaultViewProps> = ({ keys, servers, onRef
   }
 
   const handleQuickGenerate = async () => {
-    if (quickBusyRef.current) return
-    quickBusyRef.current = true
-    setQuickBusy(true)
-    try {
-      const created = await api.generateSSHKey('', 'ed25519', '', '')
-      onRefresh()
-      if (!mountedRef.current) return
-      if (servers.length > 0) {
-        onToast(`已生成密钥 "${created.name}"，请选择要部署的服务器`)
-        setDeployKey(created)
-      } else {
-        onToast(`已一键生成密钥 "${created.name}"`)
-      }
-    } catch (err) {
-      if (mountedRef.current) onToast(errMsg(err), 'error')
-    } finally {
-      quickBusyRef.current = false
-      if (mountedRef.current) setQuickBusy(false)
-    }
+    await promptQuickGenerateSSHKey({
+      prompt,
+      generateSSHKey: api.generateSSHKey,
+      hasServers: servers.length > 0,
+      isBusy: () => quickBusyRef.current,
+      setBusy: (next) => {
+        quickBusyRef.current = next
+        if (mountedRef.current) setQuickBusy(next)
+      },
+      isMounted: () => mountedRef.current,
+      onRefresh,
+      onOpenDeploy: setDeployKey,
+      onToast,
+    })
   }
 
   const handlePickKeyFile = async () => {
@@ -187,7 +183,20 @@ export const KeyVaultView: React.FC<KeyVaultViewProps> = ({ keys, servers, onRef
     }
   }, [confirm, onRefresh, onToast])
 
+  const handleRename = useCallback(async (k: SSHKeyMeta) => {
+    await promptRenameSSHKey({
+      key: k,
+      prompt,
+      renameSSHKey: api.renameSSHKey,
+      isMounted: () => mountedRef.current,
+      onRefresh,
+      onRenamed: (updated) => setDeployKey((prev) => (prev && prev.id === updated.id ? updated : prev)),
+      onToast,
+    })
+  }, [prompt, onRefresh, onToast])
+
   const handleSelectDeploy = useCallback((item: SSHKeyMeta) => setDeployKey(item), [])
+  const handleRenameCb = useCallback((item: SSHKeyMeta) => { void handleRename(item) }, [handleRename])
   const handleDeleteCb = useCallback((item: SSHKeyMeta) => { void handleDelete(item) }, [handleDelete])
 
   return (
@@ -228,7 +237,7 @@ export const KeyVaultView: React.FC<KeyVaultViewProps> = ({ keys, servers, onRef
         ) : (
           <div className="grid grid-cols-1 gap-2.5">
             {keys.map((k) => (
-              <KeyCardItem key={k.id} item={k} onDeploy={handleSelectDeploy} onDelete={handleDeleteCb} onToast={onToast} />
+              <KeyCardItem key={k.id} item={k} onDeploy={handleSelectDeploy} onRename={handleRenameCb} onDelete={handleDeleteCb} onToast={onToast} />
             ))}
           </div>
         )}

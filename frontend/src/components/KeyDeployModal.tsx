@@ -16,6 +16,7 @@ interface Props {
 
 export const KeyDeployModal: React.FC<Props> = ({ open, sshKey, servers, onClose, onDeployed, onToast }) => {
   const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [clearOldKeys, setClearOldKeys] = useState(false)
   const [changePort, setChangePort] = useState(false)
   const [portInput, setPortInput] = useState('')
   const [deploying, setDeploying] = useState(false)
@@ -39,6 +40,7 @@ export const KeyDeployModal: React.FC<Props> = ({ open, sshKey, servers, onClose
       deployingRef.current = false
       setDeploying(false)
       setSelectedIds([])
+      setClearOldKeys(false)
       setChangePort(false)
       setPortInput('')
       setResults(null)
@@ -73,7 +75,7 @@ export const KeyDeployModal: React.FC<Props> = ({ open, sshKey, servers, onClose
     setDeploying(true)
     setResults(null)
     try {
-      const res = await api.deploySSHKeyToServers(targetKeyId, selectedIds, targetPort)
+      const res = await api.deploySSHKeyToServers(targetKeyId, selectedIds, targetPort, clearOldKeys)
       if (!mountedRef.current || reqGenRef.current !== gen) return
       setResults(res)
       const ok = res.filter((r) => r.ok).length
@@ -140,6 +142,16 @@ export const KeyDeployModal: React.FC<Props> = ({ open, sshKey, servers, onClose
               </div>
 
               <div className="space-y-2.5 pt-0.5">
+                <label className="flex items-center justify-between gap-2 text-xs text-ag-text cursor-pointer select-none">
+                  <span>清除原有密钥</span>
+                  <input
+                    type="checkbox"
+                    checked={clearOldKeys}
+                    disabled={deploying}
+                    onChange={(e) => setClearOldKeys(e.target.checked)}
+                    className="w-4 h-4 accent-indigo-500 shrink-0"
+                  />
+                </label>
                 <label className="flex items-center justify-between gap-2 text-xs text-ag-text cursor-pointer select-none">
                   <span>修改 SSH 端口</span>
                   <input
