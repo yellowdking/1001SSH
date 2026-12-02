@@ -33,6 +33,7 @@ export const ServerModal: React.FC<Props> = ({
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
   const [deploying, setDeploying] = useState(false)
+  const [clearOldKeys, setClearOldKeys] = useState(false)
   const [deployMsg, setDeployMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null)
 
@@ -63,6 +64,7 @@ export const ServerModal: React.FC<Props> = ({
     setSaving(false)
     setTesting(false)
     setDeploying(false)
+    setClearOldKeys(false)
     setDeployMsg(null)
     if (!open) return
     setBaselineServer(editingServer)
@@ -297,7 +299,7 @@ export const ServerModal: React.FC<Props> = ({
     setDeploying(true)
     setDeployMsg(null)
     try {
-      const [first] = await api.deploySSHKeyToServers(targetKeyId, [editingServer.id], 0)
+      const [first] = await api.deploySSHKeyToServers(targetKeyId, [editingServer.id], 0, clearOldKeys)
       if (!mountedRef.current || sessionGenRef.current !== gen) return
       if (first?.ok) {
         setBaselineServer((prev) =>
@@ -360,6 +362,8 @@ export const ServerModal: React.FC<Props> = ({
               editingServer={baselineServer}
               sshKeys={sshKeys}
               deploying={deploying}
+              clearOldKeys={clearOldKeys}
+              onClearOldKeysChange={setClearOldKeys}
               deployMsg={deployMsg}
               connectionDirty={connectionDirty}
               disableQuickDeploy={anyBusy || connectionDirty}

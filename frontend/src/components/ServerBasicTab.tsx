@@ -9,6 +9,8 @@ interface Props {
   editingServer: ServerView | null
   sshKeys: SSHKeyMeta[]
   deploying: boolean
+  clearOldKeys?: boolean
+  onClearOldKeysChange?: (next: boolean) => void
   deployMsg: { ok: boolean; text: string } | null
   connectionDirty: boolean
   disableQuickDeploy: boolean
@@ -29,6 +31,8 @@ export const ServerBasicTab: React.FC<Props> = ({
   editingServer,
   sshKeys,
   deploying,
+  clearOldKeys = false,
+  onClearOldKeysChange,
   deployMsg,
   connectionDirty,
   disableQuickDeploy,
@@ -123,10 +127,22 @@ export const ServerBasicTab: React.FC<Props> = ({
 
           {editingServer && hasValidKey && (
             <div className="space-y-2 pt-0.5">
-              <button type="button" disabled={disableQuickDeploy} onClick={onQuickDeploy} className="ag-btn-secondary text-xs py-1.5 px-3">
-                {deploying ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UploadCloud className="w-3.5 h-3.5 text-indigo-400" />}
-                {deploying ? '部署中...' : '部署密钥'}
-              </button>
+              <div className="flex flex-wrap items-center gap-3">
+                <button type="button" disabled={disableQuickDeploy} onClick={onQuickDeploy} className="ag-btn-secondary text-xs py-1.5 px-3">
+                  {deploying ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UploadCloud className="w-3.5 h-3.5 text-indigo-400" />}
+                  {deploying ? '部署中...' : '部署密钥'}
+                </button>
+                <label className="inline-flex items-center gap-1.5 text-xs text-ag-muted hover:text-ag-text cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={clearOldKeys}
+                    disabled={deploying}
+                    onChange={(e) => onClearOldKeysChange?.(e.target.checked)}
+                    className="w-3.5 h-3.5 accent-indigo-500 shrink-0"
+                  />
+                  <span>清除原有密钥</span>
+                </label>
+              </div>
               {connectionDirty && (
                 <p className="text-[11px] text-amber-300/90">
                   连接参数已修改，请先保存后再部署密钥
