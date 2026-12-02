@@ -35,7 +35,7 @@ export function DeleteServer(arg1:string):Promise<void>;
 
 export function DeleteShortcut(arg1:string):Promise<void>;
 
-export function DeploySSHKeyToServers(arg1:string,arg2:Array<string>,arg3:number):Promise<Array<models.KeyDeployResult>>;
+export function DeploySSHKeyToServers(arg1:string,arg2:Array<string>,arg3:number,arg4:boolean):Promise<Array<models.KeyDeployResult>>;
 
 export function DisconnectSession(arg1:string):Promise<void>;
 
@@ -86,6 +86,8 @@ export function LockVault():Promise<void>;
 export function OpenExternalURL(arg1:string):Promise<void>;
 
 export function PickAndReadSSHKeyFile():Promise<Record<string, string>>;
+
+export function RenameSSHKey(arg1:string,arg2:string):Promise<models.SSHKeyMeta>;
 
 export function ResizeTerminal(arg1:string,arg2:number,arg3:number):Promise<void>;
 
