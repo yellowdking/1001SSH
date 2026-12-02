@@ -66,8 +66,8 @@ export function DeleteShortcut(arg1) {
   return window['go']['main']['App']['DeleteShortcut'](arg1);
 }
 
-export function DeploySSHKeyToServers(arg1, arg2, arg3) {
-  return window['go']['main']['App']['DeploySSHKeyToServers'](arg1, arg2, arg3);
+export function DeploySSHKeyToServers(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['DeploySSHKeyToServers'](arg1, arg2, arg3, arg4);
 }
 
 export function DisconnectSession(arg1) {
@@ -168,6 +168,10 @@ export function OpenExternalURL(arg1) {
 
 export function PickAndReadSSHKeyFile() {
   return window['go']['main']['App']['PickAndReadSSHKeyFile']();
+}
+
+export function RenameSSHKey(arg1, arg2) {
+  return window['go']['main']['App']['RenameSSHKey'](arg1, arg2);
 }
 
 export function ResizeTerminal(arg1, arg2, arg3) {
