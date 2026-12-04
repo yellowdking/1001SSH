@@ -19,6 +19,18 @@ func TestIsNewerVersion(t *testing.T) {
 		{"1.2.0", "1.2.0", false},
 		{"1.2.1", "1.2.0", false},
 		{"1.9.0", "1.10.0", true},
+		// Major version 1.x -> 2.0.0 & multi-digit major transitions (pure numeric comparison)
+		{"1.8.1", "2.0.0", true},
+		{"v1.8.1", "v2.0.0", true},
+		{"2.0.0", "2.0.0", false},
+		{"2.0.0", "1.8.1", false},
+		{"2.0.0", "1.99.99", false},
+		{"2.0.0-rc.1", "2.0.0", true},
+		{"2.0.0", "2.0.0-rc.1", false},
+		{"2.0.0", "2.0.1", true},
+		{"2.0.0", "2.1.0", true},
+		{"2.0.0", "10.0.0", true},
+		{"10.0.0", "2.0.0", false},
 		{"1.2.0-beta", "1.2.1", true},
 		{"1.2.0-beta", "1.2.0", true},
 		{"1.2.0", "1.2.0-beta", false},
@@ -231,5 +243,72 @@ func TestSelectReleaseAssetURLByOSAndArch(t *testing.T) {
 	winOnly := assets[:2]
 	if got := selectReleaseAssetURL("darwin", "arm64", winOnly, fallback); got != fallback {
 		t.Fatalf("expected darwin with win-only assets to use fallback %q, got %q", fallback, got)
+	}
+}
+
+func TestMajorV2UpgradeFrom181AndUniversalAssets(t *testing.T) {
+	var seenUserAgents []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenUserAgents = append(seenUserAgents, r.Header.Get("User-Agent"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"tag_name": "v2.0.0",
+			"html_url": "https://github.com/yellowdking/GravitySSH/releases/tag/v2.0.0",
+			"body": "Unified v2.0.0 release",
+			"published_at": "2026-12-04T00:00:00Z",
+			"assets": [
+				{"name": "GravitySSH-v2.0.0-windows-amd64-portable.zip", "browser_download_url": "https://github.com/yellowdking/GravitySSH/releases/download/v2.0.0/GravitySSH-v2.0.0-windows-amd64-portable.zip"},
+				{"name": "GravitySSH-v2.0.0-windows-amd64.exe", "browser_download_url": "https://github.com/yellowdking/GravitySSH/releases/download/v2.0.0/GravitySSH-v2.0.0-windows-amd64.exe"},
+				{"name": "GravitySSH-v2.0.0-darwin-universal.dmg", "browser_download_url": "https://github.com/yellowdking/GravitySSH/releases/download/v2.0.0/GravitySSH-v2.0.0-darwin-universal.dmg"},
+				{"name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/yellowdking/GravitySSH/releases/download/v2.0.0/SHA256SUMS.txt"}
+			]
+		}`))
+	}))
+	defer srv.Close()
+
+	// 1.8.1 -> 2.0.0 reports HasUpdate=true and selects platform-appropriate v2.0.0 asset.
+	up, err := checkReleaseAtURL(context.Background(), srv.URL, "1.8.1")
+	if err != nil {
+		t.Fatalf("checkReleaseAtURL(1.8.1) failed: %v", err)
+	}
+	wantDL := "https://github.com/yellowdking/GravitySSH/releases/tag/v2.0.0"
+	switch runtime.GOOS {
+	case "windows":
+		wantDL = "https://github.com/yellowdking/GravitySSH/releases/download/v2.0.0/GravitySSH-v2.0.0-windows-amd64.exe"
+	case "darwin":
+		wantDL = "https://github.com/yellowdking/GravitySSH/releases/download/v2.0.0/GravitySSH-v2.0.0-darwin-universal.dmg"
+	}
+	if !up.HasUpdate || up.CurrentVersion != "1.8.1" || up.LatestVersion != "2.0.0" || up.DownloadURL != wantDL {
+		t.Fatalf("unexpected 1.8.1 -> 2.0.0 update result: %+v", up)
+	}
+
+	// 2.0.0 -> 2.0.0 reports HasUpdate=false and sends GravitySSH/2.0.0 User-Agent.
+	cur, err := checkReleaseAtURL(context.Background(), srv.URL, "2.0.0")
+	if err != nil {
+		t.Fatalf("checkReleaseAtURL(2.0.0) failed: %v", err)
+	}
+	if cur.HasUpdate || cur.CurrentVersion != "2.0.0" || cur.LatestVersion != "2.0.0" {
+		t.Fatalf("expected HasUpdate=false at 2.0.0, got %+v", cur)
+	}
+	if len(seenUserAgents) != 2 || seenUserAgents[0] != "GravitySSH/1.8.1" || seenUserAgents[1] != "GravitySSH/2.0.0" {
+		t.Fatalf("unexpected User-Agent headers: %v", seenUserAgents)
+	}
+
+	// Verify explicit v2.0.0 asset selection across Windows amd64 and macOS Universal (arm64 & amd64).
+	v2Fallback := "https://github.com/yellowdking/GravitySSH/releases/tag/v2.0.0"
+	v2Assets := []ghAsset{
+		{Name: "GravitySSH-v2.0.0-windows-amd64-portable.zip", BrowserDownloadURL: "https://github.com/yellowdking/GravitySSH/releases/download/v2.0.0/GravitySSH-v2.0.0-windows-amd64-portable.zip"},
+		{Name: "GravitySSH-v2.0.0-windows-amd64.exe", BrowserDownloadURL: "https://github.com/yellowdking/GravitySSH/releases/download/v2.0.0/GravitySSH-v2.0.0-windows-amd64.exe"},
+		{Name: "GravitySSH-v2.0.0-darwin-universal.dmg", BrowserDownloadURL: "https://github.com/yellowdking/GravitySSH/releases/download/v2.0.0/GravitySSH-v2.0.0-darwin-universal.dmg"},
+		{Name: "SHA256SUMS.txt", BrowserDownloadURL: "https://github.com/yellowdking/GravitySSH/releases/download/v2.0.0/SHA256SUMS.txt"},
+	}
+	if got := selectReleaseAssetURL("windows", "amd64", v2Assets, v2Fallback); got != v2Assets[1].BrowserDownloadURL {
+		t.Fatalf("windows/amd64 v2.0.0 asset got %q, want .exe", got)
+	}
+	if got := selectReleaseAssetURL("darwin", "arm64", v2Assets, v2Fallback); got != v2Assets[2].BrowserDownloadURL {
+		t.Fatalf("darwin/arm64 v2.0.0 asset got %q, want universal .dmg", got)
+	}
+	if got := selectReleaseAssetURL("darwin", "amd64", v2Assets, v2Fallback); got != v2Assets[2].BrowserDownloadURL {
+		t.Fatalf("darwin/amd64 v2.0.0 asset got %q, want universal .dmg", got)
 	}
 }
