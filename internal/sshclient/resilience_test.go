@@ -242,9 +242,8 @@ func TestGetSessionMetricsReturnsEarlyOnRTTProbeTimeout(t *testing.T) {
 	var sessionOpens atomic.Int32
 	cli, _, _ := startStallingSSHServer(t, true, false, false, &sessionOpens, nil)
 
-	prevTimeout := rttProbeTimeout
-	rttProbeTimeout = 150 * time.Millisecond
-	t.Cleanup(func() { rttProbeTimeout = prevTimeout })
+	prevTimeout := setRTTProbeTimeout(150 * time.Millisecond)
+	t.Cleanup(func() { setRTTProbeTimeout(prevTimeout) })
 
 	m := NewManager(nil, nil)
 	s := &sessionState{
@@ -433,9 +432,8 @@ func TestRunSSHExecUnblocksPromptlyOnStalledCommand(t *testing.T) {
 func TestGetSessionMetricsUnblocksOnStalledExecAndClearsInFlight(t *testing.T) {
 	cli := startStallingExecServer(t, nil, nil)
 
-	prevTimeout := metricsExecTimeout
-	metricsExecTimeout = 150 * time.Millisecond
-	t.Cleanup(func() { metricsExecTimeout = prevTimeout })
+	prevTimeout := setMetricsExecTimeout(150 * time.Millisecond)
+	t.Cleanup(func() { setMetricsExecTimeout(prevTimeout) })
 
 	m := NewManager(nil, nil)
 	s := &sessionState{
@@ -462,9 +460,8 @@ func TestGetSessionMetricsUnblocksOnStalledExecAndClearsInFlight(t *testing.T) {
 func TestSFTPDownloadPackedUnblocksOnTimeoutAndEarlyUnpackError(t *testing.T) {
 	// 1. Timeout when remote tar never sends output or exits.
 	cli1 := startStallingExecServer(t, nil, nil)
-	prevTimeout := packedDownloadTimeout
-	packedDownloadTimeout = 180 * time.Millisecond
-	t.Cleanup(func() { packedDownloadTimeout = prevTimeout })
+	prevTimeout := setPackedDownloadTimeout(180 * time.Millisecond)
+	t.Cleanup(func() { setPackedDownloadTimeout(prevTimeout) })
 
 	sink1 := &captureSink{}
 	m1 := NewManager(nil, sink1)
@@ -480,7 +477,7 @@ func TestSFTPDownloadPackedUnblocksOnTimeoutAndEarlyUnpackError(t *testing.T) {
 	}
 
 	// 2. Early unpackErr (path traversal) while remote tar stays open forever must NOT hang in Wait().
-	packedDownloadTimeout = 30 * time.Second
+	setPackedDownloadTimeout(30 * time.Second)
 	var evilTar bytes.Buffer
 	tw := tar.NewWriter(&evilTar)
 	_ = tw.WriteHeader(&tar.Header{Name: "../../evil.txt", Typeflag: tar.TypeReg, Size: 1, Mode: 0o644})
@@ -743,9 +740,8 @@ func TestDisconnectDuringEstablishNeverEmitsConnectedAfterDisconnected(t *testin
 func TestKeepAliveLoopTimerNoDoubleCountWhenIntervalShort(t *testing.T) {
 	cli, _, _ := startStallingSSHServer(t, true, false, false, nil, nil)
 
-	prevTimeout := keepAliveProbeTimeout
-	keepAliveProbeTimeout = 100 * time.Millisecond
-	t.Cleanup(func() { keepAliveProbeTimeout = prevTimeout })
+	prevTimeout := setKeepAliveProbeTimeout(100 * time.Millisecond)
+	t.Cleanup(func() { setKeepAliveProbeTimeout(prevTimeout) })
 
 	m := NewManager(nil, nil)
 	stopCh := make(chan struct{})
