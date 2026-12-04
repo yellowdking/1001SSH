@@ -35,7 +35,7 @@ func (m *Manager) probeDeployedKey(ctx context.Context, base *models.ServerConfi
 		return err
 	}
 	defer probeRes.Close()
-	_, err = runSSHExec(ctx, probeRes.Client, "true", keyDeployProbeCmdTimeout, true)
+	_, err = runSSHExec(ctx, probeRes.Client, "true", getKeyDeployProbeCmdTimeout(), true)
 	return err
 }
 
@@ -44,16 +44,17 @@ func (m *Manager) verifyHardenedEndpoint(ctx context.Context, base *models.Serve
 		if ctx.Err() != nil {
 			return false
 		}
+		verifyTimeout := getKeyDeployVerifyTimeout()
 		start := time.Now()
-		err := m.probeDeployedKey(ctx, base, port, keyID, expectedHostKey, keyDeployVerifyTimeout)
+		err := m.probeDeployedKey(ctx, base, port, keyID, expectedHostKey, verifyTimeout)
 		if err == nil {
 			return true
 		}
-		if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || time.Since(start) >= keyDeployVerifyTimeout*3/4 {
+		if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || time.Since(start) >= verifyTimeout*3/4 {
 			return false
 		}
 		if attempt < 2 {
-			timer := time.NewTimer(keyDeployRetryBackoff)
+			timer := time.NewTimer(getKeyDeployRetryBackoff())
 			select {
 			case <-ctx.Done():
 				timer.Stop()
