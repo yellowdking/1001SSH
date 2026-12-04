@@ -12,9 +12,23 @@ import (
 	"github.com/yellowdking/GravitySSH/internal/vault"
 )
 
+func testAppTempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Cleanup(func() {
+		for range 30 {
+			if os.RemoveAll(dir) == nil {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	})
+	return dir
+}
+
 func newTestAppWithVault(t *testing.T) (*App, *vault.Store) {
 	t.Helper()
-	store, err := vault.Open(filepath.Join(t.TempDir(), "vault.gsv"), nil)
+	store, err := vault.Open(filepath.Join(testAppTempDir(t), "vault.gsv"), nil)
 	if err != nil {
 		t.Fatalf("vault.Open failed: %v", err)
 	}
@@ -35,8 +49,8 @@ func TestAppVersionLifecycleNilCtxGuardsAndReadSSHKeyFileBounded(t *testing.T) {
 		t.Fatalf("read VERSION: %v", err)
 	}
 	wantVersion := strings.TrimSpace(string(rawVersion))
-	if AppVersion == "" {
-		t.Fatalf("expected non-empty AppVersion (VERSION=%q)", wantVersion)
+	if AppVersion != wantVersion {
+		t.Fatalf("AppVersion=%q does not match VERSION=%q", AppVersion, wantVersion)
 	}
 
 	app, store := newTestAppWithVault(t)
