@@ -328,6 +328,312 @@ func TestSeenMsgsPruningAdvancesReplayWatermark(t *testing.T) {
 	}
 }
 
+func TestV050MinSeenAtCacheO1EvictionWatermarkAndReset(t *testing.T) {
+	vp := filepath.Join(t.TempDir(), "vault_min_seen.gsv")
+	store, err := Open(vp, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ks := store.SyncKeyStore()
+
+	now := time.Now().Unix()
+	baseSeen := now - 3600
+
+	// 1. Seed 4,096 non-expired entries directly; first MarkSeenMsgID (>4096) warms MinSeenAtCache.
+	store.mu.Lock()
+	for i := 0; i < envelope.DefaultSeenMsgMinEntries; i++ {
+		id := fmt.Sprintf("%032x", i+1)
+		store.data.Sync.SeenMsgs[id] = envelope.SeenMsgEntry{
+			MsgID:     id,
+			CreatedAt: int64(2000 + i),
+			SeenAt:    baseSeen + int64(i),
+		}
+	}
+	store.mu.Unlock()
+
+	id4097 := fmt.Sprintf("%032x", envelope.DefaultSeenMsgMinEntries+1)
+	if err := ks.MarkSeenMsgID(id4097, 9000, now); err != nil {
+		t.Fatalf("MarkSeenMsgID #4097 failed: %v", err)
+	}
+	ks.ramMu.Lock()
+	gotMin, gotHas := ks.minSeenAtCache, ks.hasMinSeenAt
+	ks.ramMu.Unlock()
+	if !gotHas || gotMin != baseSeen {
+		t.Fatalf("expected warm MinSeenAtCache=(%d, true), got (%d, %v)", baseSeen, gotMin, gotHas)
+	}
+
+	// 2. Inserting an older (still non-expired) SeenAt updates minSeenAtCache in O(1).
+	olderSeen := baseSeen - 120
+	idOlder := strings.Repeat("aa", 16)
+	if err := ks.MarkSeenMsgID(idOlder, 9001, olderSeen); err != nil {
+		t.Fatalf("MarkSeenMsgID older failed: %v", err)
+	}
+	ks.ramMu.Lock()
+	gotMin, gotHas = ks.minSeenAtCache, ks.hasMinSeenAt
+	ks.ramMu.Unlock()
+	if !gotHas || gotMin != olderSeen {
+		t.Fatalf("expected MinSeenAtCache updated to %d, got (%d, %v)", olderSeen, gotMin, gotHas)
+	}
+
+	// 3. Re-marking the exact minimum entry with a newer SeenAt invalidates stale min and recomputes accurately.
+	if err := ks.MarkSeenMsgID(idOlder, 9001, now+10); err != nil {
+		t.Fatalf("MarkSeenMsgID bump min entry failed: %v", err)
+	}
+	ks.ramMu.Lock()
+	gotMin, gotHas = ks.minSeenAtCache, ks.hasMinSeenAt
+	ks.ramMu.Unlock()
+	if !gotHas || gotMin != baseSeen {
+		t.Fatalf("expected recomputed MinSeenAtCache=(%d, true) after bumping previous min, got (%d, %v)", baseSeen, gotMin, gotHas)
+	}
+
+	// 4. Verify Vault Close + Reopen resets MinSeenAtCache until next >4096 MarkSeenMsgID,
+	//    and SetPassword + Lock + Unlock also resets MinSeenAtCache cleanly.
+	if err := store.Close(); err != nil {
+		t.Fatalf("Close failed: %v", err)
+	}
+	store, err = Open(vp, nil)
+	if err != nil {
+		t.Fatalf("Reopen failed: %v", err)
+	}
+	ks = store.SyncKeyStore()
+	ks.ramMu.Lock()
+	if ks.hasMinSeenAt || ks.minSeenAtCache != 0 {
+		ks.ramMu.Unlock()
+		t.Fatalf("expected cold MinSeenAtCache after Open, got (%d, %v)", ks.minSeenAtCache, ks.hasMinSeenAt)
+	}
+	ks.ramMu.Unlock()
+
+	if err := ks.MarkSeenMsgID(strings.Repeat("bb", 16), 9002, now+20); err != nil {
+		t.Fatalf("MarkSeenMsgID after reopen failed: %v", err)
+	}
+	if err := store.SetPassword("", "cache-reset-pw"); err != nil {
+		t.Fatalf("SetPassword failed: %v", err)
+	}
+	if err := store.Lock(); err != nil {
+		t.Fatalf("Lock failed: %v", err)
+	}
+	ks.ramMu.Lock()
+	if ks.hasMinSeenAt || ks.minSeenAtCache != 0 {
+		ks.ramMu.Unlock()
+		t.Fatalf("expected MinSeenAtCache cleared on Lock, got (%d, %v)", ks.minSeenAtCache, ks.hasMinSeenAt)
+	}
+	ks.ramMu.Unlock()
+	if err := store.Unlock("cache-reset-pw"); err != nil {
+		t.Fatalf("Unlock failed: %v", err)
+	}
+	ks.ramMu.Lock()
+	if ks.hasMinSeenAt || ks.minSeenAtCache != 0 {
+		ks.ramMu.Unlock()
+		t.Fatalf("expected MinSeenAtCache reset on Unlock, got (%d, %v)", ks.minSeenAtCache, ks.hasMinSeenAt)
+	}
+	ks.ramMu.Unlock()
+	_ = store.Close()
+
+	// 5. Verify 65,536 cap single-entry fast eviction (overMax == 1) with deterministic (SeenAt, CreatedAt, MsgID) tie-breaking!
+	capStore, err := Open(filepath.Join(t.TempDir(), "vault_cap.gsv"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer capStore.Close()
+	capKS := capStore.SyncKeyStore()
+
+	tiedMinSeen := now - 7200
+	nextMinSeen := tiedMinSeen + 50
+	capStore.mu.Lock()
+	clear(capStore.data.Sync.SeenMsgs)
+	// Two entries tied at tiedMinSeen with CreatedAt 5000 vs 5001; remaining 65,533 entries >= nextMinSeen.
+	idTieVictim := "00000000000000000000000000000002"
+	idTieSecond := "00000000000000000000000000000001"
+	capStore.data.Sync.SeenMsgs[idTieVictim] = envelope.SeenMsgEntry{
+		MsgID:     idTieVictim,
+		CreatedAt: 5000, // smaller CreatedAt must be evicted first despite larger MsgID!
+		SeenAt:    tiedMinSeen,
+	}
+	capStore.data.Sync.SeenMsgs[idTieSecond] = envelope.SeenMsgEntry{
+		MsgID:     idTieSecond,
+		CreatedAt: 5001,
+		SeenAt:    tiedMinSeen,
+	}
+	const hexDigits = "0123456789abcdef"
+	for i := 2; i < envelope.DefaultSeenMsgMaxEntries-1; i++ {
+		v := i + 10
+		hexID := strings.Repeat("0", 24) + string([]byte{
+			hexDigits[(v>>28)&0xf], hexDigits[(v>>24)&0xf],
+			hexDigits[(v>>20)&0xf], hexDigits[(v>>16)&0xf],
+			hexDigits[(v>>12)&0xf], hexDigits[(v>>8)&0xf],
+			hexDigits[(v>>4)&0xf], hexDigits[v&0xf],
+		})
+		capStore.data.Sync.SeenMsgs[hexID] = envelope.SeenMsgEntry{
+			MsgID:     hexID,
+			CreatedAt: int64(10000 + i),
+			SeenAt:    nextMinSeen + int64(i),
+		}
+	}
+	capStore.mu.Unlock()
+
+	// Entry #65,536 warms MinSeenAtCache without evicting yet.
+	if err := capKS.MarkSeenMsgID(strings.Repeat("cc", 16), now, now); err != nil {
+		t.Fatalf("MarkSeenMsgID #65536 failed: %v", err)
+	}
+	if wm, _ := capKS.GetReplayWatermark(); wm != 0 {
+		t.Fatalf("expected watermark=0 at exact 65536 cap, got %d", wm)
+	}
+
+	// Entry #65,537 hits overMax==1 fast path -> evicts idTieVictim (CreatedAt=5000), keeps idTieSecond (minSeen stays tiedMinSeen).
+	if err := capKS.MarkSeenMsgID(strings.Repeat("dd", 16), now, now); err != nil {
+		t.Fatalf("MarkSeenMsgID #65537 failed: %v", err)
+	}
+	if seen, _ := capKS.HasSeenMsgID(idTieVictim); seen {
+		t.Fatal("expected idTieVictim (CreatedAt=5000) to be evicted first")
+	}
+	if seen, _ := capKS.HasSeenMsgID(idTieSecond); !seen {
+		t.Fatal("expected idTieSecond (CreatedAt=5001) to remain after first cap eviction")
+	}
+	if wm, _ := capKS.GetReplayWatermark(); wm != 5000 {
+		t.Fatalf("expected ReplayWatermarkTS=5000, got %d", wm)
+	}
+	capKS.ramMu.Lock()
+	if !capKS.hasMinSeenAt || capKS.minSeenAtCache != tiedMinSeen {
+		capKS.ramMu.Unlock()
+		t.Fatalf("expected secondSeen=%d after evicting first tied victim, got (%d, %v)", tiedMinSeen, capKS.minSeenAtCache, capKS.hasMinSeenAt)
+	}
+	capKS.ramMu.Unlock()
+
+	// Entry #65,538 hits overMax==1 fast path again -> evicts idTieSecond (CreatedAt=5001) and advances minSeenAtCache to nextMinSeen+2!
+	if err := capKS.MarkSeenMsgID(strings.Repeat("ee", 16), now, now); err != nil {
+		t.Fatalf("MarkSeenMsgID #65538 failed: %v", err)
+	}
+	if seen, _ := capKS.HasSeenMsgID(idTieSecond); seen {
+		t.Fatal("expected idTieSecond to be evicted on second cap eviction")
+	}
+	if wm, _ := capKS.GetReplayWatermark(); wm != 5001 {
+		t.Fatalf("expected ReplayWatermarkTS=5001, got %d", wm)
+	}
+	capKS.ramMu.Lock()
+	if !capKS.hasMinSeenAt || capKS.minSeenAtCache != nextMinSeen+2 {
+		capKS.ramMu.Unlock()
+		t.Fatalf("expected minSeenAtCache=%d after evicting second tied victim, got (%d, %v)", nextMinSeen+2, capKS.minSeenAtCache, capKS.hasMinSeenAt)
+	}
+	capKS.ramMu.Unlock()
+}
+
+func TestV050DeviceCardFieldsAndManifestCacheParity(t *testing.T) {
+	vp := filepath.Join(t.TempDir(), "vault_v050_cards.gsv")
+	store, err := Open(vp, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ks := store.SyncKeyStore()
+
+	activeCard := envelope.DeviceCard{
+		DeviceID:             strings.Repeat("a1", 16),
+		Label:                "MacBook-Pro-M4",
+		Platform:             "macos",
+		SignPK:               strings.Repeat("S", 43),
+		KEMPK:                strings.Repeat("K", 43),
+		IssuedAt:             1760000100,
+		CardSig:              strings.Repeat("C", 86),
+		RelayOrigin:          "https://43.155.231.14:54843",
+		RelayID:              "relay_official_01",
+		MailboxID:            strings.Repeat("b2", 16),
+		OutboundDepositToken: "dep_tok_active_0123456789abcdef0123456789",
+		InboundTokenID:       "dt_active_00112233",
+		InboundTokenHash:     strings.Repeat("e", 64),
+		PendingTokenDelete:   false,
+		PairedAt:             1760000200,
+		Revoked:              false,
+	}
+	tombstoneCard := envelope.DeviceCard{
+		DeviceID:           strings.Repeat("c3", 16),
+		Label:              "Old-iPhone",
+		Platform:           "ios",
+		SignPK:             strings.Repeat("X", 43),
+		KEMPK:              strings.Repeat("Y", 43),
+		IssuedAt:           1760000050,
+		CardSig:            strings.Repeat("Z", 86),
+		RelayOrigin:        "https://43.155.231.14:54843",
+		RelayID:            "relay_official_01",
+		InboundTokenID:     "dt_revoked_99887766",
+		InboundTokenHash:   strings.Repeat("d", 64),
+		PendingTokenDelete: true,
+		PairedAt:           1760000060,
+		Revoked:            true,
+	}
+	if err := ks.PutDevice(activeCard); err != nil {
+		t.Fatalf("PutDevice active failed: %v", err)
+	}
+	if err := ks.PutDevice(tombstoneCard); err != nil {
+		t.Fatalf("PutDevice tombstone failed: %v", err)
+	}
+
+	// Verify CachedManifestEntry.ManifestSHA256 preservation & expiry pruning.
+	now := time.Now().Unix()
+	manifestSHA := strings.Repeat("7", 64)
+	if err := ks.PutCachedManifest(envelope.CachedManifestEntry{
+		ItemID:         "itm_valid",
+		CachedAt:       now,
+		ExpiresAt:      now + 3600,
+		ManifestSHA256: manifestSHA,
+		Manifest: envelope.Manifest{
+			EnvelopeVersion: 1,
+			MsgID:           strings.Repeat("12", 16),
+			AppID:           "com.yellowdking.gravityssh",
+			Schema:          "gravityssh.vault.v1",
+		},
+	}); err != nil {
+		t.Fatalf("PutCachedManifest valid failed: %v", err)
+	}
+	if err := ks.PutCachedManifest(envelope.CachedManifestEntry{
+		ItemID:         "itm_expired",
+		CachedAt:       now - 7200,
+		ExpiresAt:      now - 10,
+		ManifestSHA256: manifestSHA,
+	}); err != nil {
+		t.Fatalf("PutCachedManifest expired failed: %v", err)
+	}
+	if gotExpired, err := ks.GetCachedManifest("itm_expired"); err != nil || gotExpired != nil {
+		t.Fatalf("expected expired CachedManifestEntry pruned, got %+v err=%v", gotExpired, err)
+	}
+	gotValid, err := ks.GetCachedManifest("itm_valid")
+	if err != nil || gotValid == nil || gotValid.ManifestSHA256 != manifestSHA {
+		t.Fatalf("expected ManifestSHA256=%q preserved, got %+v err=%v", manifestSHA, gotValid, err)
+	}
+
+	// Close & reopen encrypted vault from disk and verify v0.5.0 DeviceCard fields on ListDevices vs ListAllDevices.
+	if err := store.Close(); err != nil {
+		t.Fatalf("Close failed: %v", err)
+	}
+	reopened, err := Open(vp, nil)
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer reopened.Close()
+	rks := reopened.SyncKeyStore()
+
+	visible, err := rks.ListDevices()
+	if err != nil || len(visible) != 1 {
+		t.Fatalf("expected 1 non-revoked device in ListDevices, got %+v err=%v", visible, err)
+	}
+	if visible[0].RelayOrigin != activeCard.RelayOrigin ||
+		visible[0].InboundTokenHash != activeCard.InboundTokenHash ||
+		visible[0].PendingTokenDelete != false {
+		t.Fatalf("active DeviceCard v0.5.0 fields lost across disk reload: %+v", visible[0])
+	}
+
+	allDevs, err := rks.ListAllDevices()
+	if err != nil || len(allDevs) != 2 {
+		t.Fatalf("expected 2 devices (including tombstone) in ListAllDevices, got %+v err=%v", allDevs, err)
+	}
+	gotTomb, err := rks.GetDevice(tombstoneCard.DeviceID)
+	if err != nil || gotTomb == nil ||
+		!gotTomb.Revoked ||
+		!gotTomb.PendingTokenDelete ||
+		gotTomb.RelayOrigin != tombstoneCard.RelayOrigin ||
+		gotTomb.InboundTokenHash != tombstoneCard.InboundTokenHash {
+		t.Fatalf("tombstone DeviceCard v0.5.0 fields lost across disk reload: %+v err=%v", gotTomb, err)
+	}
+}
+
 func TestDeleteSSHKeyDowngradesAuthBothAndMacAppBundlePathGuard(t *testing.T) {
 	// WIN-P1-2: DeleteSSHKey downgrades AuthBoth -> AuthPassword when Password != "".
 	store, err := Open(filepath.Join(t.TempDir(), "vault.gsv"), nil)
