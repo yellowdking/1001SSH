@@ -103,7 +103,7 @@ func (m *Manager) getSFTP(sessionID string) (*sftp.Client, error) {
 		sess.sftpInit = flight
 		sess.mu.Unlock()
 
-		initCtx, cancel := context.WithTimeout(context.Background(), sftpInitTimeout)
+		initCtx, cancel := context.WithTimeout(context.Background(), getSFTPInitTimeout())
 		if stopCh != nil {
 			go func() {
 				select {

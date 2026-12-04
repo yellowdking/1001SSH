@@ -262,6 +262,7 @@ func (m *Manager) Disconnect(sessionID string) {
 			cancelDial()
 		}
 		m.markDisconnected(sess, "已主动断开连接")
+		sess.bgWg.Wait()
 	}
 }
 
@@ -283,5 +284,8 @@ func (m *Manager) CloseAll() {
 			cancelDial()
 		}
 		m.markDisconnected(s, "应用关闭")
+	}
+	for _, s := range all {
+		s.bgWg.Wait()
 	}
 }

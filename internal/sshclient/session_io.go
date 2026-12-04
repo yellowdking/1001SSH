@@ -169,30 +169,66 @@ func (m *Manager) establishSession(ctx context.Context, sess *sessionState, srv 
 		dialRes.Close()
 		return
 	}
+	needWinChange := finalCols > 0 && finalRows > 0 && (finalCols != ptyCols || finalRows != ptyRows)
+	hasStore := m.store != nil
+	hasStartup := srv.StartupCommand != ""
+	bgCount := 5
+	if needWinChange {
+		bgCount++
+	}
+	if hasStore {
+		bgCount++
+	}
+	if hasStartup {
+		bgCount++
+	}
+	sess.bgWg.Add(bgCount)
 	sess.mu.Unlock()
 
-	if finalCols > 0 && finalRows > 0 && (finalCols != ptyCols || finalRows != ptyRows) {
-		go func() { _ = sh.sshSess.WindowChange(finalRows, finalCols) }()
+	if needWinChange {
+		go func() {
+			defer sess.bgWg.Done()
+			_ = sh.sshSess.WindowChange(finalRows, finalCols)
+		}()
 	}
-	if m.store != nil {
-		go m.store.MarkServerConnected(srv.ID)
+	if hasStore {
+		go func() {
+			defer sess.bgWg.Done()
+			m.store.MarkServerConnected(srv.ID)
+		}()
 	}
 
-	go m.pumpOutput(sessionID, sh.stdout, rec)
-	go m.pumpOutput(sessionID, sh.stderr, rec)
-	go m.initSessionSFTP(sess, dialRes.Client, srv.DefaultRemotePath, stopCh)
+	go func() {
+		defer sess.bgWg.Done()
+		m.pumpOutput(sessionID, sh.stdout, rec)
+	}()
+	go func() {
+		defer sess.bgWg.Done()
+		m.pumpOutput(sessionID, sh.stderr, rec)
+	}()
+	go func() {
+		defer sess.bgWg.Done()
+		m.initSessionSFTP(sess, dialRes.Client, srv.DefaultRemotePath, stopCh)
+	}()
 
-	if srv.StartupCommand != "" {
-		go m.scheduleStartupCommand(sessionID, srv.StartupCommand, stopCh)
+	if hasStartup {
+		go func() {
+			defer sess.bgWg.Done()
+			m.scheduleStartupCommand(sessionID, srv.StartupCommand, stopCh)
+		}()
 	}
 
 	kaSec := srv.KeepAliveSeconds
 	if kaSec <= 0 {
 		kaSec = 30
 	}
-	go m.keepAliveLoop(sess, stopCh, time.Duration(kaSec)*time.Second)
+	go func() {
+		defer sess.bgWg.Done()
+		m.keepAliveLoop(sess, stopCh, time.Duration(kaSec)*time.Second)
+	}()
 
 	go func() {
+		defer sess.bgWg.Done()
 		_ = sh.sshSess.Wait()
 		m.markDisconnected(sess, "远程会话已结束")
 	}()
