@@ -237,10 +237,10 @@ func FormatSyncError(err error) error {
 	case envelope.ErrCodeBadRequest:
 		return errors.New("同步请求无效")
 	default:
-		if safeMsg != "" {
-			return errors.New(safeMsg)
+		if strings.HasPrefix(se.Code, "ERR_") || safeMsg == "" {
+			return errors.New("同步操作失败")
 		}
-		return errors.New("同步操作失败")
+		return errors.New(safeMsg)
 	}
 }
 
