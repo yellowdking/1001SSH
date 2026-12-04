@@ -27,6 +27,20 @@ func (testNoopProtector) EngineName() string                 { return "test-noop
 func (testNoopProtector) IsMachineBound() bool               { return false }
 func (testNoopProtector) IsUserBound() bool                  { return false }
 
+func testSSHVaultTempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Cleanup(func() {
+		for range 30 {
+			if os.RemoveAll(dir) == nil {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	})
+	return dir
+}
+
 func TestSanitizeAuthorizedPublicKey(t *testing.T) {
 	_, edInfo, err := sshkey.GenerateKeyPair("ed25519", "alice@laptop", "")
 	if err != nil {
@@ -215,7 +229,7 @@ func TestDeploySSHKeyToServersSeparateExecTimeoutClosesConn(t *testing.T) {
 		}
 	}()
 
-	store, err := vault.Open(filepath.Join(t.TempDir(), "vault.gsv"), testNoopProtector{})
+	store, err := vault.Open(filepath.Join(testSSHVaultTempDir(t), "vault.gsv"), testNoopProtector{})
 	if err != nil {
 		t.Fatalf("vault.Open: %v", err)
 	}
@@ -239,9 +253,8 @@ func TestDeploySSHKeyToServersSeparateExecTimeoutClosesConn(t *testing.T) {
 		t.Fatalf("SaveServer: %v", err)
 	}
 
-	prevExecTimeout := keyDeployExecTimeout
-	keyDeployExecTimeout = 200 * time.Millisecond
-	t.Cleanup(func() { keyDeployExecTimeout = prevExecTimeout })
+	prevExecTimeout := setKeyDeployExecTimeout(200 * time.Millisecond)
+	t.Cleanup(func() { setKeyDeployExecTimeout(prevExecTimeout) })
 
 	m := NewManager(store, nil)
 	start := time.Now()
@@ -459,13 +472,11 @@ func (n *mockHardeningNode) startListener(t *testing.T, rejectAll bool) (string,
 func TestDeploySSHKeyHardeningPortSwitchRollbackKnownHostsAndPasswordWipe(t *testing.T) {
 	khPath := useTempKnownHosts(t)
 
-	prevVerify := keyDeployVerifyTimeout
-	prevBackoff := keyDeployRetryBackoff
-	keyDeployVerifyTimeout = 400 * time.Millisecond
-	keyDeployRetryBackoff = 20 * time.Millisecond
+	prevVerify := setKeyDeployVerifyTimeout(400 * time.Millisecond)
+	prevBackoff := setKeyDeployRetryBackoff(20 * time.Millisecond)
 	t.Cleanup(func() {
-		keyDeployVerifyTimeout = prevVerify
-		keyDeployRetryBackoff = prevBackoff
+		setKeyDeployVerifyTimeout(prevVerify)
+		setKeyDeployRetryBackoff(prevBackoff)
 	})
 
 	hostPEM, _, err := sshkey.GenerateKeyPair("ed25519", "harden-host", "")
@@ -479,7 +490,7 @@ func TestDeploySSHKeyHardeningPortSwitchRollbackKnownHostsAndPasswordWipe(t *tes
 	stalePEM, _, _ := sshkey.GenerateKeyPair("ed25519", "stale-host", "")
 	staleSigner, _ := ssh.ParsePrivateKey([]byte(stalePEM))
 
-	store, err := vault.Open(filepath.Join(t.TempDir(), "vault.gsv"), testNoopProtector{})
+	store, err := vault.Open(filepath.Join(testSSHVaultTempDir(t), "vault.gsv"), testNoopProtector{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -697,9 +708,8 @@ func TestDeploySSHKeyHardeningPortSwitchRollbackKnownHostsAndPasswordWipe(t *tes
 		t.Fatal(err)
 	}
 
-	prevVerifyLong := keyDeployVerifyTimeout
-	keyDeployVerifyTimeout = 5 * time.Second
-	defer func() { keyDeployVerifyTimeout = prevVerifyLong }()
+	prevVerifyLong := setKeyDeployVerifyTimeout(5 * time.Second)
+	defer func() { setKeyDeployVerifyTimeout(prevVerifyLong) }()
 
 	cancelCtx, cancelDeploy := context.WithCancel(context.Background())
 	go func() {
@@ -749,13 +759,11 @@ func dialWithPrivateKeyForTest(host string, port int, user string, privPEM strin
 func TestDeploySSHKeyClearOldKeysPruneAndRollback(t *testing.T) {
 	useTempKnownHosts(t)
 
-	prevVerify := keyDeployVerifyTimeout
-	prevBackoff := keyDeployRetryBackoff
-	keyDeployVerifyTimeout = 400 * time.Millisecond
-	keyDeployRetryBackoff = 20 * time.Millisecond
+	prevVerify := setKeyDeployVerifyTimeout(400 * time.Millisecond)
+	prevBackoff := setKeyDeployRetryBackoff(20 * time.Millisecond)
 	t.Cleanup(func() {
-		keyDeployVerifyTimeout = prevVerify
-		keyDeployRetryBackoff = prevBackoff
+		setKeyDeployVerifyTimeout(prevVerify)
+		setKeyDeployRetryBackoff(prevBackoff)
 	})
 
 	hostPEM, _, err := sshkey.GenerateKeyPair("ed25519", "clear-host", "")
@@ -778,7 +786,7 @@ func TestDeploySSHKeyClearOldKeysPruneAndRollback(t *testing.T) {
 	oldLine1, _ := sanitizeAuthorizedPublicKey(oldInfo1.PublicKey)
 	oldLine2, _ := sanitizeAuthorizedPublicKey(oldInfo2.PublicKey)
 
-	store, err := vault.Open(filepath.Join(t.TempDir(), "vault.gsv"), testNoopProtector{})
+	store, err := vault.Open(filepath.Join(testSSHVaultTempDir(t), "vault.gsv"), testNoopProtector{})
 	if err != nil {
 		t.Fatal(err)
 	}
