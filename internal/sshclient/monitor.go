@@ -9,13 +9,7 @@ import (
 	"github.com/yellowdking/GravitySSH/internal/models"
 )
 
-var (
-	rttProbeTimeout    = 5 * time.Second
-	metricsExecTimeout = 10 * time.Second
-)
-
 const (
-
 	linuxMetricsHead = `env LC_ALL=C sh -c '
 [ -r /proc/stat ] || { echo "UNSUPPORTED"; exit 0; }
 echo "---CPU---"; head -n1 /proc/stat
@@ -73,16 +67,17 @@ func (m *Manager) GetSessionMetrics(sessionID string) (models.HostMetrics, error
 	// Measure true single-RTT via global keepalive request before exec-based metrics sampling.
 	// If the probe fails or times out, return early instead of launching a 10s exec on a dead/stalled link.
 	pingStart := time.Now()
-	pingErr := sendKeepAliveProbe(client.Client, stopCh, rttProbeTimeout, &sess.rttProbeInFlight)
+	pingErr := sendKeepAliveProbe(client.Client, stopCh, getRTTProbeTimeout(), &sess.rttProbeInFlight)
 	if pingErr != nil {
 		return models.HostMetrics{SessionID: sessionID}, pingErr
 	}
 	latencyMs := time.Since(pingStart).Milliseconds()
 
 	cmd := buildLinuxMetricsCmd(cachedCores <= 0, gpuChecked, hasGPU)
-	execCtx, cancelExec := m.sessionExecContext(sessionID, metricsExecTimeout)
+	execTimeout := getMetricsExecTimeout()
+	execCtx, cancelExec := m.sessionExecContext(sessionID, execTimeout)
 	defer cancelExec()
-	out, runErr := runSSHExec(execCtx, client.Client, cmd, metricsExecTimeout, false)
+	out, runErr := runSSHExec(execCtx, client.Client, cmd, execTimeout, false)
 	if runErr != nil {
 		return models.HostMetrics{SessionID: sessionID, LatencyMs: latencyMs}, runErr
 	}

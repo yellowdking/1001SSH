@@ -11,15 +11,13 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-const maxKeepAliveFailures = 3
-
-var (
-	keepAliveProbeTimeout = 10 * time.Second
-	errProbeInFlight      = errors.New("keepalive probe already in flight")
-	pumpBatchWindow       = 6 * time.Millisecond
-	pumpBatchMaxBytes     = 64 * 1024
-	pumpReadBufSize       = 32 * 1024
+const (
+	maxKeepAliveFailures = 3
+	pumpBatchMaxBytes    = 64 * 1024
+	pumpReadBufSize      = 32 * 1024
 )
+
+var errProbeInFlight = errors.New("keepalive probe already in flight")
 
 func (m *Manager) pumpOutput(sessionID string, r io.Reader, rec *CommandRecorder) {
 	chunkCh := make(chan []byte, 8)
@@ -84,8 +82,9 @@ func (m *Manager) pumpOutput(sessionID string, r io.Reader, rec *CommandRecorder
 			if rec != nil {
 				rec.FeedOutput(chunk)
 			}
+			batchWin := getPumpBatchWindow()
 			// Leading-edge fast path: emit immediately when idle so interactive keystrokes incur zero latency.
-			if len(pending) == 0 && len(chunkCh) == 0 && (lastFlush.IsZero() || time.Since(lastFlush) >= pumpBatchWindow) {
+			if len(pending) == 0 && len(chunkCh) == 0 && (lastFlush.IsZero() || time.Since(lastFlush) >= batchWin) {
 				m.emit("terminal:data", map[string]string{
 					"sessionId": sessionID,
 					"data":      base64.StdEncoding.EncodeToString(chunk),
@@ -100,9 +99,9 @@ func (m *Manager) pumpOutput(sessionID string, r io.Reader, rec *CommandRecorder
 			}
 			if timerC == nil {
 				if timer == nil {
-					timer = time.NewTimer(pumpBatchWindow)
+					timer = time.NewTimer(batchWin)
 				} else {
-					timer.Reset(pumpBatchWindow)
+					timer.Reset(batchWin)
 				}
 				timerC = timer.C
 			}
@@ -175,7 +174,7 @@ func (m *Manager) keepAliveLoop(sess *sessionState, stopCh chan struct{}, interv
 			if closed || client == nil {
 				return
 			}
-			err := sendKeepAliveProbe(client, stopCh, keepAliveProbeTimeout, &sess.keepAliveInFlight)
+			err := sendKeepAliveProbe(client, stopCh, getKeepAliveProbeTimeout(), &sess.keepAliveInFlight)
 			if errors.Is(err, context.Canceled) {
 				return
 			}
