@@ -40,7 +40,9 @@ func clearVaultDataSecrets(d *models.VaultData) {
 		dev.OutboundDepositToken = ""
 		dev.InboundTokenHash = ""
 		dev.InboundTokenID = ""
-		d.Sync.Devices[k] = dev
+		dev.RelayOrigin = ""
+		dev.PendingTokenDelete = false
+		d.Sync.Devices[k] = envelope.DeviceCard{}
 	}
 	clear(d.Sync.Devices)
 	d.Sync.Devices = map[string]envelope.DeviceCard{}
@@ -147,6 +149,9 @@ func (s *Store) Unlock(password string) error {
 	s.pwKey = pwKey
 	s.hasPassword = len(pwSalt) > 0 && len(pwKey) > 0
 	s.locked = false
+	if s.syncKS != nil {
+		s.syncKS.ResetMinSeenAtCache()
+	}
 	return nil
 }
 

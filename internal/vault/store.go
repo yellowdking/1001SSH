@@ -135,6 +135,9 @@ func (s *Store) loadRawLocked(raw []byte) error {
 	if isPw {
 		s.locked = true
 		s.hasPassword = true
+		if s.syncKS != nil {
+			s.syncKS.ClearRAMCaches()
+		}
 		return nil
 	}
 
@@ -152,6 +155,9 @@ func (s *Store) loadRawLocked(raw []byte) error {
 	s.data = loaded
 	s.locked = false
 	s.hasPassword = false
+	if s.syncKS != nil {
+		s.syncKS.ResetMinSeenAtCache()
+	}
 	return nil
 }
 
