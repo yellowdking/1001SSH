@@ -21,7 +21,7 @@ func TestVaultSchemaV6LegacyRelayMigrationAndSecretIsolation(t *testing.T) {
 	enc := crypto.NewEnvelopeCrypto(nil)
 
 	// 1. Legacy v5 vault with bare gssh-sync-v2 URL -> must clear SyncRelayURL and leave CustomRelay nil.
-	barePath := filepath.Join(t.TempDir(), "legacy_bare.gsv")
+	barePath := filepath.Join(testTempDir(t), "legacy_bare.gsv")
 	bareRaw := []byte(`{"version":5,"settings":{"syncRelayUrl":"https://43.155.231.14:54843"}}`)
 	bareSealed, err := enc.Seal(bareRaw)
 	if err != nil {
@@ -49,7 +49,7 @@ func TestVaultSchemaV6LegacyRelayMigrationAndSecretIsolation(t *testing.T) {
 	validPin := strings.Repeat("a1", 32)
 	validKey := "custom_access_key_with_at_least_32_characters_xyz"
 	validURI := fmt.Sprintf("synctool://relay?v=1&u=https%%3A%%2F%%2F198.51.100.7%%3A54843&pin=%s#k=%s", validPin, validKey)
-	uriPath := filepath.Join(t.TempDir(), "legacy_uri.gsv")
+	uriPath := filepath.Join(testTempDir(t), "legacy_uri.gsv")
 	uriRaw, _ := json.Marshal(map[string]any{
 		"version":  5,
 		"settings": map[string]any{"syncRelayUrl": validURI},
@@ -84,11 +84,12 @@ func TestVaultSchemaV6LegacyRelayMigrationAndSecretIsolation(t *testing.T) {
 }
 
 func TestVaultSyncKeyStorePersistenceOverwriteSafetyAndLockWipe(t *testing.T) {
-	vp := filepath.Join(t.TempDir(), "vault.gsv")
+	vp := filepath.Join(testTempDir(t), "vault.gsv")
 	store, err := Open(vp, nil)
 	if err != nil {
 		t.Fatalf("Open failed: %v", err)
 	}
+	defer store.Close()
 	ks := store.SyncKeyStore()
 
 	seed1, err := ks.LoadOrCreateMasterSeed()
@@ -293,7 +294,7 @@ func TestVaultSyncKeyStorePersistenceOverwriteSafetyAndLockWipe(t *testing.T) {
 }
 
 func TestSeenMsgsPruningAdvancesReplayWatermark(t *testing.T) {
-	store, err := Open(filepath.Join(t.TempDir(), "vault.gsv"), nil)
+	store, err := Open(filepath.Join(testTempDir(t), "vault.gsv"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,11 +330,12 @@ func TestSeenMsgsPruningAdvancesReplayWatermark(t *testing.T) {
 }
 
 func TestV050MinSeenAtCacheO1EvictionWatermarkAndReset(t *testing.T) {
-	vp := filepath.Join(t.TempDir(), "vault_min_seen.gsv")
+	vp := filepath.Join(testTempDir(t), "vault_min_seen.gsv")
 	store, err := Open(vp, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() { _ = store.Close() }()
 	ks := store.SyncKeyStore()
 
 	now := time.Now().Unix()
@@ -430,7 +432,7 @@ func TestV050MinSeenAtCacheO1EvictionWatermarkAndReset(t *testing.T) {
 	_ = store.Close()
 
 	// 5. Verify 65,536 cap single-entry fast eviction (overMax == 1) with deterministic (SeenAt, CreatedAt, MsgID) tie-breaking!
-	capStore, err := Open(filepath.Join(t.TempDir(), "vault_cap.gsv"), nil)
+	capStore, err := Open(filepath.Join(testTempDir(t), "vault_cap.gsv"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -518,11 +520,12 @@ func TestV050MinSeenAtCacheO1EvictionWatermarkAndReset(t *testing.T) {
 }
 
 func TestV050DeviceCardFieldsAndManifestCacheParity(t *testing.T) {
-	vp := filepath.Join(t.TempDir(), "vault_v050_cards.gsv")
+	vp := filepath.Join(testTempDir(t), "vault_v050_cards.gsv")
 	store, err := Open(vp, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer store.Close()
 	ks := store.SyncKeyStore()
 
 	activeCard := envelope.DeviceCard{
@@ -636,7 +639,7 @@ func TestV050DeviceCardFieldsAndManifestCacheParity(t *testing.T) {
 
 func TestDeleteSSHKeyDowngradesAuthBothAndMacAppBundlePathGuard(t *testing.T) {
 	// WIN-P1-2: DeleteSSHKey downgrades AuthBoth -> AuthPassword when Password != "".
-	store, err := Open(filepath.Join(t.TempDir(), "vault.gsv"), nil)
+	store, err := Open(filepath.Join(testTempDir(t), "vault.gsv"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -686,11 +689,11 @@ func TestDeleteSSHKeyDowngradesAuthBothAndMacAppBundlePathGuard(t *testing.T) {
 	}
 
 	// WIN-P1-3: macOS .app/Contents/MacOS must skip portable exeDir/gsshconfig to preserve Gatekeeper signature.
-	macBundleExeDir := filepath.Join(t.TempDir(), "GravitySSH.app", "Contents", "MacOS")
+	macBundleExeDir := filepath.Join(testTempDir(t), "GravitySSH.app", "Contents", "MacOS")
 	if err := os.MkdirAll(macBundleExeDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	macAppSupport := filepath.Join(t.TempDir(), "Library", "Application Support")
+	macAppSupport := filepath.Join(testTempDir(t), "Library", "Application Support")
 	resolvedMac, err := resolveDefaultVaultPathForOS("darwin", macBundleExeDir, macAppSupport)
 	wantMac := filepath.Join(macAppSupport, "GravitySSH", "gsshconfig", "vault.gsv")
 	if err != nil || resolvedMac != wantMac {
