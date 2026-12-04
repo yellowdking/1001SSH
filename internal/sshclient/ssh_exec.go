@@ -20,8 +20,6 @@ const (
 	maxSSHExecOutputBytes            = 256 * 1024
 )
 
-var sftpInitTimeout = 15 * time.Second
-
 type guardedSSHSession struct {
 	mu      sync.Mutex
 	sess    *ssh.Session
@@ -92,7 +90,7 @@ func (c *sessionPipeCloser) Close() error {
 }
 
 func newSFTPClient(cli *ssh.Client) (*sftp.Client, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), sftpInitTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), getSFTPInitTimeout())
 	defer cancel()
 	return newSFTPClientWithContext(ctx, cli)
 }
