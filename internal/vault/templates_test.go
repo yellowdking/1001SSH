@@ -69,11 +69,12 @@ func TestBuiltinOpsTemplatesCompleteAndSafe(t *testing.T) {
 }
 
 func TestTemplatesCRUDAndNonOverwritingPresetReload(t *testing.T) {
-	vaultFile := filepath.Join(t.TempDir(), "vault.enc")
+	vaultFile := filepath.Join(testTempDir(t), "vault.enc")
 	s, err := Open(vaultFile, nil)
 	if err != nil {
 		t.Fatalf("open store: %v", err)
 	}
+	defer s.Close()
 
 	if got := len(s.ListTemplates()); got != 6 {
 		t.Fatalf("expected 6 initial templates, got %d", got)
@@ -137,10 +138,12 @@ func TestTemplatesCRUDAndNonOverwritingPresetReload(t *testing.T) {
 			t.Fatalf("delete %s: %v", tpl.ID, err)
 		}
 	}
+	_ = s.Close()
 	s2, err := Open(vaultFile, nil)
 	if err != nil {
 		t.Fatalf("reopen store: %v", err)
 	}
+	defer s2.Close()
 	if len(s2.ListTemplates()) != 0 {
 		t.Fatalf("expected empty templates after reopen, got %d", len(s2.ListTemplates()))
 	}
