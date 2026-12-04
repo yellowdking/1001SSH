@@ -78,6 +78,7 @@ type sessionState struct {
 	rttProbeInFlight  atomic.Bool
 	sshSameFSChecked  bool
 	sshSameFS         bool
+	bgWg              sync.WaitGroup
 }
 
 type Manager struct {
