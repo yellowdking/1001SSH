@@ -19,8 +19,7 @@ import (
 )
 
 var (
-	knownHostsMu       sync.Mutex
-	knownHostsPathFunc = DefaultKnownHostsPath
+	knownHostsMu sync.Mutex
 
 	// defaultPreferredHostKeyAlgos matches OpenSSH's preference for modern Ed25519
 	// host keys first while still supporting ECDSA, RSA-SHA2, legacy RSA, and certs.
@@ -210,7 +209,7 @@ func expandHostKeyAlgorithms(keyType string) []string {
 }
 
 func defaultPreferredHostKeyAlgorithms(hostname string) []string {
-	return preferredHostKeyAlgorithms(knownHostsPathFunc(), hostname)
+	return preferredHostKeyAlgorithms(getKnownHostsPathFunc()(), hostname)
 }
 
 // preferredHostKeyAlgorithms reads non-revoked known_hosts entries for hostname
@@ -317,7 +316,7 @@ func preferredHostKeyAlgorithms(khPath, hostname string) []string {
 }
 
 func defaultTOFUHostKeyCallback() ssh.HostKeyCallback {
-	return tofuHostKeyCallback(knownHostsPathFunc())
+	return tofuHostKeyCallback(getKnownHostsPathFunc()())
 }
 
 // tofuHostKeyCallback implements Trust-On-First-Use SSH host key verification backed
