@@ -40,7 +40,7 @@ func (m *Manager) knownHostsPath() string {
 	if m != nil && m.knownHostsPathFn != nil {
 		return m.knownHostsPathFn()
 	}
-	return knownHostsPathFunc()
+	return getKnownHostsPathFunc()()
 }
 
 func CountKnownHosts(p string) int {
