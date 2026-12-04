@@ -22,8 +22,8 @@
     <asmv3:application>
         <asmv3:windowsSettings>
             <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
-            <dpiAwareness xmlns="urn:schemas-microsoft-com:SMI/2016/WindowsSettings">permonitorv2,permonitor</dpiAwareness>
-            <longPathAware xmlns="urn:schemas-microsoft-com:SMI/2016/WindowsSettings">true</longPathAware>
+            <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">permonitorv2,permonitor</dpiAwareness>
+            <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
         </asmv3:windowsSettings>
     </asmv3:application>
 </assembly>
