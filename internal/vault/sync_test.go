@@ -9,10 +9,11 @@ import (
 )
 
 func TestVaultSyncExportAndMerge(t *testing.T) {
-	store, err := Open(filepath.Join(t.TempDir(), "vault.gsv"), nil)
+	store, err := Open(filepath.Join(testTempDir(t), "vault.gsv"), nil)
 	if err != nil {
 		t.Fatalf("Open failed: %v", err)
 	}
+	defer store.Close()
 	pem1, parsed1, err := sshkey.GenerateKeyPair("ed25519", "local@pc", "")
 	if err != nil {
 		t.Fatalf("GenerateKeyPair failed: %v", err)
@@ -90,11 +91,12 @@ func TestVaultSyncExportAndMerge(t *testing.T) {
 }
 
 func TestVaultSyncOverwritePreservesSettingsAndPassword(t *testing.T) {
-	vp := filepath.Join(t.TempDir(), "vault.gsv")
+	vp := filepath.Join(testTempDir(t), "vault.gsv")
 	store, err := Open(vp, nil)
 	if err != nil {
 		t.Fatalf("Open failed: %v", err)
 	}
+	defer store.Close()
 	if err := store.SetPassword("", "my-vault-pass"); err != nil {
 		t.Fatalf("SetPassword failed: %v", err)
 	}
@@ -118,11 +120,13 @@ func TestVaultSyncOverwritePreservesSettingsAndPassword(t *testing.T) {
 	if err != nil || sum.Mode != "overwrite" || sum.ServersAdded != 1 || len(store.ListServers()) != 1 {
 		t.Fatalf("unexpected overwrite result: %+v err=%v", sum, err)
 	}
+	_ = store.Close()
 
 	store2, err := Open(vp, nil)
 	if err != nil {
 		t.Fatalf("Reopen failed: %v", err)
 	}
+	defer store2.Close()
 	if !store2.IsLocked() {
 		t.Fatal("expected vault to remain password-protected")
 	}
@@ -141,7 +145,7 @@ func TestVaultSyncOverwritePreservesSettingsAndPassword(t *testing.T) {
 }
 
 func TestVaultSyncMergePreservesSecretsAndPreventsHijack(t *testing.T) {
-	store, err := Open(filepath.Join(t.TempDir(), "vault.gsv"), nil)
+	store, err := Open(filepath.Join(testTempDir(t), "vault.gsv"), nil)
 	if err != nil {
 		t.Fatalf("Open failed: %v", err)
 	}
@@ -223,7 +227,7 @@ func TestVaultSyncMergePreservesSecretsAndPreventsHijack(t *testing.T) {
 }
 
 func TestVaultSyncMergeDoesNotLeakProxyOrJumpSecretsOnMismatchAndOverwriteSanitizesPresets(t *testing.T) {
-	store, err := Open(filepath.Join(t.TempDir(), "vault.gsv"), nil)
+	store, err := Open(filepath.Join(testTempDir(t), "vault.gsv"), nil)
 	if err != nil {
 		t.Fatalf("Open failed: %v", err)
 	}
@@ -326,7 +330,7 @@ func TestVaultSyncMergeDoesNotLeakProxyOrJumpSecretsOnMismatchAndOverwriteSaniti
 }
 
 func TestSaveServerMultiHopJumpCycleAndPortNormalization(t *testing.T) {
-	store, err := Open(filepath.Join(t.TempDir(), "vault.gsv"), nil)
+	store, err := Open(filepath.Join(testTempDir(t), "vault.gsv"), nil)
 	if err != nil {
 		t.Fatalf("Open failed: %v", err)
 	}
@@ -376,7 +380,7 @@ func TestSaveServerMultiHopJumpCycleAndPortNormalization(t *testing.T) {
 }
 
 func TestVaultSyncSanitizesKeysJumpCyclesAndKeepAliveZero(t *testing.T) {
-	store, err := Open(filepath.Join(t.TempDir(), "vault.gsv"), nil)
+	store, err := Open(filepath.Join(testTempDir(t), "vault.gsv"), nil)
 	if err != nil {
 		t.Fatalf("Open failed: %v", err)
 	}
