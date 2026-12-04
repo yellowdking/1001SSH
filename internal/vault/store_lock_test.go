@@ -8,11 +8,12 @@ import (
 )
 
 func TestVaultPasswordLockUnlockChangeAndRemove(t *testing.T) {
-	vaultPath := filepath.Join(t.TempDir(), "vault.gsv")
+	vaultPath := filepath.Join(testTempDir(t), "vault.gsv")
 	store, err := Open(vaultPath, nil)
 	if err != nil {
 		t.Fatalf("Open failed: %v", err)
 	}
+	defer store.Close()
 	if st := store.LockState(); st.Locked || st.HasPassword || st.SchemaVersion != vaultSchemaVersion {
 		t.Fatalf("unexpected initial lock state: %+v", st)
 	}
@@ -24,11 +25,13 @@ func TestVaultPasswordLockUnlockChangeAndRemove(t *testing.T) {
 	if err := store.SetPassword("", "pass-alpha"); err != nil {
 		t.Fatalf("SetPassword failed: %v", err)
 	}
+	_ = store.Close()
 
 	reopened, err := Open(vaultPath, nil)
 	if err != nil {
 		t.Fatalf("Re-open locked vault failed: %v", err)
 	}
+	defer reopened.Close()
 	if st := reopened.LockState(); !st.Locked || !st.HasPassword || len(reopened.ListServers()) != 0 {
 		t.Fatalf("expected locked empty view, got %+v", st)
 	}
@@ -60,11 +63,13 @@ func TestVaultPasswordLockUnlockChangeAndRemove(t *testing.T) {
 	if err := reopened.SetPassword("pass-alpha", "pass-beta"); err != nil {
 		t.Fatalf("change password failed: %v", err)
 	}
+	_ = reopened.Close()
 
 	reopened2, err := Open(vaultPath, nil)
 	if err != nil {
 		t.Fatalf("reopen2 failed: %v", err)
 	}
+	defer reopened2.Close()
 	if err := reopened2.Unlock("pass-alpha"); err == nil {
 		t.Fatal("old password should fail")
 	}
@@ -74,22 +79,25 @@ func TestVaultPasswordLockUnlockChangeAndRemove(t *testing.T) {
 	if err := reopened2.SetPassword("pass-beta", ""); err != nil {
 		t.Fatalf("remove password failed: %v", err)
 	}
+	_ = reopened2.Close()
 
 	reopened3, err := Open(vaultPath, nil)
 	if err != nil {
 		t.Fatalf("reopen3 failed: %v", err)
 	}
+	defer reopened3.Close()
 	if reopened3.IsLocked() || reopened3.LockState().HasPassword {
 		t.Fatalf("expected unlocked & HasPassword=false, got %+v", reopened3.LockState())
 	}
 }
 
 func TestUnlockResetsHasPasswordWhenVaultFileReplacedWithNoPasswordMode(t *testing.T) {
-	vaultPath := filepath.Join(t.TempDir(), "vault.gsv")
+	vaultPath := filepath.Join(testTempDir(t), "vault.gsv")
 	store, err := Open(vaultPath, nil)
 	if err != nil {
 		t.Fatalf("Open failed: %v", err)
 	}
+	defer store.Close()
 	if err := store.SetPassword("", "pw-123"); err != nil {
 		t.Fatalf("SetPassword failed: %v", err)
 	}
@@ -107,6 +115,7 @@ func TestUnlockResetsHasPasswordWhenVaultFileReplacedWithNoPasswordMode(t *testi
 	if err != nil {
 		t.Fatalf("open other: %v", err)
 	}
+	defer otherStore.Close()
 	if err := otherStore.Unlock("pw-123"); err != nil {
 		t.Fatalf("unlock other: %v", err)
 	}
@@ -128,7 +137,7 @@ func TestUnlockResetsHasPasswordWhenVaultFileReplacedWithNoPasswordMode(t *testi
 }
 
 func TestVaultManualLockFlushesClearsSecretsAndReunlocks(t *testing.T) {
-	vaultPath := filepath.Join(t.TempDir(), "vault.gsv")
+	vaultPath := filepath.Join(testTempDir(t), "vault.gsv")
 	store, err := Open(vaultPath, nil)
 	if err != nil {
 		t.Fatalf("Open failed: %v", err)
