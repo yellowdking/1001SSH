@@ -13,17 +13,6 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-var (
-	keyDeployDialTimeout     = 20 * time.Second
-	keyDeployExecTimeout     = 15 * time.Second
-	keyDeployProbeTimeout    = 15 * time.Second
-	keyDeployProbeCmdTimeout = 5 * time.Second
-	keyDeployHardenTimeout   = 45 * time.Second
-	keyDeployVerifyTimeout   = 8 * time.Second
-	keyDeployRetryBackoff    = 350 * time.Millisecond
-	keyDeployRollbackTimeout = 25 * time.Second
-)
-
 // sanitizeAuthorizedPublicKey validates a single OpenSSH public key without options
 // or control characters and rebuilds a clean "<type> <base64>" line.
 func sanitizeAuthorizedPublicKey(raw string) (string, error) {
@@ -269,7 +258,7 @@ func (m *Manager) deployKeyToOneServer(ctx context.Context, serverID, keyID, pub
 		}
 	}
 
-	dialTimeout := keyDeployDialTimeout
+	dialTimeout := getKeyDeployDialTimeout()
 	if srv.TimeoutSeconds > 0 {
 		dialTimeout = time.Duration(srv.TimeoutSeconds) * time.Second
 	}
@@ -283,11 +272,12 @@ func (m *Manager) deployKeyToOneServer(ctx context.Context, serverID, keyID, pub
 	stopClose := context.AfterFunc(ctx, dialRes.Close)
 	defer func() { stopClose(); dialRes.Close() }()
 
-	if out, runErr := runSSHExec(ctx, dialRes.Client, buildKeyDeployCommand(pubKey), keyDeployExecTimeout, true); runErr != nil {
+	execTimeout := getKeyDeployExecTimeout()
+	if out, runErr := runSSHExec(ctx, dialRes.Client, buildKeyDeployCommand(pubKey), execTimeout, true); runErr != nil {
 		res.Message = formatExecError("写入公钥失败", out, runErr, 180).Error()
 		return res
 	}
-	if err := m.probeDeployedKey(ctx, srv, oldPort, keyID, dialRes.PeerHostKey, keyDeployProbeTimeout); err != nil {
+	if err := m.probeDeployedKey(ctx, srv, oldPort, keyID, dialRes.PeerHostKey, getKeyDeployProbeTimeout()); err != nil {
 		res.Message = "密钥验证失败，未修改服务配置"
 		return res
 	}
@@ -304,8 +294,9 @@ func (m *Manager) deployKeyToOneServer(ctx context.Context, serverID, keyID, pub
 	// Disarm parent ctx AfterFunc before mutating sshd so ctx cancellation never closes conn1
 	// mid-apply or before Step E rollback completes (defer dialRes.Close() still closes conn1 on exit).
 	stopClose()
-	applyCtx, applyCancel := context.WithTimeout(context.Background(), keyDeployHardenTimeout)
-	applyErr := execRootScript(applyCtx, dialRes.Client, buildSSHDApplyScript(), token, portArg, srv.Username, srv.Password, keyDeployHardenTimeout)
+	hardenTimeout := getKeyDeployHardenTimeout()
+	applyCtx, applyCancel := context.WithTimeout(context.Background(), hardenTimeout)
+	applyErr := execRootScript(applyCtx, dialRes.Client, buildSSHDApplyScript(), token, portArg, srv.Username, srv.Password, hardenTimeout)
 	applyCancel()
 	if applyErr != nil {
 		res.Message = applyErr.Error()
@@ -313,23 +304,25 @@ func (m *Manager) deployKeyToOneServer(ctx context.Context, serverID, keyID, pub
 	}
 
 	rollbackRemote := func(restoreAuthorizedKeys bool) error {
+		rbTimeout := getKeyDeployRollbackTimeout()
 		var akRbErr error
 		if restoreAuthorizedKeys {
-			akCtx, akCancel := context.WithTimeout(context.Background(), keyDeployRollbackTimeout)
-			if out, err := runSSHExec(akCtx, dialRes.Client, buildRestoreOldKeysCommand(token), keyDeployRollbackTimeout, true); err != nil {
+			akCtx, akCancel := context.WithTimeout(context.Background(), rbTimeout)
+			if out, err := runSSHExec(akCtx, dialRes.Client, buildRestoreOldKeysCommand(token), rbTimeout, true); err != nil {
 				akRbErr = formatExecError("恢复原有密钥失败", out, err, 120)
 			}
 			akCancel()
 		}
-		rbCtx, rbCancel := context.WithTimeout(context.Background(), keyDeployRollbackTimeout)
-		rbErr := execRootScript(rbCtx, dialRes.Client, buildSSHDRollbackScript(), token, portArg, srv.Username, srv.Password, keyDeployRollbackTimeout)
+		rbCtx, rbCancel := context.WithTimeout(context.Background(), rbTimeout)
+		rbErr := execRootScript(rbCtx, dialRes.Client, buildSSHDRollbackScript(), token, portArg, srv.Username, srv.Password, rbTimeout)
 		rbCancel()
 		return errors.Join(akRbErr, rbErr)
 	}
 
 	if clearOldKeys {
-		clearCtx, clearCancel := context.WithTimeout(context.Background(), keyDeployExecTimeout)
-		_, clearErr := runSSHExec(clearCtx, dialRes.Client, buildClearOldKeysCommand(pubKey, token), keyDeployExecTimeout, true)
+		clearTimeout := getKeyDeployExecTimeout()
+		clearCtx, clearCancel := context.WithTimeout(context.Background(), clearTimeout)
+		_, clearErr := runSSHExec(clearCtx, dialRes.Client, buildClearOldKeysCommand(pubKey, token), clearTimeout, true)
 		clearCancel()
 		if clearErr != nil {
 			if rbErr := rollbackRemote(true); rbErr != nil {

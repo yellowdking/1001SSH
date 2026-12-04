@@ -24,9 +24,8 @@ import (
 func useTempKnownHosts(t *testing.T) string {
 	t.Helper()
 	khPath := filepath.Join(t.TempDir(), ".ssh", "known_hosts")
-	prev := knownHostsPathFunc
-	knownHostsPathFunc = func() string { return khPath }
-	t.Cleanup(func() { knownHostsPathFunc = prev })
+	prev := setKnownHostsPathFunc(func() string { return khPath })
+	t.Cleanup(func() { setKnownHostsPathFunc(prev) })
 	return khPath
 }
 
