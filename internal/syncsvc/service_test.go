@@ -157,9 +157,23 @@ type testPeer struct {
 	inboxHits int
 }
 
+func testSyncTempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Cleanup(func() {
+		for range 30 {
+			if os.RemoveAll(dir) == nil {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	})
+	return dir
+}
+
 func newTestPeer(t *testing.T, label string) *testPeer {
 	t.Helper()
-	store, err := vault.Open(filepath.Join(t.TempDir(), "vault.gsv"), nil)
+	store, err := vault.Open(filepath.Join(testSyncTempDir(t), "vault.gsv"), nil)
 	if err != nil {
 		t.Fatalf("vault.Open: %v", err)
 	}
@@ -709,7 +723,7 @@ func TestLiveOfficialRelayWhenRequested(t *testing.T) {
 		t.Fatalf("live Capabilities failed: %v", err)
 	}
 
-	store, err := vault.Open(filepath.Join(t.TempDir(), "live_check.gsv"), nil)
+	store, err := vault.Open(filepath.Join(testSyncTempDir(t), "live_check.gsv"), nil)
 	if err != nil {
 		t.Fatalf("vault.Open failed: %v", err)
 	}
