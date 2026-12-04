@@ -21,8 +21,6 @@ import (
 
 const maxPackedStderrBytes = 64 * 1024
 
-var packedDownloadTimeout = 30 * time.Minute
-
 // SFTPDownloadPacked streams a remote directory/file via gzip-compressed `tar -czf -` over SSH
 // and unpacks directly into localDir without leaving any temporary archive on the server.
 func (m *Manager) SFTPDownloadPacked(sessionID, remotePath, localDir string) (int, error) {
@@ -40,7 +38,7 @@ func (m *Manager) SFTPDownloadPacked(sessionID, remotePath, localDir string) (in
 	parentDir := path.Dir(clean)
 	baseName := path.Base(clean)
 
-	dlCtx, cancel := m.sessionExecContext(sessionID, packedDownloadTimeout)
+	dlCtx, cancel := m.sessionExecContext(sessionID, getPackedDownloadTimeout())
 	transferID := uuid.NewString()
 	m.registerTransfer(transferID, cancel)
 	defer func() {
