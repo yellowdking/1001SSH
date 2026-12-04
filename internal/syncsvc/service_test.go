@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,6 +28,7 @@ import (
 	"github.com/yellowdking/GravitySSH/internal/models"
 	"github.com/yellowdking/GravitySSH/internal/sshkey"
 	"github.com/yellowdking/GravitySSH/internal/vault"
+	"github.com/yellowdking/synctool/sdk/go/client"
 	synccrypto "github.com/yellowdking/synctool/sdk/go/crypto"
 	"github.com/yellowdking/synctool/sdk/go/envelope"
 )
@@ -34,9 +36,7 @@ import (
 var testRelayBinPath string
 
 func findGoExecutable() string {
-	candidates := []string{
-		`C:\Users\me\AppData\Local\GravitySSHTools\go\bin\go.exe`,
-	}
+	var candidates []string
 	if goroot := runtime.GOROOT(); goroot != "" {
 		exe := "go"
 		if runtime.GOOS == "windows" {
@@ -44,6 +44,10 @@ func findGoExecutable() string {
 		}
 		candidates = append(candidates, filepath.Join(goroot, "bin", exe))
 	}
+	candidates = append(candidates,
+		`C:\Users\me\go\pkg\mod\golang.org\toolchain@v0.0.1-go1.26.0.windows-amd64\bin\go.exe`,
+		`C:\Users\me\AppData\Local\GravitySSHTools\go\bin\go.exe`,
+	)
 	for _, c := range candidates {
 		if _, err := os.Stat(c); err == nil {
 			return c
@@ -600,6 +604,14 @@ func TestFormatSyncErrorMinimalistCopyAndRedaction(t *testing.T) {
 			err:  envelope.NewError(envelope.ErrCodeURIInvalid, false, 0, "spki_pin mode requires SPKI pin #k=SUPER_SECRET_KEY", nil),
 			want: "同步链接或中继地址格式无效",
 		},
+		{
+			err:  envelope.NewError(envelope.ErrCodeInterruptedResumable, true, 0, "blob download interrupted with checkpoint saved", nil),
+			want: "同步传输中断，请重试",
+		},
+		{
+			err:  envelope.NewError("ERR_FUTURE_V060_WIRE", false, 500, "internal synctool-v1 protocol debug #k=SUPER_SECRET_KEY", nil),
+			want: "同步操作失败",
+		},
 	}
 	for _, tc := range cases {
 		got := FormatSyncError(tc.err).Error()
@@ -611,6 +623,114 @@ func TestFormatSyncErrorMinimalistCopyAndRedaction(t *testing.T) {
 				t.Fatalf("FormatSyncError leaked non-minimalist token %q in %q", banned, got)
 			}
 		}
+	}
+
+	allV050Codes := []string{
+		envelope.ErrCodeBadRequest,
+		envelope.ErrCodeReplayDetected,
+		envelope.ErrCodeUnauthorizedToken,
+		envelope.ErrCodeSpoolDisabled,
+		envelope.ErrCodeDownloadLimitExceeded,
+		envelope.ErrCodeNotFound,
+		envelope.ErrCodeClockSkew,
+		envelope.ErrCodeRoomBusy,
+		envelope.ErrCodeInvalidState,
+		envelope.ErrCodeConflict,
+		envelope.ErrCodeRoomBurned,
+		envelope.ErrCodeChunkTooLarge,
+		envelope.ErrCodeOfflineQuotaExceeded,
+		envelope.ErrCodeRateLimited,
+		envelope.ErrCodePipePeerTimeout,
+		envelope.ErrCodeRelayUnreachable,
+		envelope.ErrCodeTLSPinMismatch,
+		envelope.ErrCodeTLSCertInvalid,
+		envelope.ErrCodeAuthFailed,
+		envelope.ErrCodeHandshakeTimeout,
+		envelope.ErrCodeSASMismatch,
+		envelope.ErrCodeCryptoHandshakeFailed,
+		envelope.ErrCodeCryptoDecryptFailed,
+		envelope.ErrCodeCryptoSignatureInvalid,
+		envelope.ErrCodeStreamTruncated,
+		envelope.ErrCodeMsgReplayDetected,
+		envelope.ErrCodeHashMismatch,
+		envelope.ErrCodeManifestInvalid,
+		envelope.ErrCodeUnsupportedVersion,
+		envelope.ErrCodeDeviceUntrusted,
+		envelope.ErrCodeInterruptedResumable,
+		envelope.ErrCodeURIInvalid,
+		envelope.ErrCodeKeystoreError,
+		envelope.ErrCodeStorageIO,
+		envelope.ErrCodeCancelled,
+	}
+	for _, code := range allV050Codes {
+		got := FormatSyncError(envelope.NewError(code, false, 0, "raw wire debug #k=SEC_KEY", nil)).Error()
+		if got == "" || got == "同步操作失败" || strings.Contains(got, "ERR_") || strings.Contains(got, "SEC_KEY") || strings.Contains(got, "raw wire") {
+			t.Fatalf("code %s was not mapped cleanly to minimalist Chinese copy: %q", code, got)
+		}
+	}
+}
+
+func TestLiveOfficialRelayWhenRequested(t *testing.T) {
+	if os.Getenv("GSSH_LIVE_OFFICIAL_RELAY") != "1" {
+		t.Skip("skipping live official relay check (set GSSH_LIVE_OFFICIAL_RELAY=1 to enable)")
+	}
+	t.Setenv("SYNCTOOL_DEFAULT_RELAY_URI", "")
+	prof, err := BuiltInRelayProfile()
+	if err != nil {
+		t.Fatalf("BuiltInRelayProfile failed: %v", err)
+	}
+	if prof.Endpoint != "https://43.155.231.14:54843" {
+		t.Fatalf("unexpected built-in endpoint: %s", prof.Endpoint)
+	}
+	if prof.SPKISHA256 != "f7757f3863cfd16d6f3c92c36d48d12fc500058f42a8946987056f6263335da8" {
+		t.Fatalf("unexpected built-in SPKI pin: %s", prof.SPKISHA256)
+	}
+
+	cli, err := client.New(client.Config{
+		AppID:    AppID,
+		Platform: currentSyncPlatform(),
+		Relay:    prof,
+		KeyStore: envelope.NewMemoryKeyStore(),
+	})
+	if err != nil {
+		t.Fatalf("client.New failed: %v", err)
+	}
+	defer cli.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	pingRes, err := cli.Ping(ctx)
+	if err != nil {
+		t.Fatalf("live Ping failed: %v", err)
+	}
+	capsRes, err := cli.Capabilities(ctx)
+	if err != nil {
+		t.Fatalf("live Capabilities failed: %v", err)
+	}
+
+	store, err := vault.Open(filepath.Join(t.TempDir(), "live_check.gsv"), nil)
+	if err != nil {
+		t.Fatalf("vault.Open failed: %v", err)
+	}
+	defer store.Close()
+	mgr := NewManager(nil, nil)
+	pingInfo, err := mgr.TestRelay(ctx, store, "")
+	if err != nil {
+		t.Fatalf("Manager.TestRelay failed: %v", err)
+	}
+
+	t.Logf("Live relay verified: server_version=%s profile=%s rtt_ms=%d spool=%s features=%v cert_expires_at=%s",
+		pingRes.ServerVersion, pingRes.Profile, pingRes.RTTMs, capsRes.Spool.Backend, capsRes.Features, pingInfo.CertExpiresAt)
+
+	if pingRes.ServerVersion != "v0.5.0" || capsRes.ServerVersion != "v0.5.0" {
+		t.Fatalf("expected server_version=v0.5.0, got ping=%q caps=%q", pingRes.ServerVersion, capsRes.ServerVersion)
+	}
+	if !capsRes.Spool.Enabled || capsRes.Spool.Backend != "disk" || pingInfo.SpoolMode != "disk" {
+		t.Fatalf("expected spool=disk, got caps=%+v pingInfo=%+v", capsRes.Spool, pingInfo)
+	}
+	if !slices.Contains(capsRes.Features, "spool_ephemeral_wrap") {
+		t.Fatalf("expected spool_ephemeral_wrap in caps.Features, got %v", capsRes.Features)
 	}
 }
 
