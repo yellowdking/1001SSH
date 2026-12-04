@@ -11,7 +11,7 @@ import (
 )
 
 func TestVaultForwardCompatibleSchemaAndLegacyMigration(t *testing.T) {
-	vaultPath := filepath.Join(t.TempDir(), "future.gsv")
+	vaultPath := filepath.Join(testTempDir(t), "future.gsv")
 	enc := crypto.NewEnvelopeCrypto(nil)
 	sealed, err := enc.Seal([]byte(`{"version":99,"futureFlag":true,"servers":[{"id":"s1","name":"Future","host":"1.2.3.4","port":22,"username":"root","unknownField":"ok"}]}`))
 	if err != nil {
@@ -19,13 +19,17 @@ func TestVaultForwardCompatibleSchemaAndLegacyMigration(t *testing.T) {
 	}
 	_ = os.WriteFile(vaultPath, sealed, 0o600)
 	st, err := Open(vaultPath, nil)
-	if err != nil || len(st.ListServers()) != 1 || st.LockState().SchemaVersion != 99 || st.GetSettings().TerminalFontSize <= 0 {
+	if err != nil {
 		t.Fatalf("future schema open failed: err=%v", err)
+	}
+	defer st.Close()
+	if len(st.ListServers()) != 1 || st.LockState().SchemaVersion != 99 || st.GetSettings().TerminalFontSize <= 0 {
+		t.Fatalf("future schema state mismatch")
 	}
 
 	// Migrate from %APPDATA%/GravitySSH/vault.gsv -> <exeDir>/gsshconfig/vault.gsv
-	exeDir := filepath.Join(t.TempDir(), "app")
-	userCfg := filepath.Join(t.TempDir(), "appdata")
+	exeDir := filepath.Join(testTempDir(t), "app")
+	userCfg := filepath.Join(testTempDir(t), "appdata")
 	_ = os.MkdirAll(filepath.Join(userCfg, "GravitySSH"), 0o700)
 	_ = os.WriteFile(filepath.Join(userCfg, "GravitySSH", "vault.gsv"), sealed, 0o600)
 
@@ -39,7 +43,7 @@ func TestVaultForwardCompatibleSchemaAndLegacyMigration(t *testing.T) {
 	}
 
 	// Migrate from v1.1.0 <exeDir>/config/vault.gsv -> <exeDir>/gsshconfig/vault.gsv
-	exeDir2 := filepath.Join(t.TempDir(), "app2")
+	exeDir2 := filepath.Join(testTempDir(t), "app2")
 	_ = os.MkdirAll(filepath.Join(exeDir2, "config"), 0o700)
 	_ = os.WriteFile(filepath.Join(exeDir2, "config", "vault.gsv"), sealed, 0o600)
 	resolved2, err := resolveDefaultVaultPath(exeDir2, userCfg)
@@ -52,7 +56,7 @@ func TestVaultForwardCompatibleSchemaAndLegacyMigration(t *testing.T) {
 	}
 
 	// Fallback when exeDir is not writable
-	blockingFile := filepath.Join(t.TempDir(), "not-a-dir")
+	blockingFile := filepath.Join(testTempDir(t), "not-a-dir")
 	_ = os.WriteFile(blockingFile, []byte("x"), 0o600)
 	fallbackResolved, err := resolveDefaultVaultPath(blockingFile, userCfg)
 	wantFallback := filepath.Join(userCfg, "GravitySSH", "gsshconfig", "vault.gsv")
@@ -65,7 +69,7 @@ func TestVaultForwardCompatibleSchemaAndLegacyMigration(t *testing.T) {
 }
 
 func TestMigrateFirstExistingValidatesMagicAndReturnsErrors(t *testing.T) {
-	dir := t.TempDir()
+	dir := testTempDir(t)
 	garbage := filepath.Join(dir, "garbage.gsv")
 	validV1 := filepath.Join(dir, "legacy_v1.gsv")
 	target := filepath.Join(dir, "dest", "vault.gsv")
