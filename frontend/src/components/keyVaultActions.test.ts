@@ -4,7 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ServerView, SSHKeyMeta } from '../types'
 import { api } from '../wailsApi'
 import { KeyCardItem } from './KeyCardItem'
+import { QrCodeSvg } from './QrCodeSvg'
 import { ServerBasicTab } from './ServerBasicTab'
+import { SyncPreviewCard } from './SyncPreviewCard'
+import { SyncReceiveTab } from './SyncReceiveTab'
 import { makeInitialServerForm } from './serverForm'
 import { promptQuickGenerateSSHKey, promptRenameSSHKey } from './keyVaultActions'
 import type { PromptOptions } from '../hooks/useActionDialogs'
@@ -208,5 +211,47 @@ describe('keyVaultActions & SSH key deploy RPC bindings', () => {
     expect(tabHtml).toContain('部署密钥')
     expect(tabHtml).toContain('清除原有密钥')
     expect(tabHtml).not.toContain('authorized_keys')
+  })
+
+  it('renders minimalist Sync UI without initial hidden-tab autoFocus theft', () => {
+    const qrHtml = renderToStaticMarkup(
+      React.createElement(QrCodeSvg, {
+        value: 'synctool://pair?r=DEMO1234#s=secret',
+      }),
+    )
+    expect(qrHtml).toContain('aria-label="Sync pairing QR code"')
+    expect(qrHtml).not.toContain('secret')
+
+    const previewHtml = renderToStaticMarkup(
+      React.createElement(SyncPreviewCard, {
+        preview: {
+          previewId: 'prev-1',
+          schemaVersion: 1,
+          exportedAt: '2026-01-01T00:00:00Z',
+          sourcePlatform: 'darwin',
+          sourceDevice: 'MacBook Pro',
+          serverCount: 3,
+          keyCount: 1,
+          shortcutCount: 4,
+          templateCount: 2,
+        },
+        mode: 'merge',
+        applying: false,
+        onModeChange: () => {},
+        onDiscard: () => {},
+        onApply: () => {},
+      }),
+    )
+    expect(previewHtml).toContain('保留本机现有配置')
+    expect(previewHtml).not.toContain('合并新增与更新项')
+
+    const receiveHtml = renderToStaticMarkup(
+      React.createElement(SyncReceiveTab, {
+        active: false,
+        onSynced: () => {},
+        onToast: () => {},
+      }),
+    )
+    expect(receiveHtml).not.toContain('autofocus')
   })
 })

@@ -183,4 +183,48 @@ describe('sftpActions', () => {
     expect(onToast).toHaveBeenNthCalledWith(2, '已取消传输')
     expect(onToast).toHaveBeenNthCalledWith(3, '已取消传输')
   })
+
+  it('deduplicates concurrent upload and download native file dialogs per session', async () => {
+    let resolveUpload!: (n: number) => void
+    let resolveDownload!: (p: string) => void
+    const SFTPUploadDialog = vi.fn(
+      () => new Promise<number>((r) => { resolveUpload = r })
+    )
+    const SFTPDownloadDialog = vi.fn(
+      () => new Promise<string>((r) => { resolveDownload = r })
+    )
+    ;(globalThis as unknown as { window: unknown }).window = {
+      go: { main: { App: { SFTPUploadDialog, SFTPDownloadDialog } } },
+    }
+
+    const actions = createSftpActions({
+      sessionId: 'sess-dedup',
+      getCurrentPath: () => '/srv/data',
+      getEditingFile: () => null,
+      addBusyPath: vi.fn(),
+      removeBusyPath: vi.fn(),
+      removeEntryLocally: vi.fn(),
+      setEditingFile: vi.fn(),
+      updateEditingFileIfCurrent: vi.fn(),
+      beginSaving: () => true,
+      endSaving: vi.fn(),
+      loadDir: vi.fn().mockResolvedValue(undefined),
+      confirm: vi.fn().mockResolvedValue(true),
+      prompt: vi.fn().mockResolvedValue(null),
+      onToast: vi.fn(),
+    })
+
+    const up1 = actions.handleUpload()
+    const up2 = actions.handleUpload()
+    expect(SFTPUploadDialog).toHaveBeenCalledTimes(1)
+    resolveUpload(0)
+    await Promise.all([up1, up2])
+
+    const entry = makeEntry('/srv/data/archive.tar.gz', 'archive.tar.gz')
+    const dl1 = actions.handleDownload(entry)
+    const dl2 = actions.handleDownload(entry)
+    expect(SFTPDownloadDialog).toHaveBeenCalledTimes(1)
+    resolveDownload('')
+    await Promise.all([dl1, dl2])
+  })
 })

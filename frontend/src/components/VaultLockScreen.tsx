@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { AlertCircle, Eye, EyeOff, FolderLock, Loader2, Lock, Terminal } from 'lucide-react'
 import { api } from '../wailsApi'
 import { errMsg } from '../utils/errors'
@@ -13,23 +13,37 @@ export const VaultLockScreen: React.FC<VaultLockScreenProps> = ({ vaultPath, onU
   const [showPwd, setShowPwd] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const mountedRef = useRef(true)
+  const busyRef = useRef(false)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      busyRef.current = false
+    }
+  }, [])
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (busyRef.current) return
     if (!password) {
       setError('请输入解锁密码')
       return
     }
+    busyRef.current = true
     setBusy(true)
     setError('')
     try {
       await api.unlockVault(password)
+      if (!mountedRef.current) return
       setPassword('')
       onUnlocked()
     } catch (err) {
-      setError(errMsg(err) || '密码错误，无法解锁配置文件')
+      if (mountedRef.current) setError(errMsg(err) || '密码错误，无法解锁配置文件')
     } finally {
-      setBusy(false)
+      busyRef.current = false
+      if (mountedRef.current) setBusy(false)
     }
   }
 
