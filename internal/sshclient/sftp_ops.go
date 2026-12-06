@@ -11,13 +11,19 @@ import (
 )
 
 func (m *Manager) SFTPMkdir(sessionID, remotePath string) error {
-	clean := path.Clean(remotePath)
+	if strings.TrimSpace(remotePath) == "" || strings.ContainsRune(remotePath, 0) {
+		return fmt.Errorf("无效的目录路径")
+	}
+	clean := path.Clean(strings.TrimSpace(remotePath))
+	if clean == "." || clean == ".." {
+		return fmt.Errorf("无效的目录路径")
+	}
 	if err := m.withSFTP(sessionID, func(sc *sftp.Client) error {
 		return sc.MkdirAll(clean)
 	}); err != nil {
 		return err
 	}
-	m.invalidateDirCache(sessionID, path.Dir(clean))
+	m.invalidateDirTreeCache(sessionID, clean)
 	return nil
 }
 
