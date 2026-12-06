@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { ArrowDownToLine, Eye, EyeOff, Loader2, ShieldAlert, XCircle } from 'lucide-react'
 import type { SyncImportSummary } from '../syncTypes'
 import { useSyncFlow } from '../hooks/useSyncFlow'
@@ -15,27 +15,47 @@ import { SyncPreviewCard, SyncSummaryCard } from './SyncPreviewCard'
 import { SyncSasPrompt } from './SyncSasPrompt'
 
 interface Props {
+  active?: boolean
   onBusyChange?: (busy: boolean) => void
   onSynced: () => void
   onToast: (msg: string, type?: 'info' | 'error') => void
 }
 
-export const SyncReceiveTab: React.FC<Props> = ({ onBusyChange, onSynced, onToast }) => {
+export const SyncReceiveTab: React.FC<Props> = ({ active = true, onBusyChange, onSynced, onToast }) => {
   const [inputCodeOrUri, setInputCodeOrUri] = useState('')
   const [showRawUri, setShowRawUri] = useState(false)
   const [importMode, setImportMode] = useState<'merge' | 'overwrite'>('merge')
   const [applying, setApplying] = useState(false)
   const [summary, setSummary] = useState<SyncImportSummary | null>(null)
+  const inputRef = useRef<HTMLInputElement | null>(null)
+  const mountedRef = useRef(true)
+  const applyingRef = useRef(false)
 
   const flow = useSyncFlow({ onToast })
 
-  const busy = flow.starting || flow.confirmingSas || applying
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      applyingRef.current = false
+    }
+  }, [])
+
+  const busy = flow.starting || flow.confirmingSas || flow.cancelling || applying
   useEffect(() => {
     onBusyChange?.(busy)
     return () => {
       onBusyChange?.(false)
     }
   }, [busy, onBusyChange])
+
+  useEffect(() => {
+    if (!active || flow.session || summary) return
+    const rafId = requestAnimationFrame(() => {
+      inputRef.current?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(rafId)
+  }, [active, flow.session, summary])
 
   const st = flow.status?.state
   const preview = flow.status?.preview ?? null
@@ -56,23 +76,26 @@ export const SyncReceiveTab: React.FC<Props> = ({ onBusyChange, onSynced, onToas
   }
 
   const handleDiscardPreview = () => {
-    if (applying) return
+    if (applyingRef.current || applying) return
     flow.resetFlow(true)
   }
 
   const handleApplyPreview = async () => {
-    if (!preview || applying) return
+    if (!preview || applyingRef.current) return
+    applyingRef.current = true
     setApplying(true)
     try {
       const res = await api.applySyncReceive(preview.previewId, importMode)
       onSynced()
+      if (!mountedRef.current) return
       setSummary(res)
       flow.resetFlow(false)
       onToast(importMode === 'merge' ? '已合并同步配置' : '已覆盖本地配置')
     } catch (err) {
-      onToast(errMsg(err), 'error')
+      if (mountedRef.current) onToast(errMsg(err), 'error')
     } finally {
-      setApplying(false)
+      applyingRef.current = false
+      if (mountedRef.current) setApplying(false)
     }
   }
 
@@ -179,6 +202,7 @@ export const SyncReceiveTab: React.FC<Props> = ({ onBusyChange, onSynced, onToas
         </label>
         <div className="relative">
           <input
+            ref={inputRef}
             type={uriWithSecret && !showRawUri ? 'password' : 'text'}
             autoComplete="off"
             spellCheck={false}
@@ -210,7 +234,6 @@ export const SyncReceiveTab: React.FC<Props> = ({ onBusyChange, onSynced, onToas
               if (e.key === 'Enter' && isReadySyncCodeOrUri(inputCodeOrUri)) void handleStartReceive()
             }}
             placeholder="XXXX-XXXX 或 synctool://pair?..."
-            autoFocus
             className={`w-full rounded-xl bg-[#0b0d12] border border-ag-border px-4 py-3 font-mono text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-indigo-500/70 transition disabled:opacity-60 ${
               isSynctoolUri(inputCodeOrUri) ? 'text-xs pr-10' : 'text-center text-xl tracking-[0.22em]'
             }`}

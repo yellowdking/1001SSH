@@ -41,8 +41,7 @@ export const TemplateEditorModal: React.FC<Props> = ({ open, initial, saving, on
     onClose()
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const submitDraft = async () => {
     if (saving || submittingRef.current) return
     if (!name.trim() || !command.trim()) return
     submittingRef.current = true
@@ -59,6 +58,11 @@ export const TemplateEditorModal: React.FC<Props> = ({ open, initial, saving, on
     } finally {
       submittingRef.current = false
     }
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    await submitDraft()
   }
 
   return (
@@ -89,11 +93,11 @@ export const TemplateEditorModal: React.FC<Props> = ({ open, initial, saving, on
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs text-ag-muted mb-1">功能说明（可选）</label>
-              <input disabled={saving} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="简要说明脚本用途" className="ag-input disabled:opacity-60" />
+              <input disabled={saving} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="可选" className="ag-input disabled:opacity-60" />
             </div>
             <div>
               <label className="block text-xs text-ag-muted mb-1">安全提示（可选）</label>
-              <input disabled={saving} value={safetyNote} onChange={(e) => setSafetyNote(e.target.value)} placeholder="例如：执行前会自动备份原配置" className="ag-input disabled:opacity-60" />
+              <input disabled={saving} value={safetyNote} onChange={(e) => setSafetyNote(e.target.value)} placeholder="可选" className="ag-input disabled:opacity-60" />
             </div>
           </div>
 
@@ -109,8 +113,16 @@ export const TemplateEditorModal: React.FC<Props> = ({ open, initial, saving, on
               spellCheck={false}
               value={command}
               onChange={(e) => setCommand(e.target.value)}
-              onKeyDown={(e) => { insertTabIndent(e, command, setCommand) }}
-              placeholder="输入要执行的 Shell 脚本，可包含多条或数十条命令..."
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                  e.preventDefault()
+                  void submitDraft()
+                  return
+                }
+                insertTabIndent(e, command, setCommand)
+              }}
+              placeholder="输入 Shell 脚本"
               className="ag-input font-mono text-xs leading-relaxed resize-y disabled:opacity-60"
             />
           </div>

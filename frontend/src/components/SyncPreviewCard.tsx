@@ -65,7 +65,7 @@ export const SyncPreviewCard: React.FC<Props> = ({ preview, mode, applying, onMo
             <span>安全合并</span>
           </div>
           <p className="text-[11px] text-ag-muted mt-1 leading-relaxed">
-            保留本机现有配置，合并新增与更新项
+            保留本机现有配置
           </p>
         </button>
 

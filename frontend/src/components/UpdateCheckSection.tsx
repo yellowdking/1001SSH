@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { ArrowUpCircle, CheckCircle2, ExternalLink, Loader2, RefreshCw } from 'lucide-react'
 import type { UpdateCheckResult } from '../types'
 import { api } from '../wailsApi'
@@ -22,18 +22,32 @@ export const UpdateCheckSection: React.FC<Props> = ({
   onToast,
 }) => {
   const [checking, setChecking] = useState(false)
+  const mountedRef = useRef(true)
+  const checkingRef = useRef(false)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      checkingRef.current = false
+    }
+  }, [])
 
   const handleCheck = async () => {
+    if (checkingRef.current) return
+    checkingRef.current = true
     setChecking(true)
     try {
       const res = await api.checkForUpdates()
+      if (!mountedRef.current) return
       onUpdateFound(res)
       if (res.hasUpdate) onToast(`发现新版本 v${res.latestVersion}`)
       else onToast(`当前 v${res.currentVersion} 已是最新版本`)
     } catch (err) {
-      onToast(errMsg(err), 'error')
+      if (mountedRef.current) onToast(errMsg(err), 'error')
     } finally {
-      setChecking(false)
+      checkingRef.current = false
+      if (mountedRef.current) setChecking(false)
     }
   }
 
