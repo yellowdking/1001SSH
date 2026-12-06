@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   AlertTriangle, Check, CheckCircle2, Clock, Copy, Download, GitMerge,
   Inbox, Laptop, Loader2, Plus, RefreshCw, Send, ShieldAlert, Smartphone, Trash2, Zap,
@@ -23,6 +23,7 @@ import { api } from '../wailsApi'
 import { QrCodeSvg } from './QrCodeSvg'
 import { SyncBindPanel } from './SyncBindPanel'
 import { SyncSummaryCard } from './SyncPreviewCard'
+import { SyncSasPrompt } from './SyncSasPrompt'
 
 interface Props {
   relay: SyncRelayStatus | null
@@ -59,16 +60,27 @@ export const SyncPairedTab: React.FC<Props> = ({
   const [suggestPipeByDevice, setSuggestPipeByDevice] = useState<Record<string, string>>({})
   const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null)
   const [revokingId, setRevokingId] = useState<string | null>(null)
+  const [bindBusy, setBindBusy] = useState(false)
+
+  const mountedRef = useRef(true)
+  const applyingRef = useRef(false)
+  const dismissingRef = useRef(false)
+  const pushingRef = useRef(false)
+  const revokingRef = useRef(false)
 
   const { copied, copy } = useCopyFeedback()
+  const { copied: copiedUri, copy: copyUri } = useCopyFeedback()
 
-  const busy = Boolean(applyingItemId || dismissingItemId || pushingDeviceId || revokingId)
   useEffect(() => {
-    onBusyChange?.(busy)
+    mountedRef.current = true
     return () => {
-      onBusyChange?.(false)
+      mountedRef.current = false
+      applyingRef.current = false
+      dismissingRef.current = false
+      pushingRef.current = false
+      revokingRef.current = false
     }
-  }, [busy, onBusyChange])
+  }, [])
 
   const pipeFlow = useSyncFlow({
     onToast,
@@ -79,44 +91,62 @@ export const SyncPairedTab: React.FC<Props> = ({
   const pipeUri = pipeFlow.status?.pairUri || pipeFlow.session?.pairUri || ''
   const pipeRoom = pipeFlow.status?.roomCode || pipeFlow.session?.roomCode || ''
   const pipeLeft = useSyncCountdown(pipeFlow.status?.expiresAt || pipeFlow.session?.expiresAt)
+  const pipeState = pipeFlow.status?.state
+  const pipeBusy = pipeFlow.starting || pipeFlow.submittingSas || pipeFlow.cancelling
+
+  const busy = Boolean(applyingItemId || dismissingItemId || pushingDeviceId || revokingId || pipeBusy || bindBusy)
+  useEffect(() => {
+    onBusyChange?.(busy)
+    return () => {
+      onBusyChange?.(false)
+    }
+  }, [busy, onBusyChange])
 
   const handleApplyInbox = async (item: SyncInboxItem) => {
-    if (applyingItemId) return
+    if (applyingRef.current || dismissingRef.current) return
+    applyingRef.current = true
     setApplyingItemId(item.itemId)
     try {
       const res = await api.applyInboxSync(item.itemId, inboxMode)
+      onSynced()
+      if (!mountedRef.current) return
       setSelectedInboxId(null)
       setInboxSummary(res)
-      onSynced()
       await onRefreshInbox()
-      onToast(inboxMode === 'merge' ? '已合并同步配置' : '已覆盖本地配置')
+      if (mountedRef.current) onToast(inboxMode === 'merge' ? '已合并同步配置' : '已覆盖本地配置')
     } catch (err) {
-      onToast(errMsg(err), 'error')
+      if (mountedRef.current) onToast(errMsg(err), 'error')
     } finally {
-      setApplyingItemId(null)
+      applyingRef.current = false
+      if (mountedRef.current) setApplyingItemId(null)
     }
   }
 
   const handleDismissInbox = async (itemId: string) => {
-    if (dismissingItemId) return
+    if (dismissingRef.current || applyingRef.current) return
+    dismissingRef.current = true
     setDismissingItemId(itemId)
     try {
       await api.dismissInboxItem(itemId)
+      if (!mountedRef.current) return
       if (selectedInboxId === itemId) setSelectedInboxId(null)
       await onRefreshInbox()
-      onToast('已删除该同步项')
+      if (mountedRef.current) onToast('已删除该同步项')
     } catch (err) {
-      onToast(errMsg(err), 'error')
+      if (mountedRef.current) onToast(errMsg(err), 'error')
     } finally {
-      setDismissingItemId(null)
+      dismissingRef.current = false
+      if (mountedRef.current) setDismissingItemId(null)
     }
   }
 
   const handleSendToDevice = async (deviceId: string, deliveryMode: 'auto' | 'pipe') => {
-    if (pushingDeviceId) return
+    if (pushingRef.current || revokingRef.current) return
+    pushingRef.current = true
     setPushingDeviceId(deviceId)
     try {
       const res = await api.sendSyncToDevice(deviceId, deliveryMode)
+      if (!mountedRef.current) return
       if (res.status === 'sent_spool') {
         setSuggestPipeByDevice((prev) => {
           const next = { ...prev }
@@ -152,24 +182,28 @@ export const SyncPairedTab: React.FC<Props> = ({
         onToast('直传已就绪，请在对端扫码或输入房间码')
       }
     } catch (err) {
-      onToast(errMsg(err), 'error')
+      if (mountedRef.current) onToast(errMsg(err), 'error')
     } finally {
-      setPushingDeviceId(null)
+      pushingRef.current = false
+      if (mountedRef.current) setPushingDeviceId(null)
     }
   }
 
   const handleRevoke = async (dev: SyncPairedDevice) => {
-    if (revokingId) return
+    if (revokingRef.current || pushingRef.current) return
+    revokingRef.current = true
     setRevokingId(dev.deviceId)
     try {
       await api.revokeSyncDevice(dev.deviceId)
+      if (!mountedRef.current) return
       setConfirmRevokeId(null)
       await onRefreshAll()
-      onToast(`已移除设备「${dev.label || dev.deviceId.slice(0, 8)}」`)
+      if (mountedRef.current) onToast(`已移除设备「${dev.label || dev.deviceId.slice(0, 8)}」`)
     } catch (err) {
-      onToast(errMsg(err), 'error')
+      if (mountedRef.current) onToast(errMsg(err), 'error')
     } finally {
-      setRevokingId(null)
+      revokingRef.current = false
+      if (mountedRef.current) setRevokingId(null)
     }
   }
 
@@ -353,16 +387,42 @@ export const SyncPairedTab: React.FC<Props> = ({
             </div>
             <button
               type="button"
+              disabled={pipeFlow.cancelling}
               onClick={() => (pipeFlow.isActive ? void pipeFlow.cancelFlow() : pipeFlow.resetFlow())}
-              className="text-[11px] text-ag-muted hover:text-ag-text"
+              className="text-[11px] text-ag-muted hover:text-ag-text disabled:opacity-50"
             >
               {pipeFlow.isActive ? '取消' : '关闭'}
             </button>
           </div>
-          {pipeFlow.status?.state === 'completed' ? (
+          {pipeState === 'completed' ? (
             <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-3 py-2.5 text-xs text-emerald-200 flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-400" />
               <span>直传已完成</span>
+            </div>
+          ) : pipeState === 'awaiting_sas_input' ? (
+            <SyncSasPrompt
+              variant="input"
+              attemptsRemaining={pipeFlow.status?.sasAttemptsRemaining}
+              busy={pipeFlow.submittingSas}
+              onSubmit={(code) => pipeFlow.submitSasInput(code)}
+              onCancel={() => void pipeFlow.cancelFlow()}
+            />
+          ) : pipeState === 'transferring' ? (
+            <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-emerald-200">
+              <span className="flex items-center gap-2">
+                <Loader2 className="w-4 h-4 animate-spin shrink-0 text-emerald-300" />
+                正在直传...
+              </span>
+              {(pipeFlow.status?.bytesTotal ?? 0) > 0 && (
+                <span className="font-mono">
+                  {formatBytes(pipeFlow.status?.bytesDone)} / {formatBytes(pipeFlow.status?.bytesTotal)}
+                </span>
+              )}
+            </div>
+          ) : pipeState === 'error' || pipeState === 'cancelled' ? (
+            <div className="rounded-lg bg-rose-500/10 border border-rose-500/35 px-3 py-2.5 flex items-center gap-2 text-xs text-rose-200">
+              <ShieldAlert className="w-4 h-4 shrink-0 text-rose-300" />
+              <span>{pipeFlow.status?.message || pipeFlow.error || '直传已取消或失败'}</span>
             </div>
           ) : (
             <div className="flex flex-col sm:flex-row items-center gap-4">
@@ -377,9 +437,23 @@ export const SyncPairedTab: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => void copy(formatRoomCodeDisplay(pipeRoom)).then((ok) => ok && onToast('房间码已复制'))}
+                      title="复制房间码"
+                      aria-label="复制房间码"
                       className="p-2 rounded-lg bg-ag-elevated hover:bg-ag-hover border border-ag-border text-ag-text"
                     >
                       {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                )}
+                {pipeUri && (
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => void copyUri(pipeUri).then((ok) => ok && onToast('配对链接已复制'))}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-ag-elevated hover:bg-ag-hover border border-ag-border text-[11px] text-ag-text"
+                    >
+                      {copiedUri ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                      复制配对链接
                     </button>
                   </div>
                 )}
@@ -424,8 +498,13 @@ export const SyncPairedTab: React.FC<Props> = ({
         {showBindPanel && (
           <SyncBindPanel
             relay={relay}
-            onClose={() => setShowBindPanel(false)}
+            onBusyChange={setBindBusy}
+            onClose={() => {
+              setBindBusy(false)
+              setShowBindPanel(false)
+            }}
             onDeviceBound={() => {
+              setBindBusy(false)
               setShowBindPanel(false)
               void onRefreshAll()
             }}
