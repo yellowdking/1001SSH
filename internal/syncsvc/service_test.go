@@ -379,12 +379,149 @@ func TestParcelCodecAlwaysTwoPartRoleFallbacksAndBombGuard(t *testing.T) {
 	}
 }
 
+func TestDefaultDisabledRelayGateFailClosedAndUnlockLifecycle(t *testing.T) {
+	if got := sha256.Sum256([]byte("1001xxbox")); got != officialRelayUnlockCodeSHA256 {
+		t.Fatalf("SHA-256 digest mismatch for official unlock code: got %x, table %x", got, officialRelayUnlockCodeSHA256)
+	}
+
+	// Point SYNCTOOL_DEFAULT_RELAY_URI at a TCP accept-counter listener so ANY accidental default dial is caught immediately!
+	var dialHits atomic.Int32
+	trapLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen trap: %v", err)
+	}
+	defer trapLn.Close()
+	go func() {
+		for {
+			conn, aErr := trapLn.Accept()
+			if aErr != nil {
+				return
+			}
+			dialHits.Add(1)
+			_ = conn.Close()
+		}
+	}()
+	trapURI := fmt.Sprintf(
+		"synctool://relay?v=1&u=%s&pin=%s#k=%s",
+		"https%3A%2F%2F"+strings.ReplaceAll(trapLn.Addr().String(), ":", "%3A"),
+		strings.Repeat("ab", 32),
+		strings.Repeat("K", 43),
+	)
+	t.Setenv("SYNCTOOL_DEFAULT_RELAY_URI", trapURI)
+
+	peer := newTestPeer(t, "Fresh-Disabled-Peer")
+	ctx := context.Background()
+
+	// 1. Out-of-the-box overview & status must be mode="disabled", officialUnlocked=false, zero dials.
+	relSt, err := peer.mgr.GetRelayStatus(peer.store)
+	if err != nil || relSt.Mode != "disabled" || relSt.OfficialUnlocked || relSt.Endpoint != "" {
+		t.Fatalf("expected GetRelayStatus disabled, got %+v err=%v", relSt, err)
+	}
+	ov, err := peer.mgr.GetOverview(peer.store)
+	if err != nil || ov.Relay.Mode != "disabled" || ov.Relay.OfficialUnlocked {
+		t.Fatalf("expected GetOverview disabled, got %+v err=%v", ov, err)
+	}
+
+	// 2. WatchInbox and ListInbox while disabled must succeed cleanly with zero network traffic!
+	if err := peer.mgr.StartWatchInbox(ctx, peer.store); err != nil {
+		t.Fatalf("StartWatchInbox while disabled failed: %v", err)
+	}
+	peer.mgr.watchMu.Lock()
+	wd, wc := peer.mgr.watchDesired, peer.mgr.watchCancel
+	peer.mgr.watchMu.Unlock()
+	if !wd || wc != nil {
+		t.Fatalf("expected watchDesired=true and watchCancel=nil while disabled, got desired=%v cancel=%v", wd, wc != nil)
+	}
+	inbox, err := peer.mgr.ListInbox(ctx, peer.store)
+	if err != nil || len(inbox) != 0 {
+		t.Fatalf("expected empty ListInbox without error while disabled, got %+v err=%v", inbox, err)
+	}
+
+	// 3. All active relay operations must fail fast with "未配置同步中继" and ZERO network connections!
+	disabledOps := []struct {
+		name string
+		fn   func() error
+	}{
+		{"TestRelayEmpty", func() error { _, e := peer.mgr.TestRelay(ctx, peer.store, ""); return e }},
+		{"StartDeviceBind", func() error { _, e := peer.mgr.StartDeviceBind(ctx, peer.store, 1, false); return e }},
+		{"AcceptDeviceBindRoom", func() error { _, e := peer.mgr.AcceptDeviceBind(ctx, peer.store, "01AB-9XYZ"); return e }},
+		{"StartOneShotSend", func() error { _, e := peer.mgr.StartOneShotSend(ctx, peer.store, 1, false); return e }},
+		{"StartReceiveRoom", func() error { _, e := peer.mgr.StartReceive(ctx, peer.store, "01AB-9XYZ"); return e }},
+		{"SendToDevice", func() error { _, e := peer.mgr.SendToDevice(ctx, peer.store, strings.Repeat("a1", 16), "auto"); return e }},
+		{"ApplyInboxItem", func() error { _, e := peer.mgr.ApplyInboxItem(ctx, peer.store, "item-1", "merge"); return e }},
+		{"DismissInboxItem", func() error { return peer.mgr.DismissInboxItem(ctx, peer.store, "item-1") }},
+		{"RevokeDevice", func() error { return peer.mgr.RevokeDevice(ctx, peer.store, strings.Repeat("a1", 16)) }},
+	}
+	for _, op := range disabledOps {
+		gotErr := op.fn()
+		if gotErr == nil || gotErr.Error() != "未配置同步中继" {
+			t.Fatalf("%s: expected 未配置同步中继, got %v", op.name, gotErr)
+		}
+	}
+	if _, err := peer.mgr.UnlockOfficialRelay(peer.store, "wrong-code"); err == nil || err.Error() != "口令错误" {
+		t.Fatalf("expected 口令错误 on wrong code, got %v", err)
+	}
+	if hits := dialHits.Load(); hits != 0 {
+		t.Fatalf("CRITICAL: expected 0 network dials while relay mode is disabled, got %d!", hits)
+	}
+
+	// 4. Custom relay TestRelay(rawURI) & SetCustomRelay(rawURI) work WITHOUT unlocking official relay,
+	//    and clearing custom relay transitions back to "disabled" while stopping active WatchInbox stream!
+	customURI := startLiveRelay(t, "disk")
+	if ping, err := peer.mgr.TestRelay(ctx, peer.store, customURI); err != nil || ping.SpoolMode != "disk" {
+		t.Fatalf("TestRelay(customURI) while disabled failed: %+v err=%v", ping, err)
+	}
+	customSt, err := peer.mgr.SetCustomRelay(peer.store, customURI)
+	if err != nil || customSt.Mode != "custom" || customSt.OfficialUnlocked {
+		t.Fatalf("SetCustomRelay(customURI) failed: %+v err=%v", customSt, err)
+	}
+	clearedSt, err := peer.mgr.SetCustomRelay(peer.store, "")
+	if err != nil || clearedSt.Mode != "disabled" || clearedSt.OfficialUnlocked {
+		t.Fatalf("expected SetCustomRelay('') to return to disabled when not unlocked, got %+v err=%v", clearedSt, err)
+	}
+	peer.mgr.watchMu.Lock()
+	wdAfterClear, wcAfterClear := peer.mgr.watchDesired, peer.mgr.watchCancel
+	peer.mgr.watchMu.Unlock()
+	if !wdAfterClear || wcAfterClear != nil {
+		t.Fatalf("expected active watch stream stopped (watchCancel=nil) while keeping watchDesired=true, got desired=%v cancel=%v", wdAfterClear, wcAfterClear != nil)
+	}
+	if hits := dialHits.Load(); hits != 0 {
+		t.Fatalf("expected 0 dials to default trap relay during custom lifecycle, got %d", hits)
+	}
+
+	// 5. Point default env at live relay, set custom relay first, then UnlockOfficialRelay("1001xxbox"):
+	//    must clear custom relay, activate mode="default", and revive WatchInbox!
+	t.Setenv("SYNCTOOL_DEFAULT_RELAY_URI", customURI)
+	if _, err := peer.mgr.SetCustomRelay(peer.store, customURI); err != nil {
+		t.Fatal(err)
+	}
+	unlockedSt, err := peer.mgr.UnlockOfficialRelay(peer.store, "1001xxbox")
+	if err != nil || unlockedSt.Mode != "default" || !unlockedSt.OfficialUnlocked {
+		t.Fatalf("UnlockOfficialRelay('1001xxbox') failed: %+v err=%v", unlockedSt, err)
+	}
+	if customProf, _ := peer.store.SyncKeyStore().GetCustomRelay(); customProf != nil {
+		t.Fatalf("expected UnlockOfficialRelay to clear custom relay, got %+v", customProf)
+	}
+	if ping, err := peer.mgr.TestRelay(ctx, peer.store, ""); err != nil || ping.SpoolMode != "disk" {
+		t.Fatalf("TestRelay('') after unlock failed: %+v err=%v", ping, err)
+	}
+}
+
 func TestLiveRelayE2EOneshotQRAndSASAndPairedSpoolWatchAckRevoke(t *testing.T) {
 	relayURI := startLiveRelay(t, "disk")
 	t.Setenv("SYNCTOOL_DEFAULT_RELAY_URI", relayURI)
 
 	alice := newTestPeer(t, "Alice-PC")
 	bob := newTestPeer(t, "Bob-Laptop")
+	if initOv, err := alice.mgr.GetOverview(alice.store); err != nil || initOv.Relay.Mode != "disabled" {
+		t.Fatalf("expected fresh Alice peer disabled before unlock, got %+v err=%v", initOv, err)
+	}
+	if _, err := alice.mgr.UnlockOfficialRelay(alice.store, "1001xxbox"); err != nil {
+		t.Fatalf("UnlockOfficialRelay Alice failed: %v", err)
+	}
+	if _, err := bob.mgr.UnlockOfficialRelay(bob.store, "1001xxbox"); err != nil {
+		t.Fatalf("UnlockOfficialRelay Bob failed: %v", err)
+	}
 	keyMeta := seedVaultSample(t, alice.store)
 
 	// Ping check & secret redaction verification
@@ -559,6 +696,12 @@ func TestLiveRelaySpoolOffSuggestPipeAndDirectPipeTransfer(t *testing.T) {
 
 	alice := newTestPeer(t, "Alice-NoSpool")
 	bob := newTestPeer(t, "Bob-NoSpool")
+	if _, err := alice.mgr.UnlockOfficialRelay(alice.store, "1001xxbox"); err != nil {
+		t.Fatalf("UnlockOfficialRelay Alice-NoSpool failed: %v", err)
+	}
+	if _, err := bob.mgr.UnlockOfficialRelay(bob.store, "1001xxbox"); err != nil {
+		t.Fatalf("UnlockOfficialRelay Bob-NoSpool failed: %v", err)
+	}
 	seedVaultSample(t, alice.store)
 	ctx := context.Background()
 
@@ -729,6 +872,18 @@ func TestLiveOfficialRelayWhenRequested(t *testing.T) {
 	}
 	defer store.Close()
 	mgr := NewManager(nil, nil)
+	if initOv, err := mgr.GetOverview(store); err != nil || initOv.Relay.Mode != "disabled" || initOv.Relay.OfficialUnlocked {
+		t.Fatalf("expected fresh live_check store to default to disabled, got %+v err=%v", initOv, err)
+	}
+	if _, err := mgr.TestRelay(ctx, store, ""); err == nil || err.Error() != "未配置同步中继" {
+		t.Fatalf("expected TestRelay('') before unlock to fail with 未配置同步中继, got %v", err)
+	}
+	if _, err := mgr.UnlockOfficialRelay(store, "wrong"); err == nil || err.Error() != "口令错误" {
+		t.Fatalf("expected UnlockOfficialRelay('wrong') to fail with 口令错误, got %v", err)
+	}
+	if relSt, err := mgr.UnlockOfficialRelay(store, "1001xxbox"); err != nil || relSt.Mode != "default" || !relSt.OfficialUnlocked {
+		t.Fatalf("UnlockOfficialRelay('1001xxbox') failed: %+v err=%v", relSt, err)
+	}
 	pingInfo, err := mgr.TestRelay(ctx, store, "")
 	if err != nil {
 		t.Fatalf("Manager.TestRelay failed: %v", err)
@@ -962,8 +1117,8 @@ func TestWrappedSynctoolURINormalizationAndWatchAcrossRelayAndLabelSwitch(t *tes
 
 	// StopWatchInbox clears watchDesired so subsequent SetCustomRelay does NOT restart watching.
 	bob.mgr.StopWatchInbox()
-	if _, err := bob.mgr.SetCustomRelay(bob.store, ""); err != nil {
-		t.Fatalf("SetCustomRelay reset failed: %v", err)
+	if resetSt, err := bob.mgr.SetCustomRelay(bob.store, ""); err != nil || resetSt.Mode != "disabled" {
+		t.Fatalf("SetCustomRelay reset failed: %+v err=%v", resetSt, err)
 	}
 	bob.mgr.watchMu.Lock()
 	stillWatching := bob.mgr.watchDesired || bob.mgr.watchCancel != nil
