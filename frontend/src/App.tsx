@@ -46,7 +46,18 @@ export default function App() {
       setCfgM(false)
       setSrvM(false)
       setSyncM(false)
+      return
     }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return
+      if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key === ',') {
+        if (document.querySelector('[role="dialog"]')) return
+        e.preventDefault()
+        setCfgM(true)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
   }, [lockState?.locked])
 
   useLayoutEffect(() => {

@@ -74,7 +74,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = React.memo(({
     setSavingDraft({
       name: ordered[0].length > 28 ? ordered[0].slice(0, 28) + '...' : ordered[0],
       command: ordered.join(' && '),
-      description: commands.length > 1 ? `由 ${commands.length} 条历史命令组合保存` : '来自操作命令历史',
+      description: '',
       category: '常用',
       autoExecute: true,
       pinned: false,
@@ -150,7 +150,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = React.memo(({
   const hasActiveSession = !!activeSessionId
 
   return (
-    <div className={`flex flex-col h-full ${compact ? 'w-[360px] shrink-0 border-l border-ag-border bg-ag-sidebar' : 'flex-1 bg-ag-bg'}`}>
+    <div className={`flex flex-col h-full min-w-0 ${compact ? 'w-full border-l border-ag-border bg-ag-sidebar' : 'flex-1 bg-ag-bg'}`}>
       <div className="px-4 py-3 border-b border-ag-border bg-[#0f1219] space-y-2.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -161,7 +161,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = React.memo(({
           {filtered.length > 0 && <button type="button" onClick={() => void handleClear()} className="text-[11px] text-ag-subtle hover:text-rose-400 transition">清空记录</button>}
         </div>
         <div className="flex items-center gap-2">
-          <div className="relative flex-1">
+          <div className="relative flex-1 min-w-0">
             <Search className="w-3.5 h-3.5 text-ag-subtle absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索历史命令..." className="w-full rounded-lg bg-[#0b0d12] border border-ag-border pl-8 pr-2.5 py-1.5 text-xs text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-emerald-500/50" />
           </div>
