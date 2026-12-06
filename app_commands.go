@@ -91,18 +91,22 @@ func (a *App) DeleteShortcut(id string) error {
 	return store.DeleteShortcut(id)
 }
 
+var bracketedPasteReplacer = strings.NewReplacer(
+	"\x1b[200~", "",
+	"\x1b[201~", "",
+	"\x9b200~", "",
+	"\x9b201~", "",
+)
+
 // stripBracketedPasteMarkers removes bracketed-paste start/end escape sequences
 // (both 7-bit CSI and 8-bit C1) repeatedly until stable so nested payloads cannot
 // reconstruct a breakout sequence.
 func stripBracketedPasteMarkers(s string) string {
-	replacer := strings.NewReplacer(
-		"\x1b[200~", "",
-		"\x1b[201~", "",
-		"\x9b200~", "",
-		"\x9b201~", "",
-	)
+	if !strings.Contains(s, "\x1b[20") && !strings.Contains(s, "\x9b20") {
+		return s
+	}
 	for {
-		next := replacer.Replace(s)
+		next := bracketedPasteReplacer.Replace(s)
 		if next == s {
 			return s
 		}
@@ -282,6 +286,24 @@ func (r *sessionShortcutRunner) cancelAndWait() {
 	r.cancelAndWaitLocked()
 }
 
+func (r *sessionShortcutRunner) isIdle() bool {
+	if !r.mu.TryLock() {
+		return false
+	}
+	defer r.mu.Unlock()
+	if r.done == nil {
+		return r.cancel == nil
+	}
+	select {
+	case <-r.done:
+		r.cancel = nil
+		r.done = nil
+		return true
+	default:
+		return false
+	}
+}
+
 func (r *sessionShortcutRunner) run(
 	ctxDone <-chan struct{},
 	getStopCh func() <-chan struct{},
@@ -352,6 +374,13 @@ func (a *App) getShortcutRunner(sessionID string) *sessionShortcutRunner {
 	if a.shortcutRunners == nil {
 		a.shortcutRunners = make(map[string]*sessionShortcutRunner)
 	}
+	if len(a.shortcutRunners) > 16 {
+		for id, cand := range a.shortcutRunners {
+			if id != sessionID && cand.isIdle() {
+				delete(a.shortcutRunners, id)
+			}
+		}
+	}
 	r, ok := a.shortcutRunners[sessionID]
 	if !ok {
 		r = &sessionShortcutRunner{}
@@ -405,26 +434,36 @@ func (a *App) RunShortcut(sessionID, shortcutID string, execute bool) error {
 	if !ok {
 		return errors.New("快捷命令不存在")
 	}
-	store.IncrementShortcutUse(shortcutID)
+	stopCh := sshMgr.SessionStopCh(sessionID)
+	if stopCh == nil {
+		return errors.New("会话不存在或已断开")
+	}
 
 	var ctxDone <-chan struct{}
 	if ctx != nil {
 		ctxDone = ctx.Done()
 	}
 	runner := a.getShortcutRunner(sessionID)
-	return runner.run(
+	if err := runner.run(
 		ctxDone,
-		func() <-chan struct{} { return sshMgr.SessionStopCh(sessionID) },
+		func() <-chan struct{} { return stopCh },
 		target.Command,
 		execute,
 		func(data string) error { return sshMgr.WriteInput(sessionID, data) },
-	)
+	); err != nil {
+		return err
+	}
+	store.IncrementShortcutUse(shortcutID)
+	return nil
 }
 
 func (a *App) SuggestCommandsForSession(input, serverID, sessionID string) ([]models.CompletionItem, error) {
 	store, sshMgr, _, err := a.readyDeps()
 	if err != nil {
 		return nil, err
+	}
+	if store.IsLocked() {
+		return []models.CompletionItem{}, nil
 	}
 	settings := store.GetSettings()
 	if !settings.AutocompleteEnabled {
