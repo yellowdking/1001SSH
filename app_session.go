@@ -162,6 +162,10 @@ func (a *App) SFTPDownloadFolderDialog(sessionID, remotePath string) (map[string
 	if err != nil || dir == "" {
 		return map[string]any{"cancelled": true}, err
 	}
+	_, sshMgr, _, err = a.unlockedDeps()
+	if err != nil {
+		return nil, err
+	}
 	count, err := sshMgr.SFTPDownloadPacked(sessionID, remotePath, dir)
 	if err != nil {
 		return nil, err
@@ -196,6 +200,9 @@ func (a *App) SFTPUploadFiles(sessionID string, localPaths []string, remoteDir s
 		if strings.TrimSpace(localPath) == "" {
 			continue
 		}
+		if err := a.ensureUnlocked(); err != nil {
+			return uploaded, err
+		}
 		if err := sshMgr.SFTPUpload(sessionID, localPath, remoteDir); err != nil {
 			return uploaded, err
 		}
@@ -217,6 +224,10 @@ func (a *App) SFTPDownloadDialog(sessionID, remotePath string) (string, error) {
 		DefaultFilename: path.Base(remotePath),
 	})
 	if err != nil || savePath == "" {
+		return "", err
+	}
+	_, sshMgr, _, err = a.unlockedDeps()
+	if err != nil {
 		return "", err
 	}
 	if err := sshMgr.SFTPDownload(sessionID, remotePath, savePath); err != nil {
