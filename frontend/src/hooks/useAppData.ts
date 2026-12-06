@@ -50,12 +50,15 @@ export function useAppData(showToast: (text: string, type?: 'info' | 'error') =>
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS)
   const [securityInfo, setSecurityInfo] = useState<VaultSecurityInfo | null>(null)
   const [lockState, setLockState] = useState<VaultLockState | null>(null)
-  const [appVersion, setAppVersion] = useState('2.0.0')
+  const [appVersion, setAppVersion] = useState('2.0.1')
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null)
+  const [initialLoaded, setInitialLoaded] = useState(false)
   const [sessions, setSessions] = useState<SessionInfo[]>([])
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
   const [sftpOpenBySession, setSftpOpenBySession] = useState<Record<string, boolean>>({})
 
+  const mountedRef = useRef(true)
+  const loadSeqRef = useRef(0)
   const closedSessionIdsRef = useRef<Set<string>>(new Set())
   const sessionsRef = useRef<SessionInfo[]>([])
   sessionsRef.current = sessions
@@ -64,14 +67,24 @@ export function useAppData(showToast: (text: string, type?: 'info' | 'error') =>
   const autoOpenSftpRef = useRef(settings.autoOpenSftp)
   autoOpenSftpRef.current = settings.autoOpenSftp
 
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      loadSeqRef.current++
+    }
+  }, [])
+
   const purgeLockedWorkspaceState = useCallback(() => {
     lockedRef.current = true
+    loadSeqRef.current++
     for (const s of sessionsRef.current) {
       closedSessionIdsRef.current.add(s.sessionId)
       discardTerminalBuffer(s.sessionId)
     }
     clearAllTerminalBuffers()
     sessionsRef.current = []
+    setInitialLoaded(false)
     setSessions([])
     setActiveSessionId(null)
     setSftpOpenBySession({})
@@ -88,31 +101,53 @@ export function useAppData(showToast: (text: string, type?: 'info' | 'error') =>
   }, [lockState?.locked, purgeLockedWorkspaceState])
 
   const reloadServers = useCallback(async () => {
-    try { setServers((await api.listServers()) || []) }
-    catch (err) { showToast(`加载服务器列表失败: ${errMsg(err)}`, 'error') }
+    try {
+      const list = await api.listServers()
+      if (!mountedRef.current || lockedRef.current) return
+      setServers(list || [])
+    } catch (err) {
+      if (mountedRef.current && !lockedRef.current) showToast(`加载服务器列表失败: ${errMsg(err)}`, 'error')
+    }
   }, [showToast])
 
   const reloadKeys = useCallback(async () => {
-    try { setSshKeys((await api.listSSHKeys()) || []) }
-    catch (err) { showToast(`加载密钥列表失败: ${errMsg(err)}`, 'error') }
+    try {
+      const list = await api.listSSHKeys()
+      if (!mountedRef.current || lockedRef.current) return
+      setSshKeys(list || [])
+    } catch (err) {
+      if (mountedRef.current && !lockedRef.current) showToast(`加载密钥列表失败: ${errMsg(err)}`, 'error')
+    }
   }, [showToast])
 
   const reloadShortcuts = useCallback(async () => {
-    try { setShortcuts((await api.listShortcuts()) || []) }
-    catch (err) { showToast(`加载快捷命令失败: ${errMsg(err)}`, 'error') }
+    try {
+      const list = await api.listShortcuts()
+      if (!mountedRef.current || lockedRef.current) return
+      setShortcuts(list || [])
+    } catch (err) {
+      if (mountedRef.current && !lockedRef.current) showToast(`加载快捷命令失败: ${errMsg(err)}`, 'error')
+    }
   }, [showToast])
 
   const reloadHistory = useCallback(async () => {
-    try { setHistory((await api.listCommandHistory('', 400)) || []) }
-    catch (err) { showToast(`加载命令历史失败: ${errMsg(err)}`, 'error') }
+    try {
+      const list = await api.listCommandHistory('', 400)
+      if (!mountedRef.current || lockedRef.current) return
+      setHistory(list || [])
+    } catch (err) {
+      if (mountedRef.current && !lockedRef.current) showToast(`加载命令历史失败: ${errMsg(err)}`, 'error')
+    }
   }, [showToast])
 
   const loadAll = useCallback(async () => {
+    const seq = ++loadSeqRef.current
     try {
       const [lock, ver] = await Promise.all([
         api.getVaultLockState().catch(() => null),
         api.getAppVersion().catch(() => ''),
       ])
+      if (!mountedRef.current || seq !== loadSeqRef.current) return
       if (ver) setAppVersion(ver)
       if (lock) {
         lockedRef.current = lock.locked
@@ -130,6 +165,7 @@ export function useAppData(showToast: (text: string, type?: 'info' | 'error') =>
         api.getSettings(),
         api.getVaultSecurityInfo(),
       ])
+      if (!mountedRef.current || lockedRef.current || seq !== loadSeqRef.current) return
       setServers(srvs || [])
       setSshKeys(keys || [])
       setShortcuts(scs || [])
@@ -139,8 +175,11 @@ export function useAppData(showToast: (text: string, type?: 'info' | 'error') =>
         setSettings((prev) => (sameSettings(prev, merged) ? prev : merged))
       }
       if (sec) setSecurityInfo(sec)
+      setInitialLoaded(true)
     } catch (err) {
-      showToast(`加载配置失败: ${errMsg(err)}`, 'error')
+      if (mountedRef.current && !lockedRef.current && seq === loadSeqRef.current) {
+        showToast(`加载配置失败: ${errMsg(err)}`, 'error')
+      }
     }
   }, [purgeLockedWorkspaceState, showToast])
 
@@ -148,13 +187,13 @@ export function useAppData(showToast: (text: string, type?: 'info' | 'error') =>
 
   // Silent startup GitHub update check when enabled
   useEffect(() => {
-    if (!settings.checkUpdatesOnStartup || lockState?.locked) return
+    if (!initialLoaded || !settings.checkUpdatesOnStartup || lockState?.locked) return
     let cancelled = false
     const t = setTimeout(() => {
-      void api.checkForUpdates().then((res) => { if (!cancelled && res) setUpdateInfo(res) }).catch(() => {})
+      void api.checkForUpdates().then((res) => { if (!cancelled && mountedRef.current && !lockedRef.current && res) setUpdateInfo(res) }).catch(() => {})
     }, 2500)
     return () => { cancelled = true; clearTimeout(t) }
-  }, [settings.checkUpdatesOnStartup, lockState?.locked])
+  }, [initialLoaded, settings.checkUpdatesOnStartup, lockState?.locked])
 
   useEffect(() => {
     const unsubStatus = api.onEvent<SessionInfo>('session:status', (info) => {
