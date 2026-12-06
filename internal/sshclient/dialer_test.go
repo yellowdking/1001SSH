@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yellowdking/GravitySSH/internal/models"
 	"github.com/yellowdking/GravitySSH/internal/sshkey"
@@ -23,9 +24,20 @@ import (
 
 func useTempKnownHosts(t *testing.T) string {
 	t.Helper()
-	khPath := filepath.Join(t.TempDir(), ".ssh", "known_hosts")
+	dir := t.TempDir()
+	khPath := filepath.Join(dir, ".ssh", "known_hosts")
 	prev := setKnownHostsPathFunc(func() string { return khPath })
-	t.Cleanup(func() { setKnownHostsPathFunc(prev) })
+	t.Cleanup(func() {
+		knownHostsMu.Lock()
+		setKnownHostsPathFunc(prev)
+		knownHostsMu.Unlock()
+		for range 30 {
+			if os.RemoveAll(dir) == nil {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	})
 	return khPath
 }
 
