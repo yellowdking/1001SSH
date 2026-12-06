@@ -2,7 +2,7 @@
 
 跨平台 SSH 与 SFTP 桌面客户端（Windows & macOS Universal），支持代理/多级跳板机、本地加密保险库、命令补齐与多端同步。
 
-![Release](https://img.shields.io/badge/Release-v2.0.1-10b981?style=flat-square)
+![Release](https://img.shields.io/badge/Release-v2.0.2-10b981?style=flat-square)
 ![Platform](https://img.shields.io/badge/Desktop-Windows%20x64%20%7C%20macOS%20Universal-6366f1?style=flat-square)
 ![Mobile](https://img.shields.io/badge/Mobile-Android%20%7C%20iOS-38bdf8?style=flat-square)
 
@@ -14,7 +14,7 @@
 - **本地加密保险库**：Windows（程序同目录 `gsshconfig\vault.gsv`）与 macOS（`~/Library/Application Support/GravitySSH/gsshconfig/vault.gsv`），支持可选自定义解锁密码与手动锁定。
 - **全平台多端同步（Windows ↔ macOS ↔ Android ↔ iOS）**：
   - 移动端客户端：[GravitySSH-Android](https://github.com/yellowdking/GravitySSH-Android) · [GravitySSH-iOS](https://github.com/yellowdking/GravitySSH-iOS)
-  - 支持已配对设备推送、离线收件箱与扫码/房间码直传；内置官方默认中继，亦支持自建中继：
+  - 支持已配对设备推送、离线收件箱与扫码/房间码直传，支持自建中继：
     ```bash
     docker run --rm -v synctool_data:/data bbplin/synctool:latest init --public-host <公网IP>
     docker run -d --name synctool-relay --restart unless-stopped -p 54843:54843 -e SYNCTOOL_SPOOL_EPHEMERAL_WRAP=true -v synctool_data:/data bbplin/synctool:latest
@@ -22,10 +22,10 @@
 
 ## 下载与运行
 
-前往 **[Releases](https://github.com/yellowdking/GravitySSH/releases)** 下载 `v2.0.1` 对应平台安装包：
+前往 **[Releases](https://github.com/yellowdking/GravitySSH/releases)** 下载 `v2.0.2` 对应平台安装包：
 
-- **Windows 10 / 11 (x64)**：`GravitySSH-v2.0.1-windows-amd64.exe`（单文件便携版，双击即用）或 `GravitySSH-v2.0.1-windows-amd64-portable.zip`。
-- **macOS 11+ (Apple Silicon & Intel Universal)**：`GravitySSH-v2.0.1-darwin-universal.dmg`（打开后将 `GravitySSH.app` 拖入 `Applications`；首次运行若提示未验证开发者，可在终端执行 `xattr -cr /Applications/GravitySSH.app` 或在「系统设置 → 隐私与安全性」中点击仍要打开）。
+- **Windows 10 / 11 (x64)**：`GravitySSH-v2.0.2-windows-amd64.exe`（单文件便携版，双击即用）或 `GravitySSH-v2.0.2-windows-amd64-portable.zip`。
+- **macOS 11+ (Apple Silicon & Intel Universal)**：`GravitySSH-v2.0.2-darwin-universal.dmg`（打开后将 `GravitySSH.app` 拖入 `Applications`；首次运行若提示未验证开发者，可在终端执行 `xattr -cr /Applications/GravitySSH.app` 或在「系统设置 → 隐私与安全性」中点击仍要打开）。
 
 ## 本地开发与构建
 

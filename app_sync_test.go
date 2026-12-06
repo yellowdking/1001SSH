@@ -82,8 +82,11 @@ func TestAppSyncOverviewCustomRelayRedactionAndDeviceLabel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetSyncOverview failed: %v", err)
 	}
-	if len(ov0.LocalDeviceID) != 32 || ov0.Relay.Mode != "default" || ov0.Relay.Endpoint != "https://43.155.231.14:54843" {
-		t.Fatalf("unexpected initial overview: %+v", ov0)
+	if len(ov0.LocalDeviceID) != 32 || ov0.Relay.Mode != "disabled" || ov0.Relay.OfficialUnlocked || ov0.Relay.Endpoint != "" {
+		t.Fatalf("unexpected initial overview (expected disabled out-of-the-box): %+v", ov0)
+	}
+	if _, err := app.TestSyncRelay(""); err == nil || err.Error() != "未配置同步中继" {
+		t.Fatalf("expected TestSyncRelay('') to fail with 未配置同步中继 when disabled, got %v", err)
 	}
 
 	if err := app.SetSyncDeviceLabel("My-Win11-Workstation"); err != nil {
@@ -109,12 +112,12 @@ func TestAppSyncOverviewCustomRelayRedactionAndDeviceLabel(t *testing.T) {
 		t.Fatalf("SetCustomSyncRelay valid failed: %v", err)
 	}
 	rawDTO, _ := json.Marshal(relStatus)
-	if strings.Contains(string(rawDTO), secretKey) || relStatus.Mode != "custom" || !strings.Contains(relStatus.RedactedURI, "#[REDACTED]") {
+	if strings.Contains(string(rawDTO), secretKey) || relStatus.Mode != "custom" || relStatus.OfficialUnlocked || !strings.Contains(relStatus.RedactedURI, "#[REDACTED]") {
 		t.Fatalf("SyncRelayStatus leaked secret or wrong mode: %s", string(rawDTO))
 	}
 
 	ov1, err := app.GetSyncOverview()
-	if err != nil || ov1.LocalDeviceLabel != "My-Win11-Workstation" || ov1.Relay.Mode != "custom" {
+	if err != nil || ov1.LocalDeviceLabel != "My-Win11-Workstation" || ov1.Relay.Mode != "custom" || ov1.Relay.OfficialUnlocked {
 		t.Fatalf("unexpected updated overview: %+v err=%v", ov1, err)
 	}
 	rawOV, _ := json.Marshal(ov1)
@@ -122,10 +125,28 @@ func TestAppSyncOverviewCustomRelayRedactionAndDeviceLabel(t *testing.T) {
 		t.Fatalf("SyncOverview leaked AccessKey: %s", string(rawOV))
 	}
 
-	// Reset custom relay back to default with "".
+	// Clearing custom relay while OfficialUnlocked == false transitions back to "disabled".
+	disabledStatus, err := app.SetCustomSyncRelay("")
+	if err != nil || disabledStatus.Mode != "disabled" || disabledStatus.OfficialUnlocked {
+		t.Fatalf("clear custom relay while locked-gate failed: %+v err=%v", disabledStatus, err)
+	}
+
+	// Wrong unlock passphrase must return "口令错误" without unlocking.
+	if _, err := app.UnlockOfficialSyncRelay("wrong-passphrase"); err == nil || err.Error() != "口令错误" {
+		t.Fatalf("expected 口令错误 on wrong unlock code, got %v", err)
+	}
+	// Correct passphrase unlocks official relay immediately, persists OfficialUnlocked=true, and restores "default" on custom reset.
+	unlockedStatus, err := app.UnlockOfficialSyncRelay(" 1001xxbox ")
+	if err != nil || unlockedStatus.Mode != "default" || !unlockedStatus.OfficialUnlocked || unlockedStatus.Endpoint != "https://43.155.231.14:54843" {
+		t.Fatalf("UnlockOfficialSyncRelay failed: %+v err=%v", unlockedStatus, err)
+	}
+	customAfterUnlock, err := app.SetCustomSyncRelay(validURI)
+	if err != nil || customAfterUnlock.Mode != "custom" || !customAfterUnlock.OfficialUnlocked {
+		t.Fatalf("SetCustomSyncRelay after unlock failed: %+v err=%v", customAfterUnlock, err)
+	}
 	resetStatus, err := app.SetCustomSyncRelay("")
-	if err != nil || resetStatus.Mode != "default" {
-		t.Fatalf("reset custom relay failed: %+v err=%v", resetStatus, err)
+	if err != nil || resetStatus.Mode != "default" || !resetStatus.OfficialUnlocked {
+		t.Fatalf("reset custom relay after unlock failed: %+v err=%v", resetStatus, err)
 	}
 }
 
@@ -216,6 +237,7 @@ func TestLockVaultCancelsShortcutsSyncSessionsAndGatesSessionRPCs(t *testing.T) 
 		{"SFTPCompress", func() error { _, e := app.SFTPCompress("s1", "/tmp", []string{"a"}, "tgz"); return e }},
 		{"SFTPUploadFiles", func() error { _, e := app.SFTPUploadFiles("s1", []string{"a"}, "/tmp"); return e }},
 		{"GetSyncOverview", func() error { _, e := app.GetSyncOverview(); return e }},
+		{"UnlockOfficialSyncRelay", func() error { _, e := app.UnlockOfficialSyncRelay("1001xxbox"); return e }},
 		{"TestSyncRelay", func() error { _, e := app.TestSyncRelay("synctool://relay?v=1&u=https%3A%2F%2F127.0.0.1%3A54843&pin=" + strings.Repeat("a1", 32) + "#k=abc"); return e }},
 		{"ListSyncInbox", func() error { _, e := app.ListSyncInbox(); return e }},
 		{"StartSyncOneShotSend", func() error { _, e := app.StartSyncOneShotSend(1, false); return e }},

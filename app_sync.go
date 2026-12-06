@@ -61,13 +61,22 @@ func (a *App) GetSyncOverview() (models.SyncOverview, error) {
 }
 
 // SetCustomSyncRelay validates and saves a custom synctool://relay URI inside encrypted VaultData.Sync
-// (or resets back to the built-in default relay when rawURI is empty).
+// (or resets back to default/disabled when rawURI is empty).
 func (a *App) SetCustomSyncRelay(rawURI string) (models.SyncRelayStatus, error) {
 	store, _, _, err := a.unlockedDeps()
 	if err != nil {
 		return models.SyncRelayStatus{}, err
 	}
 	return a.syncMgr.SetCustomRelay(store, rawURI)
+}
+
+// UnlockOfficialSyncRelay verifies the unlock passphrase and activates the built-in official relay.
+func (a *App) UnlockOfficialSyncRelay(code string) (models.SyncRelayStatus, error) {
+	store, _, _, err := a.unlockedDeps()
+	if err != nil {
+		return models.SyncRelayStatus{}, err
+	}
+	return a.syncMgr.UnlockOfficialRelay(store, code)
 }
 
 // TestSyncRelay checks TLS 1.3 + SPKI pin + HMAC connectivity and capabilities for rawURI (or active relay when empty).
