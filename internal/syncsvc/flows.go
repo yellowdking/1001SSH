@@ -58,6 +58,15 @@ func isTerminalFlowState(st string) bool {
 	}
 }
 
+func takeFlowPreviewIDLocked(st *models.SyncFlowStatus) string {
+	if st == nil || st.Preview == nil {
+		return ""
+	}
+	id := st.Preview.PreviewID
+	st.Preview = nil
+	return id
+}
+
 func (m *Manager) registerFlow(purpose, role string, mode int, cancel context.CancelFunc) *flowSession {
 	id := uuid.NewString()
 	sess := &flowSession{
@@ -76,6 +85,7 @@ func (m *Manager) registerFlow(purpose, role string, mode int, cancel context.Ca
 		offerCh:      make(chan offerReadyOutcome, 1),
 	}
 
+	var evictedPreviewIDs []string
 	m.flowMu.Lock()
 	for len(m.flows) >= maxTrackedFlows {
 		var oldestID string
@@ -101,13 +111,24 @@ func (m *Manager) registerFlow(purpose, role string, mode int, cancel context.Ca
 		if oldestID == "" {
 			break
 		}
-		if victim := m.flows[oldestID]; victim != nil && victim.cancel != nil {
-			victim.cancel()
+		if victim := m.flows[oldestID]; victim != nil {
+			if victim.cancel != nil {
+				victim.cancel()
+			}
+			victim.mu.Lock()
+			if pid := takeFlowPreviewIDLocked(&victim.status); pid != "" {
+				evictedPreviewIDs = append(evictedPreviewIDs, pid)
+			}
+			victim.mu.Unlock()
 		}
 		delete(m.flows, oldestID)
 	}
 	m.flows[id] = sess
 	m.flowMu.Unlock()
+
+	for _, pid := range evictedPreviewIDs {
+		m.discardPreview(pid)
+	}
 	return sess
 }
 
@@ -171,14 +192,24 @@ func (m *Manager) cancelAllFlows(reason string) {
 		if s.cancel != nil {
 			s.cancel()
 		}
+		var discardID string
 		m.updateFlow(s, func(st *models.SyncFlowStatus) bool {
+			discardID = takeFlowPreviewIDLocked(st)
 			if isTerminalFlowState(st.State) {
+				if st.State == "ready_preview" {
+					st.State = "cancelled"
+					st.Message = reason
+					return true
+				}
 				return false
 			}
 			st.State = "cancelled"
 			st.Message = reason
 			return true
 		})
+		if discardID != "" {
+			m.discardPreview(discardID)
+		}
 	}
 }
 
@@ -250,7 +281,16 @@ func (m *Manager) makeResponderSASConfirmCallback(sess *flowSession, flowCtx con
 }
 
 func (m *Manager) makeProgressCallback(sess *flowSession) func(envelope.TransferEvent) {
+	var (
+		mu       sync.Mutex
+		lastEmit time.Time
+	)
 	return func(ev envelope.TransferEvent) {
+		now := time.Now()
+		mu.Lock()
+		due := lastEmit.IsZero() || now.Sub(lastEmit) >= 50*time.Millisecond
+		mu.Unlock()
+		emitted := false
 		m.updateFlow(sess, func(st *models.SyncFlowStatus) bool {
 			if isTerminalFlowState(st.State) {
 				return false
@@ -259,8 +299,18 @@ func (m *Manager) makeProgressCallback(sess *flowSession) func(envelope.Transfer
 			st.State = "transferring"
 			st.BytesDone = ev.BytesDone
 			st.BytesTotal = ev.BytesTotal
-			return changed || ev.BytesDone == ev.BytesTotal
+			done := ev.BytesTotal > 0 && ev.BytesDone >= ev.BytesTotal
+			if changed || done || due {
+				emitted = true
+				return true
+			}
+			return false
 		})
+		if emitted {
+			mu.Lock()
+			lastEmit = now
+			mu.Unlock()
+		}
 	}
 }
 
@@ -340,7 +390,7 @@ func (m *Manager) SendToDevice(ctx context.Context, store *vault.Store, deviceID
 	if mode != client.DeliveryPipe {
 		defer h.release()
 		defer cleanupParcel()
-		sendCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+		sendCtx, cancel := m.bindOpContext(ctx, 90*time.Second)
 		defer cancel()
 		res, sendErr := cli.SendToDevice(sendCtx, targetID, parcel, client.SendOptions{
 			DeliveryMode: mode,
@@ -363,7 +413,7 @@ func (m *Manager) SendToDevice(ctx context.Context, store *vault.Store, deviceID
 	}
 
 	// Mode A Direct pipe transfer ("pipe")
-	flowCtx, cancelFlow := context.WithTimeout(ctx, time.Duration(defaultFlowTTLSec+30)*time.Second)
+	flowCtx, cancelFlow := m.bindOpContext(ctx, time.Duration(defaultFlowTTLSec+30)*time.Second)
 	sess := m.registerFlow("direct", "initiator", synccrypto.ModeDirect, cancelFlow)
 
 	go func() {
@@ -420,7 +470,7 @@ func (m *Manager) StartDeviceBind(ctx context.Context, store *vault.Store, mode 
 		return models.SyncFlowSession{}, FormatSyncError(err)
 	}
 
-	flowCtx, cancelFlow := context.WithTimeout(ctx, time.Duration(defaultFlowTTLSec+30)*time.Second)
+	flowCtx, cancelFlow := m.bindOpContext(ctx, time.Duration(defaultFlowTTLSec+30)*time.Second)
 	sess := m.registerFlow("pair", "initiator", mode, cancelFlow)
 
 	go func() {
@@ -519,7 +569,7 @@ func (m *Manager) AcceptDeviceBind(ctx context.Context, store *vault.Store, code
 		cli = sharedH.cli
 	}
 
-	flowCtx, cancelFlow := context.WithTimeout(ctx, time.Duration(defaultFlowTTLSec+30)*time.Second)
+	flowCtx, cancelFlow := m.bindOpContext(ctx, time.Duration(defaultFlowTTLSec+30)*time.Second)
 	sess := m.registerFlow("pair", "responder", 0, cancelFlow)
 
 	go func() {
@@ -600,7 +650,7 @@ func (m *Manager) StartOneShotSend(ctx context.Context, store *vault.Store, mode
 		return models.SyncFlowSession{}, FormatSyncError(err)
 	}
 
-	flowCtx, cancelFlow := context.WithTimeout(ctx, time.Duration(defaultFlowTTLSec+60)*time.Second)
+	flowCtx, cancelFlow := m.bindOpContext(ctx, time.Duration(defaultFlowTTLSec+60)*time.Second)
 	sess := m.registerFlow("oneshot", "initiator", mode, cancelFlow)
 
 	go func() {
@@ -678,7 +728,7 @@ func (m *Manager) StartReceive(ctx context.Context, store *vault.Store, codeOrUR
 		cli = sharedH.cli
 	}
 
-	flowCtx, cancelFlow := context.WithTimeout(ctx, time.Duration(defaultFlowTTLSec+60)*time.Second)
+	flowCtx, cancelFlow := m.bindOpContext(ctx, time.Duration(defaultFlowTTLSec+60)*time.Second)
 	sess := m.registerFlow("receive", "responder", 0, cancelFlow)
 
 	go func() {
@@ -805,13 +855,23 @@ func (m *Manager) CancelFlow(sessionID string) error {
 	if sess.cancel != nil {
 		sess.cancel()
 	}
+	var discardID string
 	m.updateFlow(sess, func(st *models.SyncFlowStatus) bool {
+		discardID = takeFlowPreviewIDLocked(st)
 		if isTerminalFlowState(st.State) {
+			if st.State == "ready_preview" {
+				st.State = "cancelled"
+				st.Message = "同步操作已取消"
+				return true
+			}
 			return false
 		}
 		st.State = "cancelled"
 		st.Message = "同步操作已取消"
 		return true
 	})
+	if discardID != "" {
+		m.discardPreview(discardID)
+	}
 	return nil
 }
