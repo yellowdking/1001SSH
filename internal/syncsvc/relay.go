@@ -27,11 +27,11 @@ import (
 	"github.com/yellowdking/synctool/sdk/go/envelope"
 )
 
-// Built-in default VPS2 relay configuration (overridable via -ldflags or SYNCTOOL_DEFAULT_RELAY_URI).
+// Built-in default relay configuration (overridable via -ldflags or SYNCTOOL_DEFAULT_RELAY_URI).
 var (
-	defaultRelayEndpoint  = "https://43.155.231.14:54843"
-	defaultRelaySPKIPin   = "f7757f3863cfd16d6f3c92c36d48d12fc500058f42a8946987056f6263335da8"
-	defaultRelayAccessKey = "vAs_uYp5mZn187h54j6LsFG-0w3b5qtEQif3C5lcTyQ"
+	defaultRelayEndpoint  = "https://62.234.66.51:36125"
+	defaultRelaySPKIPin   = "18f6783428fa59c878547fdd29b5de971c8b67d8ba5c129bcad3234568a32b27"
+	defaultRelayAccessKey = "TdyFyMyOVAIGxkX6c8UYarIMl_lk2G8vgjvZBk9Wzwg"
 
 	// ErrRelayDisabled is returned when no custom relay is configured and the official relay has not been unlocked.
 	ErrRelayDisabled = errors.New("未配置同步中继")
