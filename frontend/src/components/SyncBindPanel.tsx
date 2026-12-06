@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   Check, Clock, Copy, Eye, EyeOff, KeyRound, Link2, Loader2, QrCode, ShieldAlert, X,
 } from 'lucide-react'
@@ -19,12 +19,13 @@ import { SyncSasPrompt } from './SyncSasPrompt'
 
 interface Props {
   relay: SyncRelayStatus | null
+  onBusyChange?: (busy: boolean) => void
   onClose: () => void
   onDeviceBound: (dev?: SyncPairedDevice) => void
   onToast: (msg: string, type?: 'info' | 'error') => void
 }
 
-export const SyncBindPanel: React.FC<Props> = ({ relay, onClose, onDeviceBound, onToast }) => {
+export const SyncBindPanel: React.FC<Props> = ({ relay, onBusyChange, onClose, onDeviceBound, onToast }) => {
   const [roleTab, setRoleTab] = useState<'initiator' | 'responder'>('initiator')
   const [offerMode, setOfferMode] = useState<1 | 2>(1)
   const [includeRelay, setIncludeRelay] = useState(true)
@@ -42,6 +43,14 @@ export const SyncBindPanel: React.FC<Props> = ({ relay, onClose, onDeviceBound, 
       onDeviceBound(st.pairedDevice)
     },
   })
+
+  const bindBusy = flow.starting || flow.submittingSas || flow.confirmingSas || flow.cancelling
+  useEffect(() => {
+    onBusyChange?.(bindBusy)
+    return () => {
+      onBusyChange?.(false)
+    }
+  }, [bindBusy, onBusyChange])
 
   const pairUri = flow.status?.pairUri || flow.session?.pairUri || ''
   const roomCode = flow.status?.roomCode || flow.session?.roomCode || ''
