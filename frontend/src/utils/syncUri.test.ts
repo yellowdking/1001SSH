@@ -35,7 +35,7 @@ describe('syncUri helpers', () => {
     expect(
       formatRelaySummary({
         mode: 'default',
-        endpoint: 'https://43.155.231.14:54843',
+        endpoint: 'https://62.234.66.51:36125',
         redactedUri: 'synctool://relay?v=1#[REDACTED]',
       })
     ).toBe('官方默认中继')
