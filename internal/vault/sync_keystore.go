@@ -704,6 +704,22 @@ func (ks *VaultSyncKeyStore) GetCachedManifest(itemID string) (*envelope.CachedM
 	return nil, nil
 }
 
+const (
+	maxManifestCacheEntries = 512
+	maxCheckpointEntries    = 256
+)
+
+func ramExpiryBefore(expA int64, keyA string, expB int64, keyB string) bool {
+	aPos, bPos := expA > 0, expB > 0
+	if aPos != bPos {
+		return aPos
+	}
+	if expA != expB {
+		return expA < expB
+	}
+	return keyA < keyB
+}
+
 func (ks *VaultSyncKeyStore) PutCachedManifest(entry envelope.CachedManifestEntry) error {
 	if err := ks.checkAccessible(); err != nil {
 		return err
@@ -717,6 +733,25 @@ func (ks *VaultSyncKeyStore) PutCachedManifest(entry envelope.CachedManifestEntr
 	}
 	if entry.ExpiresAt <= 0 || entry.ExpiresAt >= now {
 		ks.manifestCache[entry.ItemID] = entry
+		for len(ks.manifestCache) > maxManifestCacheEntries {
+			var victimID string
+			var victimExp int64
+			hasVictim := false
+			for id, cur := range ks.manifestCache {
+				if id == entry.ItemID {
+					continue
+				}
+				if !hasVictim || ramExpiryBefore(cur.ExpiresAt, id, victimExp, victimID) {
+					victimID = id
+					victimExp = cur.ExpiresAt
+					hasVictim = true
+				}
+			}
+			if !hasVictim {
+				break
+			}
+			delete(ks.manifestCache, victimID)
+		}
 	} else {
 		delete(ks.manifestCache, entry.ItemID)
 	}
@@ -776,8 +811,37 @@ func (ks *VaultSyncKeyStore) PutCheckpoint(cp envelope.TransferCheckpoint) error
 		return err
 	}
 	cp.Key = syncCheckpointKey(cp.Direction, cp.MsgID, cp.PartID)
+	now := time.Now().Unix()
 	ks.ramMu.Lock()
-	ks.checkpoints[cp.Key] = cp
+	for k, existing := range ks.checkpoints {
+		if existing.ExpiresAt > 0 && existing.ExpiresAt < now {
+			delete(ks.checkpoints, k)
+		}
+	}
+	if cp.ExpiresAt <= 0 || cp.ExpiresAt >= now {
+		ks.checkpoints[cp.Key] = cp
+		for len(ks.checkpoints) > maxCheckpointEntries {
+			var victimKey string
+			var victimExp int64
+			hasVictim := false
+			for k, cur := range ks.checkpoints {
+				if k == cp.Key {
+					continue
+				}
+				if !hasVictim || ramExpiryBefore(cur.ExpiresAt, k, victimExp, victimKey) {
+					victimKey = k
+					victimExp = cur.ExpiresAt
+					hasVictim = true
+				}
+			}
+			if !hasVictim {
+				break
+			}
+			delete(ks.checkpoints, victimKey)
+		}
+	} else {
+		delete(ks.checkpoints, cp.Key)
+	}
 	ks.ramMu.Unlock()
 	return nil
 }
