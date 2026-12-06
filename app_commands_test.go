@@ -1,11 +1,15 @@
 package main
 
 import (
+	"fmt"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/yellowdking/GravitySSH/internal/vault"
 )
 
 // Compile-time verification that exported Wails signature stays intact.
@@ -213,4 +217,61 @@ func TestSessionShortcutRunnerCancelsPriorRunWithoutInterleaving(t *testing.T) {
 	if written[len(written)-1] != "r2-2\r" {
 		t.Fatalf("expected r2-2 as final line, got %#v", written)
 	}
+}
+
+func TestRunShortcutDeadSessionDoesNotIncrementUseAndLockedAutocompleteEmpty(t *testing.T) {
+	app, store := newTestAppWithVault(t)
+	scs := store.ListShortcuts()
+	if len(scs) == 0 {
+		t.Fatal("expected default shortcuts")
+	}
+	scID := scs[0].ID
+
+	// Running on a non-existent session must fail WITHOUT bumping UseCount or leaking a runner.
+	if err := app.RunShortcut("dead-session", scID, true); err == nil {
+		t.Fatal("expected error for non-existent session")
+	}
+	if got, ok := store.GetShortcut(scID); !ok || got.UseCount != 0 {
+		t.Fatalf("expected UseCount=0 on failed RunShortcut, got %+v", got)
+	}
+	app.shortcutMu.Lock()
+	runnerCount := len(app.shortcutRunners)
+	app.shortcutMu.Unlock()
+	if runnerCount != 0 {
+		t.Fatalf("expected 0 allocated shortcutRunners for dead session, got %d", runnerCount)
+	}
+
+	// Verify idle runner pruning when > 16 sessions have completed.
+	for i := 0; i < 17; i++ {
+		_ = app.getShortcutRunner(fmt.Sprintf("idle-%d", i))
+	}
+	_ = app.getShortcutRunner("active-now")
+	app.shortcutMu.Lock()
+	afterPrune := len(app.shortcutRunners)
+	app.shortcutMu.Unlock()
+	if afterPrune != 1 {
+		t.Fatalf("expected idle runners pruned down to 1, got %d", afterPrune)
+	}
+
+	// SuggestCommandsForSession must return empty slice when vault is locked.
+	if err := store.SetPassword("", "pw-lock"); err != nil {
+		t.Fatal(err)
+	}
+	vPath := store.LockState().VaultPath
+	_ = store.Close()
+
+	lockedStore, err := vault.Open(vPath, nil)
+	if err != nil || !lockedStore.IsLocked() {
+		t.Fatalf("expected locked store, err=%v", err)
+	}
+	defer lockedStore.Close()
+	app.mu.Lock()
+	app.store = lockedStore
+	app.mu.Unlock()
+
+	items, err := app.SuggestCommandsForSession("dock", "", "")
+	if err != nil || len(items) != 0 {
+		t.Fatalf("expected empty completions while locked, got %d err=%v", len(items), err)
+	}
+	_ = filepath.Clean(vPath)
 }
