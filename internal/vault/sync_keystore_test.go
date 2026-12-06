@@ -103,6 +103,15 @@ func TestVaultSyncKeyStorePersistenceOverwriteSafetyAndLockWipe(t *testing.T) {
 	if err := ks.SetLocalLabel("  Office-Workstation  "); err != nil {
 		t.Fatalf("SetLocalLabel failed: %v", err)
 	}
+	if initUnlocked, err := ks.IsOfficialRelayUnlocked(); err != nil || initUnlocked {
+		t.Fatalf("expected new vault OfficialRelayUnlocked=false, got (%v, %v)", initUnlocked, err)
+	}
+	if err := ks.SetOfficialRelayUnlocked(true); err != nil {
+		t.Fatalf("SetOfficialRelayUnlocked(true) failed: %v", err)
+	}
+	if gotUnlocked, err := ks.IsOfficialRelayUnlocked(); err != nil || !gotUnlocked {
+		t.Fatalf("expected OfficialRelayUnlocked=true, got (%v, %v)", gotUnlocked, err)
+	}
 
 	customProf, err := envelope.ParseRelayURI("synctool://relay?v=1&u=https%3A%2F%2F203.0.113.9%3A54843&pin=" + strings.Repeat("b2", 32) + "#k=" + strings.Repeat("K", 43))
 	if err != nil {
@@ -224,6 +233,10 @@ func TestVaultSyncKeyStorePersistenceOverwriteSafetyAndLockWipe(t *testing.T) {
 	if err != nil || !seenAfterOW {
 		t.Fatalf("overwrite wiped SeenMsgs")
 	}
+	unlockedAfterOW, err := ks.IsOfficialRelayUnlocked()
+	if err != nil || !unlockedAfterOW {
+		t.Fatalf("overwrite wiped OfficialRelayUnlocked: (%v, %v)", unlockedAfterOW, err)
+	}
 
 	// Verify disk file is encrypted and contains zero plaintext sync secrets.
 	diskBytes, err := os.ReadFile(vp)
@@ -250,11 +263,15 @@ func TestVaultSyncKeyStorePersistenceOverwriteSafetyAndLockWipe(t *testing.T) {
 		t.Fatalf("Lock failed: %v", err)
 	}
 	store.mu.RLock()
-	if store.data.Sync.MasterSeedB64U != "" || store.data.Sync.CustomRelay != nil || len(store.data.Sync.Devices) != 0 {
+	if store.data.Sync.MasterSeedB64U != "" || store.data.Sync.OfficialRelayUnlocked || store.data.Sync.CustomRelay != nil || len(store.data.Sync.Devices) != 0 {
 		store.mu.RUnlock()
 		t.Fatalf("clearVaultDataSecrets failed to zero Sync secrets on Lock: %+v", store.data.Sync)
 	}
 	store.mu.RUnlock()
+
+	if _, err := ks.IsOfficialRelayUnlocked(); !envelope.IsCode(err, envelope.ErrCodeKeystoreError) {
+		t.Fatalf("expected ERR_KEYSTORE_ERROR on IsOfficialRelayUnlocked while locked, got %v", err)
+	}
 
 	if _, err := ks.LoadOrCreateMasterSeed(); !envelope.IsCode(err, envelope.ErrCodeKeystoreError) {
 		t.Fatalf("expected ERR_KEYSTORE_ERROR while locked, got %v", err)
@@ -283,6 +300,9 @@ func TestVaultSyncKeyStorePersistenceOverwriteSafetyAndLockWipe(t *testing.T) {
 	restoredLbl, _ := ks.GetLocalLabel()
 	if restoredLbl != "Office-Workstation" {
 		t.Fatalf("expected LocalLabel restored, got %q", restoredLbl)
+	}
+	if restoredUnlocked, err := ks.IsOfficialRelayUnlocked(); err != nil || !restoredUnlocked {
+		t.Fatalf("expected OfficialRelayUnlocked restored on Unlock, got (%v, %v)", restoredUnlocked, err)
 	}
 	if err := ks.RemovePendingTokenDelete("dt_revoked_01"); err != nil {
 		t.Fatalf("RemovePendingTokenDelete failed: %v", err)
