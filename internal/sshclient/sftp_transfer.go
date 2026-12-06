@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -61,6 +62,9 @@ func (m *Manager) finishTransfer(
 // SFTPUpload streams a local file to remoteDir atomically via a hidden temp file + rename
 // (cleaning up the temp file on failure and falling back to in-place only if temp creation/rename fails).
 func (m *Manager) SFTPUpload(sessionID, localPath, remoteDir string) error {
+	if strings.TrimSpace(remoteDir) == "" || strings.ContainsRune(remoteDir, 0) {
+		return fmt.Errorf("无效的远程目录路径")
+	}
 	src, err := os.Open(localPath)
 	if err != nil {
 		return fmt.Errorf("打开本地文件失败: %w", err)
@@ -74,9 +78,12 @@ func (m *Manager) SFTPUpload(sessionID, localPath, remoteDir string) error {
 	if st.IsDir() {
 		return fmt.Errorf("暂不支持直接上传文件夹，请选择文件")
 	}
+	if !st.Mode().IsRegular() {
+		return fmt.Errorf("仅支持上传普通文件")
+	}
 
 	fileName := filepath.Base(localPath)
-	cleanDir := path.Clean(remoteDir)
+	cleanDir := path.Clean(strings.TrimSpace(remoteDir))
 	remotePath := path.Join(cleanDir, fileName)
 	tmpPath := path.Join(cleanDir, fmt.Sprintf(".%s.gssh-tmp-%s", fileName, uuid.NewString()[:8]))
 	prog := models.TransferProgress{
@@ -90,7 +97,7 @@ func (m *Manager) SFTPUpload(sessionID, localPath, remoteDir string) error {
 		Status:     "running",
 	}
 	xferCtx, cancelXfer := context.WithCancel(context.Background())
-	m.registerTransfer(prog.TransferID, cancelXfer)
+	m.registerTransfer(prog.TransferID, sessionID, cancelXfer)
 	defer func() {
 		m.unregisterTransfer(prog.TransferID)
 		cancelXfer()
@@ -194,7 +201,13 @@ func uploadConcurrency(size int64) int {
 
 // SFTPDownload streams a remote file directly to localPath (rebuilding a stale SFTP client on open error).
 func (m *Manager) SFTPDownload(sessionID, remotePath, localPath string) error {
-	cleanRemote := path.Clean(remotePath)
+	if strings.TrimSpace(remotePath) == "" || strings.ContainsRune(remotePath, 0) {
+		return fmt.Errorf("无效的远程文件路径")
+	}
+	cleanRemote := path.Clean(strings.TrimSpace(remotePath))
+	if cleanRemote == "/" || cleanRemote == "." || cleanRemote == ".." {
+		return fmt.Errorf("无效的远程文件路径")
+	}
 	fileName := path.Base(cleanRemote)
 	prog := models.TransferProgress{
 		TransferID: uuid.NewString(),
@@ -206,7 +219,7 @@ func (m *Manager) SFTPDownload(sessionID, remotePath, localPath string) error {
 		Status:     "running",
 	}
 	xferCtx, cancelXfer := context.WithCancel(context.Background())
-	m.registerTransfer(prog.TransferID, cancelXfer)
+	m.registerTransfer(prog.TransferID, sessionID, cancelXfer)
 	defer func() {
 		m.unregisterTransfer(prog.TransferID)
 		cancelXfer()
