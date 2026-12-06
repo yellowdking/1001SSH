@@ -32,7 +32,25 @@ var (
 	defaultRelayEndpoint  = "https://43.155.231.14:54843"
 	defaultRelaySPKIPin   = "f7757f3863cfd16d6f3c92c36d48d12fc500058f42a8946987056f6263335da8"
 	defaultRelayAccessKey = "vAs_uYp5mZn187h54j6LsFG-0w3b5qtEQif3C5lcTyQ"
+
+	// ErrRelayDisabled is returned when no custom relay is configured and the official relay has not been unlocked.
+	ErrRelayDisabled = errors.New("未配置同步中继")
+	// ErrWrongUnlockCode is returned when the 7-tap official relay unlock passphrase does not match.
+	ErrWrongUnlockCode = errors.New("口令错误")
+
+	// SHA-256 digest of the official relay unlock passphrase.
+	officialRelayUnlockCodeSHA256 = [32]byte{
+		0x95, 0xeb, 0xb2, 0xc1, 0x4f, 0x04, 0x38, 0x04,
+		0x63, 0xcf, 0xcb, 0x9a, 0x7d, 0x31, 0x44, 0x2c,
+		0xe5, 0x75, 0x59, 0x2a, 0x1b, 0xe8, 0x59, 0xfd,
+		0xad, 0x90, 0x60, 0x22, 0x2e, 0xe4, 0x73, 0x86,
+	}
 )
+
+func verifyOfficialUnlockCode(code string) bool {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(code)))
+	return subtle.ConstantTimeCompare(sum[:], officialRelayUnlockCodeSHA256[:]) == 1
+}
 
 // BuiltInRelayProfile constructs the built-in default RelayProfile, honoring SYNCTOOL_DEFAULT_RELAY_URI if set.
 func BuiltInRelayProfile() (*envelope.RelayProfile, error) {
@@ -67,7 +85,8 @@ func BuiltInRelayProfile() (*envelope.RelayProfile, error) {
 }
 
 // ResolveActiveRelay returns the user's custom RelayProfile (mode="custom") if configured in VaultSyncKeyStore,
-// otherwise the built-in default RelayProfile (mode="default").
+// the built-in default RelayProfile (mode="default") when OfficialRelayUnlocked is true,
+// or (nil, "disabled", nil) by default so out-of-the-box clients never contact the official relay.
 func ResolveActiveRelay(ks *vault.VaultSyncKeyStore) (*envelope.RelayProfile, string, error) {
 	if ks != nil {
 		custom, err := ks.GetCustomRelay()
@@ -88,12 +107,19 @@ func ResolveActiveRelay(ks *vault.VaultSyncKeyStore) (*envelope.RelayProfile, st
 			}
 			return custom, "custom", nil
 		}
+		unlocked, err := ks.IsOfficialRelayUnlocked()
+		if err != nil {
+			return nil, "", err
+		}
+		if unlocked {
+			def, err := BuiltInRelayProfile()
+			if err != nil {
+				return nil, "", err
+			}
+			return def, "default", nil
+		}
 	}
-	def, err := BuiltInRelayProfile()
-	if err != nil {
-		return nil, "", err
-	}
-	return def, "default", nil
+	return nil, "disabled", nil
 }
 
 // RedactedRelayURI formats a RelayProfile into a displayable synctool://relay URI with #[REDACTED]
@@ -146,9 +172,15 @@ func formatUnixRFC3339(ts int64) string {
 }
 
 // BuildRelayStatus constructs a secret-free SyncRelayStatus DTO for the frontend.
-func BuildRelayStatus(prof *envelope.RelayProfile, mode string, certExpiresAt int64, certRotateRecommended bool) models.SyncRelayStatus {
-	if prof == nil {
-		return models.SyncRelayStatus{Mode: mode}
+func BuildRelayStatus(prof *envelope.RelayProfile, mode string, officialUnlocked bool, certExpiresAt int64, certRotateRecommended bool) models.SyncRelayStatus {
+	if prof == nil || mode == "disabled" {
+		if mode == "" {
+			mode = "disabled"
+		}
+		return models.SyncRelayStatus{
+			Mode:             mode,
+			OfficialUnlocked: officialUnlocked,
+		}
 	}
 	if mode == "" {
 		mode = "default"
@@ -168,6 +200,7 @@ func BuildRelayStatus(prof *envelope.RelayProfile, mode string, certExpiresAt in
 	}
 	return models.SyncRelayStatus{
 		Mode:                  mode,
+		OfficialUnlocked:      officialUnlocked,
 		Endpoint:              prof.Endpoint,
 		RedactedURI:           RedactedRelayURI(prof),
 		RelayID:               prof.RelayID,
