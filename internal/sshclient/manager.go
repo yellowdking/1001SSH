@@ -34,6 +34,11 @@ type sftpInitFlight struct {
 	dialRes *DialResult
 }
 
+type transferEntry struct {
+	sessionID string
+	cancel    context.CancelFunc
+}
+
 type cpuSample struct {
 	total uint64
 	idle  uint64
@@ -90,7 +95,7 @@ type Manager struct {
 	sftpDial          func(sessionID string) (*sftp.Client, error)
 	knownHostsPathFn  func() string
 	transferMu        sync.Mutex
-	transferCancel    map[string]context.CancelFunc
+	transferCancel    map[string]transferEntry
 }
 
 func NewManager(store *vault.Store, events EventSink) *Manager {
@@ -98,19 +103,19 @@ func NewManager(store *vault.Store, events EventSink) *Manager {
 		store:          store,
 		events:         events,
 		sessions:       make(map[string]*sessionState),
-		transferCancel: make(map[string]context.CancelFunc),
+		transferCancel: make(map[string]transferEntry),
 	}
 }
 
-func (m *Manager) registerTransfer(transferID string, cancel context.CancelFunc) {
+func (m *Manager) registerTransfer(transferID, sessionID string, cancel context.CancelFunc) {
 	if m == nil || transferID == "" || cancel == nil {
 		return
 	}
 	m.transferMu.Lock()
 	if m.transferCancel == nil {
-		m.transferCancel = make(map[string]context.CancelFunc)
+		m.transferCancel = make(map[string]transferEntry)
 	}
-	m.transferCancel[transferID] = cancel
+	m.transferCancel[transferID] = transferEntry{sessionID: sessionID, cancel: cancel}
 	m.transferMu.Unlock()
 }
 
@@ -123,6 +128,26 @@ func (m *Manager) unregisterTransfer(transferID string) {
 	m.transferMu.Unlock()
 }
 
+func (m *Manager) cancelSessionTransfers(sessionID string) {
+	if m == nil {
+		return
+	}
+	m.transferMu.Lock()
+	var cancels []context.CancelFunc
+	for id, entry := range m.transferCancel {
+		if sessionID == "" || entry.sessionID == sessionID {
+			if entry.cancel != nil {
+				cancels = append(cancels, entry.cancel)
+			}
+			delete(m.transferCancel, id)
+		}
+	}
+	m.transferMu.Unlock()
+	for _, fn := range cancels {
+		fn()
+	}
+}
+
 // CancelSFTPTransfer cancels an active SFTP upload, download, or packed folder download by transferID.
 func (m *Manager) CancelSFTPTransfer(transferID string) bool {
 	id := strings.TrimSpace(transferID)
@@ -130,12 +155,12 @@ func (m *Manager) CancelSFTPTransfer(transferID string) bool {
 		return false
 	}
 	m.transferMu.Lock()
-	cancel := m.transferCancel[id]
+	entry, ok := m.transferCancel[id]
 	m.transferMu.Unlock()
-	if cancel == nil {
+	if !ok || entry.cancel == nil {
 		return false
 	}
-	cancel()
+	entry.cancel()
 	return true
 }
 
@@ -203,6 +228,9 @@ func (m *Manager) TestConnection(ctx context.Context, req models.ServerSaveReque
 
 	start := time.Now()
 	res, err := DialServer(ctx, cfg, m.store)
+	cfg.Password = ""
+	cfg.Proxy.Password = ""
+	cfg.JumpHost.Password = ""
 	if err != nil {
 		return "", err
 	}
