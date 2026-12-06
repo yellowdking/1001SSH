@@ -67,7 +67,7 @@ func MatchFlags(eff []string, curTok string) []SubcmdSpec {
 
 	used := make(map[string]bool, len(prior))
 	nonFlags := make([]string, 0, len(prior))
-	nonFlags = append(nonFlags, strings.ToLower(prior[0]))
+	nonFlags = append(nonFlags, cmdBase(prior[0]))
 	for i := 1; i < len(prior); i++ {
 		t := prior[i]
 		if strings.HasPrefix(t, "-") {

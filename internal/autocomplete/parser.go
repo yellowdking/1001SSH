@@ -217,8 +217,19 @@ func stripWrappers(toks []Token, endSp bool) []string {
 	return eff
 }
 
+func cmdBase(raw string) string {
+	lo := strings.ToLower(raw)
+	if lo == "" || lo == "." || lo == ".." || strings.HasSuffix(lo, "/") {
+		return lo
+	}
+	if strings.IndexByte(lo, '/') >= 0 {
+		return path.Base(lo)
+	}
+	return lo
+}
+
 func ParseLine(input, cwd, homeDir string) ParsedLine {
-	hp, lo := strings.HasPrefix, strings.ToLower
+	hp := strings.HasPrefix
 	segP, act, toks, endSp := parseActiveSegmentTokens(input)
 	eff := stripWrappers(toks, endSp)
 	p := ParsedLine{SegPrefix: segP, ActiveSeg: act, Tokens: toks, Effective: eff, EndsWithSpace: endSp}
@@ -239,7 +250,7 @@ func ParseLine(input, cwd, homeDir string) ParsedLine {
 	}
 	cmd := ""
 	if len(eff) > 0 {
-		cmd = lo(eff[0])
+		cmd = cmdBase(eff[0])
 	}
 	if len(eff) == 0 || (len(eff) == 1 && !endSp) {
 		if !hp(cur, "./") && !hp(cur, "../") && !hp(cur, "/") && !hp(p.CurTok.Raw, "~/") {

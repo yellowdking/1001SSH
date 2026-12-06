@@ -24,7 +24,7 @@ func suggestFileCandidates(p ParsedLine, input string, entries []models.SFTPFile
 
 	cmd := ""
 	if len(p.Effective) > 0 {
-		cmd = strings.ToLower(p.Effective[0])
+		cmd = cmdBase(p.Effective[0])
 	}
 	isFirstTok := len(p.Effective) == 0 || (len(p.Effective) == 1 && !p.EndsWithSpace)
 	lowerPref := strings.ToLower(p.NamePrefix)

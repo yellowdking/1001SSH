@@ -198,6 +198,38 @@ func isNoisyOrDestructive(cmd string) bool {
 	return false
 }
 
+func asciiHeadPrefix(loQuery string) string {
+	for i := 0; i < len(loQuery); i++ {
+		c := loQuery[i]
+		if c == ' ' || c == '\t' || c >= 0x80 {
+			return loQuery[:i]
+		}
+	}
+	return loQuery
+}
+
+func hasASCIIFoldPrefix(raw, loHead string) bool {
+	if len(loHead) == 0 {
+		return true
+	}
+	if len(raw) < len(loHead) {
+		return false
+	}
+	for i := 0; i < len(loHead); i++ {
+		c := raw[i]
+		if c >= 0x80 {
+			return true
+		}
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != loHead[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func rankHistoryCandidates(p ParsedLine, input, srvID string, history []models.CommandRecord, limit int) []models.CompletionItem {
 	if len(history) == 0 || strings.TrimSpace(p.ActiveSeg) == "" ||
 		(len(p.Effective) == 1 && !p.EndsWithSpace && utf8.RuneCountInString(p.CurTok.Unquoted) < 2 && !p.PathActive) {
@@ -213,11 +245,17 @@ func rankHistoryCandidates(p ParsedLine, input, srvID string, history []models.C
 	}
 	loFull, loSeg, chained := strings.ToLower(fullQ), strings.ToLower(segQ), strings.TrimSpace(p.SegPrefix) != ""
 	loFullRunes, loSegRunes := utf8.RuneCountInString(loFull), utf8.RuneCountInString(loSeg)
+	fullHead := asciiHeadPrefix(loFull)
+	segHead := asciiHeadPrefix(loSeg)
 
 	agg := make(map[string]*histAgg, min(len(history), 32))
 	for i, r := range history {
 		raw := strings.TrimSpace(r.Command)
 		if raw == "" || strings.ContainsAny(raw, "\r\n") || utf8.RuneCountInString(raw) > 160 {
+			continue
+		}
+		// Zero-allocation ASCII head pre-filter before normWS + strings.ToLower.
+		if !hasASCIIFoldPrefix(raw, fullHead) && !(chained && hasASCIIFoldPrefix(raw, segHead)) {
 			continue
 		}
 		norm := normWS(raw)
