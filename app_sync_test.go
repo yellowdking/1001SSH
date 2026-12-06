@@ -137,7 +137,7 @@ func TestAppSyncOverviewCustomRelayRedactionAndDeviceLabel(t *testing.T) {
 	}
 	// Correct passphrase unlocks official relay immediately, persists OfficialUnlocked=true, and restores "default" on custom reset.
 	unlockedStatus, err := app.UnlockOfficialSyncRelay(" 1001xxbox ")
-	if err != nil || unlockedStatus.Mode != "default" || !unlockedStatus.OfficialUnlocked || unlockedStatus.Endpoint != "https://43.155.231.14:54843" {
+	if err != nil || unlockedStatus.Mode != "default" || !unlockedStatus.OfficialUnlocked || unlockedStatus.Endpoint != "https://62.234.66.51:36125" {
 		t.Fatalf("UnlockOfficialSyncRelay failed: %+v err=%v", unlockedStatus, err)
 	}
 	customAfterUnlock, err := app.SetCustomSyncRelay(validURI)
