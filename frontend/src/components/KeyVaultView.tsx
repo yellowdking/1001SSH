@@ -31,10 +31,16 @@ export const KeyVaultView: React.FC<KeyVaultViewProps> = ({ keys, servers, onRef
   const mountedRef = useRef(true)
   const busyRef = useRef(false)
   const quickBusyRef = useRef(false)
+  const deletingIdsRef = useRef<Set<string>>(new Set())
 
   useEffect(() => {
     mountedRef.current = true
-    return () => { mountedRef.current = false }
+    return () => {
+      mountedRef.current = false
+      busyRef.current = false
+      quickBusyRef.current = false
+      deletingIdsRef.current.clear()
+    }
   }, [])
 
   const clearFormFields = () => {
@@ -99,7 +105,7 @@ export const KeyVaultView: React.FC<KeyVaultViewProps> = ({ keys, servers, onRef
         if (!fromImportDrawer && /口令|passphrase/i.test(msg)) {
           clearFormFields()
           setMode('import')
-          onToast('该私钥受口令保护，请在下方填写 Passphrase 后点击「从文件直接导入」', 'error')
+          onToast('私钥受口令保护，请填写私钥口令后重试', 'error')
         } else {
           onToast(msg, 'error')
         }
@@ -110,9 +116,11 @@ export const KeyVaultView: React.FC<KeyVaultViewProps> = ({ keys, servers, onRef
       return
     }
 
+    busyRef.current = true
+    setBusy(true)
     try {
       const res = await api.pickAndReadSSHKeyFile()
-      if (!mountedRef.current || res.cancelled === 'true' || busyRef.current) return
+      if (!mountedRef.current || res.cancelled === 'true') return
       const wasImport = mode === 'import'
       setPassphrase('')
       setPemContent(res.content || '')
@@ -126,6 +134,9 @@ export const KeyVaultView: React.FC<KeyVaultViewProps> = ({ keys, servers, onRef
       setMode('import')
     } catch (err) {
       if (mountedRef.current) onToast(errMsg(err), 'error')
+    } finally {
+      busyRef.current = false
+      if (mountedRef.current) setBusy(false)
     }
   }
 
@@ -168,18 +179,24 @@ export const KeyVaultView: React.FC<KeyVaultViewProps> = ({ keys, servers, onRef
   }
 
   const handleDelete = useCallback(async (k: SSHKeyMeta) => {
+    if (deletingIdsRef.current.has(k.id)) return
     const ok = await confirm({
       title: '删除 SSH 密钥',
       message: `确定要永久删除密钥 "${k.name}" 吗？`,
       confirmLabel: '删除',
     })
-    if (!ok) return
+    if (!ok || !mountedRef.current || deletingIdsRef.current.has(k.id)) return
+    deletingIdsRef.current.add(k.id)
     try {
       await api.deleteSSHKey(k.id)
-      onToast(`已删除密钥 ${k.name}`)
       onRefresh()
+      if (!mountedRef.current) return
+      setDeployKey((prev) => (prev?.id === k.id ? null : prev))
+      onToast(`已删除密钥 ${k.name}`)
     } catch (err) {
-      onToast(errMsg(err), 'error')
+      if (mountedRef.current) onToast(errMsg(err), 'error')
+    } finally {
+      deletingIdsRef.current.delete(k.id)
     }
   }, [confirm, onRefresh, onToast])
 
