@@ -355,7 +355,18 @@ export const ServerModal: React.FC<Props> = ({
           ))}
         </div>
 
-        <form noValidate onSubmit={(e) => void handleSave(e)} className="flex-1 overflow-y-auto p-5 space-y-4">
+        <form
+          noValidate
+          onSubmit={(e) => void handleSave(e)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return
+            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !anyBusy) {
+              e.preventDefault()
+              void handleSave(e)
+            }
+          }}
+          className="flex-1 overflow-y-auto p-5 space-y-4"
+        >
           {tab === 'basic' && (
             <ServerBasicTab
               form={form}
@@ -373,8 +384,8 @@ export const ServerModal: React.FC<Props> = ({
               onGoToKeyVault={() => { void handleGoToKeyVault() }}
             />
           )}
-          {tab === 'proxy' && <ServerProxyTab form={form} editingServer={editingServer} onChange={setForm} />}
-          {tab === 'jump' && <ServerJumpTab form={form} editingServer={editingServer} availableJumpServers={jumpServers} sshKeys={sshKeys} onChange={setForm} />}
+          {tab === 'proxy' && <ServerProxyTab form={form} editingServer={baselineServer} onChange={setForm} />}
+          {tab === 'jump' && <ServerJumpTab form={form} editingServer={baselineServer} availableJumpServers={jumpServers} sshKeys={sshKeys} onChange={setForm} />}
           {tab === 'advanced' && <ServerAdvancedTab form={form} defaultKeepAliveSeconds={defaultKeepAliveSeconds} onChange={setForm} />}
 
           {notice && (

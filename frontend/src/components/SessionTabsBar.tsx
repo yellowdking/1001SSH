@@ -21,7 +21,7 @@ export const SessionTabsBar: React.FC<Props> = React.memo(({
   onCloseSession,
 }) => (
   <div className="h-10 bg-[#0d1017] border-b border-ag-border flex items-center justify-between px-2 gap-2 shrink-0 select-none">
-    <div className="flex items-center gap-1 overflow-x-auto min-w-0 flex-1">
+    <div role="tablist" className="flex items-center gap-1 overflow-x-auto min-w-0 flex-1">
       {sessions.map((sess) => {
         const isSelected = isServersView && activeSessionId === sess.sessionId
         const dotCls =
@@ -33,8 +33,24 @@ export const SessionTabsBar: React.FC<Props> = React.memo(({
         return (
           <div
             key={sess.sessionId}
+            role="tab"
+            tabIndex={0}
+            aria-selected={isSelected}
             onClick={() => onSelectSession(sess.sessionId)}
-            className={`group flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs cursor-pointer transition border shrink-0 max-w-[220px] ${
+            onAuxClick={(e) => {
+              if (e.button === 1) {
+                e.preventDefault()
+                onCloseSession(sess.sessionId)
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.target !== e.currentTarget) return
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                onSelectSession(sess.sessionId)
+              }
+            }}
+            className={`group flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs cursor-pointer transition border shrink-0 max-w-[220px] focus:outline-none focus-visible:ring-1 focus-visible:ring-indigo-500/60 ${
               isSelected
                 ? 'bg-ag-panel border-ag-borderStrong text-ag-text shadow-sm'
                 : 'bg-transparent border-transparent text-ag-muted hover:text-ag-text hover:bg-ag-elevated/60'

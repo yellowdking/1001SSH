@@ -88,10 +88,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleSave = async () => {
     if (savingRef.current || vaultBusyRef.current) return
+    const fallbackKeepAlive =
+      Number.isInteger(settings.defaultKeepAliveSeconds) &&
+      settings.defaultKeepAliveSeconds >= 5 &&
+      settings.defaultKeepAliveSeconds <= 300
+        ? settings.defaultKeepAliveSeconds
+        : 30
+    const sanitizedKeepAlive =
+      Number.isInteger(draft.defaultKeepAliveSeconds) &&
+      draft.defaultKeepAliveSeconds >= 5 &&
+      draft.defaultKeepAliveSeconds <= 300
+        ? draft.defaultKeepAliveSeconds
+        : fallbackKeepAlive
+    const sanitizedFontSize = Number.isFinite(draft.terminalFontSize)
+      ? Math.max(11, Math.min(22, Math.round(draft.terminalFontSize)))
+      : 14
+    const payload: AppSettings = {
+      ...draft,
+      defaultKeepAliveSeconds: sanitizedKeepAlive,
+      terminalFontSize: sanitizedFontSize,
+    }
     savingRef.current = true
     setSaving(true)
     try {
-      const saved = await api.saveSettings(draft)
+      const saved = await api.saveSettings(payload)
       if (!mountedRef.current) return
       onSaved(saved)
       savingRef.current = false
