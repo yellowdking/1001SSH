@@ -136,32 +136,52 @@ func (m *Manager) WriteInput(sessionID, data string) error {
 		return errors.New("终端尚未就绪")
 	}
 	raw := []byte(data)
-	var emitted []string
+	var (
+		emitted   []string
+		paceTimer *time.Timer
+	)
+	stopPaceTimer := func() {
+		if paceTimer != nil {
+			if !paceTimer.Stop() {
+				select {
+				case <-paceTimer.C:
+				default:
+				}
+			}
+		}
+	}
 	sess.writeMu.Lock()
 	for offset := 0; offset < len(raw); {
 		select {
 		case <-stopCh:
+			stopPaceTimer()
 			sess.writeMu.Unlock()
 			return errors.New("会话已断开")
 		default:
 		}
 		end := nextWriteChunkEnd(raw, offset, writeChunkSize)
 		if _, err := stdin.Write(raw[offset:end]); err != nil {
+			stopPaceTimer()
 			sess.writeMu.Unlock()
 			return err
 		}
 		offset = end
 		if offset < len(raw) {
-			timer := time.NewTimer(5 * time.Millisecond)
+			if paceTimer == nil {
+				paceTimer = time.NewTimer(5 * time.Millisecond)
+			} else {
+				paceTimer.Reset(5 * time.Millisecond)
+			}
 			select {
 			case <-stopCh:
-				timer.Stop()
+				stopPaceTimer()
 				sess.writeMu.Unlock()
 				return errors.New("会话已断开")
-			case <-timer.C:
+			case <-paceTimer.C:
 			}
 		}
 	}
+	stopPaceTimer()
 	if rec != nil {
 		emitted = rec.FeedInput(raw)
 	}
@@ -261,6 +281,7 @@ func (m *Manager) Disconnect(sessionID string) {
 		if cancelDial != nil {
 			cancelDial()
 		}
+		m.cancelSessionTransfers(sessionID)
 		m.markDisconnected(sess, "已主动断开连接")
 		sess.bgWg.Wait()
 	}
@@ -274,6 +295,7 @@ func (m *Manager) CloseAll() {
 		delete(m.sessions, id)
 	}
 	m.mu.Unlock()
+	m.cancelSessionTransfers("")
 	for _, s := range all {
 		s.mu.Lock()
 		s.userClosed = true
