@@ -19,7 +19,7 @@ import type { CompletionItem } from '../types'
 import { MAC_TERMINAL_FONT, WIN_TERMINAL_FONT, resolveTerminalFontFamily } from '../components/terminalTheme'
 import { copyToClipboard, readFromClipboard } from '../utils/errors'
 import { api } from '../wailsApi'
-import { attachRightClickPasteGuard, attachTerminalInputHandlers, syncTerminalImeAttrs } from './terminalHandlers'
+import { attachRightClickPasteGuard, attachTerminalImeGuard, attachTerminalInputHandlers, syncTerminalImeAttrs } from './terminalHandlers'
 
 interface WheelDispatchOpts {
   deltaMode?: number
@@ -613,15 +613,63 @@ describe('terminalHandlers & wailsApi file-drop multiplexing', () => {
     expect(resolveTerminalFontFamily('', true)).toBe(MAC_TERMINAL_FONT)
   })
 
-  it('toggles terminal textarea IME attributes cleanly', () => {
+  it('toggles terminal textarea IME attributes cleanly on Windows and skips Windows-only IME/IPC churn on macOS', () => {
     const mock = createMockTerminal()
-    syncTerminalImeAttrs(mock.term, true)
+    syncTerminalImeAttrs(mock.term, true, false)
     expect(mock.attrs.get('inputmode')).toBe('url')
     expect(mock.attrs.get('lang')).toBe('en')
+    expect(mock.attrs.get('autocapitalize')).toBe('off')
     expect(mock.attrs.get('spellcheck')).toBe('false')
 
-    syncTerminalImeAttrs(mock.term, false)
+    syncTerminalImeAttrs(mock.term, false, false)
     expect(mock.attrs.has('inputmode')).toBe(false)
     expect(mock.attrs.has('lang')).toBe(false)
+
+    // macOS: sets autocapitalize/spellcheck=false without inputmode="url"/lang="en" or SwitchTerminalIME IPC
+    syncTerminalImeAttrs(mock.term, true, true)
+    expect(mock.attrs.has('inputmode')).toBe(false)
+    expect(mock.attrs.has('lang')).toBe(false)
+    expect(mock.attrs.get('autocapitalize')).toBe('off')
+    expect(mock.attrs.get('spellcheck')).toBe('false')
+
+    const SwitchTerminalIME = vi.fn().mockResolvedValue(undefined)
+    ;(globalThis as unknown as { window: unknown }).window = {
+      go: { main: { App: { SwitchTerminalIME } } },
+    }
+    const el = { addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as HTMLElement
+    const ime = attachTerminalImeGuard(el, mock.term, () => true, () => true, true)
+    ime.trigger(true)
+    expect(el.addEventListener).not.toHaveBeenCalled()
+    expect(SwitchTerminalIME).not.toHaveBeenCalled()
+    ime.detach()
+  })
+
+  it('binds search to Cmd+F on macOS while passing Ctrl+F (^F) through to terminal', () => {
+    const mock = createMockTerminal({ bufferType: 'normal' })
+    const onOpenSearch = vi.fn()
+    const h = attachTerminalInputHandlers({
+      term: mock.term,
+      enqueueWrite: vi.fn(),
+      pasteText: vi.fn(),
+      suggestionsRef: { current: [] },
+      onOpenSearch,
+      onMoveSelection: vi.fn(),
+      onApplySelected: vi.fn(),
+      onClearSuggestions: vi.fn(),
+      isMac: true,
+    })
+
+    // Ctrl+F on macOS passes through to shell/nano/tmux as ^F
+    const ctrlF = mock.dispatchKey({ key: 'f', ctrlKey: true })
+    expect(ctrlF.res).toBe(true)
+    expect(ctrlF.preventDefault).not.toHaveBeenCalled()
+    expect(onOpenSearch).not.toHaveBeenCalled()
+
+    // Cmd+F on macOS opens search
+    const cmdF = mock.dispatchKey({ key: 'f', metaKey: true })
+    expect(cmdF.res).toBe(false)
+    expect(cmdF.preventDefault).toHaveBeenCalledTimes(1)
+    expect(onOpenSearch).toHaveBeenCalledTimes(1)
+    h.detach()
   })
 })
