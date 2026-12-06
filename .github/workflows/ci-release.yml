@@ -339,7 +339,7 @@ jobs:
           name: GravitySSH ${{ needs.test-and-build.outputs.tag }}
           draft: false
           prerelease: false
-          generate_release_notes: true
+          generate_release_notes: false
           body: |
             ## GravitySSH ${{ needs.test-and-build.outputs.tag }}
 
@@ -350,3 +350,30 @@ jobs:
             dist-release/GravitySSH-v${{ needs.test-and-build.outputs.version }}-windows-amd64-portable.zip
             dist-release/GravitySSH-v${{ needs.test-and-build.outputs.version }}-darwin-universal.dmg
             dist-release/SHA256SUMS.txt
+
+      - name: Purge Legacy Pre-v2.0.3 Releases and Tags
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CURRENT_TAG: ${{ needs.test-and-build.outputs.tag }}
+        run: |
+          if ! gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${CURRENT_TAG}" >/dev/null 2>&1; then
+            echo "Release ${CURRENT_TAG} not found; skipping legacy purge."
+            exit 0
+          fi
+          gh release list --limit 100 --json tagName --jq '.[].tagName' | tr -d '\r' | while IFS= read -r tag; do
+            [ -z "$tag" ] && continue
+            [ "$tag" = "$CURRENT_TAG" ] && continue
+            if [[ "$tag" =~ ^v1\. || "$tag" =~ ^v2\.0\.[0-2]($|-) ]]; then
+              echo "Deleting legacy release and tag: $tag"
+              gh release delete "$tag" --cleanup-tag --yes || true
+            fi
+          done
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/tags" --jq '.[].name' | tr -d '\r' | while IFS= read -r tag; do
+            [ -z "$tag" ] && continue
+            [ "$tag" = "$CURRENT_TAG" ] && continue
+            if [[ "$tag" =~ ^v1\. || "$tag" =~ ^v2\.0\.[0-2]($|-) ]]; then
+              echo "Deleting legacy orphan git tag: $tag"
+              gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${tag}" || true
+            fi
+          done
