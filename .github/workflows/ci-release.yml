@@ -67,7 +67,10 @@ jobs:
 
       - name: Check Version Consistency
         shell: pwsh
-        run: python scripts/sync_version.py --check
+        run: |
+          $ErrorActionPreference = "Stop"
+          python scripts/sync_version.py --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Install Frontend Dependencies
         working-directory: frontend
@@ -84,8 +87,11 @@ jobs:
       - name: Go Vet & Unit Tests (Windows)
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           go vet ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go test -v -count=1 ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Cache Wails CLI
         uses: actions/cache@v4
@@ -96,25 +102,37 @@ jobs:
       - name: Install Wails v2 CLI
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           $goBin = (go env GOPATH) + "\bin"
           echo "$goBin" >> $env:GITHUB_PATH
           if (-not (Test-Path "$goBin\wails.exe")) {
             go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
       - name: Generate Application Icons
         shell: pwsh
-        run: python scripts/gen_icons.py
+        run: |
+          $ErrorActionPreference = "Stop"
+          python scripts/gen_icons.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build Windows Executable (GravitySSH.exe)
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           $v = "${{ steps.ver.outputs.version }}"
           wails build -clean -s -skipbindings -trimpath -ldflags "-s -w -X main.AppVersion=$v"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path "build\bin\GravitySSH.exe")) {
+            Write-Error "Built executable build\bin\GravitySSH.exe not found."
+            exit 1
+          }
 
       - name: Package Windows Portable Artifacts
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           $v = "${{ steps.ver.outputs.version }}"
           New-Item -ItemType Directory -Force -Path dist-release | Out-Null
           $exeName = "GravitySSH-v$v-windows-amd64.exe"
@@ -165,6 +183,9 @@ jobs:
           fi
           echo "version=$VER" >> "$GITHUB_OUTPUT"
 
+      - name: Check Version Consistency
+        run: python3 scripts/sync_version.py --check
+
       - name: Install Frontend Dependencies
         working-directory: frontend
         run: npm install --no-audit --no-fund
@@ -177,13 +198,11 @@ jobs:
         working-directory: frontend
         run: npm run build
 
-      - name: Check Version Consistency
-        run: python3 scripts/sync_version.py --check
-
       - name: Go Vet & Unit Tests (macOS)
         run: |
           go vet ./...
           go test -count=1 ./...
+          go test -race -count=1 .
 
       - name: Cache Wails CLI
         uses: actions/cache@v4
@@ -243,8 +262,10 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Go Race Detector Tests (internal)
-        run: go test -race -count=1 ./internal/...
+      - name: Go Vet & Race Detector Tests (internal)
+        run: |
+          go vet ./internal/...
+          go test -race -count=1 ./internal/...
 
   release:
     needs: [test-and-build, build-macos, test-race]

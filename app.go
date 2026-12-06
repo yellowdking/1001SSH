@@ -400,6 +400,10 @@ func (a *App) ImportSSHKeyFromFile(name, passphrase, comment string) (*models.SS
 	if selected == "" {
 		return nil, nil
 	}
+	store, _, _, err = a.unlockedDeps()
+	if err != nil {
+		return nil, err
+	}
 	return a.importSSHKeyFromPath(store, selected, name, passphrase, comment)
 }
 
@@ -417,6 +421,9 @@ func (a *App) PickAndReadSSHKeyFile() (map[string]string, error) {
 	}
 	if selected == "" {
 		return map[string]string{"cancelled": "true"}, nil
+	}
+	if err := a.ensureUnlocked(); err != nil {
+		return nil, err
 	}
 	content, err := readSSHKeyFileBounded(selected, maxSSHKeyFileSize)
 	if err != nil {
