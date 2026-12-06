@@ -164,3 +164,29 @@ func TestCommandRecorderSuppressesLeadingSpaceSecretsAndAltScreen(t *testing.T) 
 		t.Fatalf("recorded mismatch:\ngot:  %#v\nwant: %#v", recorded, want)
 	}
 }
+
+func TestCommandRecorderBareEscBeforeCSIAndBracketedPaste(t *testing.T) {
+	var recorded []string
+	rec := NewCommandRecorder(func(cmd string) {
+		recorded = append(recorded, cmd)
+	})
+
+	// 1. Standalone ESC followed by Up-arrow (\x1b[A) + Enter must trigger dirtyHist, NOT record "[A".
+	rec.Feed([]byte{0x1b})
+	rec.Feed([]byte("\x1b[A\r"))
+	if len(recorded) != 0 {
+		t.Fatalf("expected bare ESC + Up-arrow not to record '[A', got %#v", recorded)
+	}
+
+	// 2. Standalone ESC followed by bracketed paste (\x1b[200~...\x1b[201~) must enter paste mode cleanly.
+	rec.Feed([]byte{0x1b})
+	rec.Feed([]byte("\x1b[200~echo pasted-ok\x1b[201~\r"))
+
+	// 3. Non-letter ECMA-48 CSI final byte '@' (\x1b[2@) must terminate inEsc without eating next letters.
+	rec.Feed([]byte("\x1b[2@uname -r\r"))
+
+	want := []string{"echo pasted-ok", "uname -r"}
+	if !reflect.DeepEqual(recorded, want) {
+		t.Fatalf("recorded mismatch:\ngot:  %#v\nwant: %#v", recorded, want)
+	}
+}
