@@ -355,25 +355,146 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           CURRENT_TAG: ${{ needs.test-and-build.outputs.tag }}
+          LEGACY_TAG_REGEX: '^(v1\.|v2\.0\.[0-2]($|-))'
         run: |
-          if ! gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${CURRENT_TAG}" >/dev/null 2>&1; then
-            echo "Release ${CURRENT_TAG} not found; skipping legacy purge."
-            exit 0
-          fi
-          gh release list --limit 100 --json tagName --jq '.[].tagName' | tr -d '\r' | while IFS= read -r tag; do
-            [ -z "$tag" ] && continue
-            [ "$tag" = "$CURRENT_TAG" ] && continue
-            if [[ "$tag" =~ ^v1\. || "$tag" =~ ^v2\.0\.[0-2]($|-) ]]; then
-              echo "Deleting legacy release and tag: $tag"
-              gh release delete "$tag" --cleanup-tag --yes || true
-            fi
-          done
-          gh api --paginate "repos/${GITHUB_REPOSITORY}/tags" --jq '.[].name' | tr -d '\r' | while IFS= read -r tag; do
-            [ -z "$tag" ] && continue
-            [ "$tag" = "$CURRENT_TAG" ] && continue
-            if [[ "$tag" =~ ^v1\. || "$tag" =~ ^v2\.0\.[0-2]($|-) ]]; then
-              echo "Deleting legacy orphan git tag: $tag"
-              gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/${tag}" || true
-            fi
-          done
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+          import urllib.parse
+
+          repo = os.environ["GH_REPO"].strip()
+          current_tag = os.environ["CURRENT_TAG"].strip()
+          legacy_re = os.environ["LEGACY_TAG_REGEX"]
+
+          if not current_tag:
+              print("::notice::CURRENT_TAG is empty; skipping legacy purge.")
+              sys.exit(0)
+
+          quoted_current = urllib.parse.quote(current_tag, safe="")
+          chk = subprocess.run(
+              ["gh", "api", f"repos/{repo}/releases/tags/{quoted_current}"],
+              capture_output=True,
+              text=True,
+          )
+          if chk.returncode != 0:
+              print(f"::notice::Release {current_tag} not found in {repo}; skipping legacy purge.")
+              sys.exit(0)
+
+          purged_releases = 0
+          purged_tags = 0
+          errors = []
+
+          rel_res = subprocess.run(
+              [
+                  "gh",
+                  "api",
+                  "--paginate",
+                  f"repos/{repo}/releases?per_page=100",
+                  "--jq",
+                  ".[] | {id: .id, tag: .tag_name} | @json",
+              ],
+              capture_output=True,
+              text=True,
+          )
+          if rel_res.returncode != 0:
+              errors.append(
+                  f"Failed to list releases for {repo} (rc={rel_res.returncode}): {rel_res.stderr.strip()}"
+              )
+          else:
+              for raw_line in rel_res.stdout.splitlines():
+                  line = raw_line.strip()
+                  if not line:
+                      continue
+                  try:
+                      item = json.loads(line)
+                      if isinstance(item, str):
+                          item = json.loads(item)
+                  except json.JSONDecodeError as exc:
+                      errors.append(f"Invalid release JSON line {line!r}: {exc}")
+                      continue
+                  rel_id = item.get("id")
+                  tag = (item.get("tag") or "").strip()
+                  if rel_id is None or not tag or tag == current_tag:
+                      continue
+                  if re.match(legacy_re, tag):
+                      print(f"Deleting legacy release: {tag} (id={rel_id})")
+                      del_rel = subprocess.run(
+                          ["gh", "api", "-X", "DELETE", f"repos/{repo}/releases/{rel_id}"],
+                          capture_output=True,
+                          text=True,
+                      )
+                      if del_rel.returncode == 0:
+                          purged_releases += 1
+                      else:
+                          err_out = f"{del_rel.stderr}\n{del_rel.stdout}"
+                          if "Not Found" not in err_out and "HTTP 404" not in err_out:
+                              errors.append(
+                                  f"Failed to delete release {tag} (id={rel_id}, rc={del_rel.returncode}): "
+                                  f"{del_rel.stderr.strip() or del_rel.stdout.strip()}"
+                              )
+
+          tag_res = subprocess.run(
+              [
+                  "gh",
+                  "api",
+                  "--paginate",
+                  f"repos/{repo}/tags?per_page=100",
+                  "--jq",
+                  ".[] | {tag: .name} | @json",
+              ],
+              capture_output=True,
+              text=True,
+          )
+          if tag_res.returncode != 0:
+              errors.append(
+                  f"Failed to list git tags for {repo} (rc={tag_res.returncode}): {tag_res.stderr.strip()}"
+              )
+          else:
+              for raw_line in tag_res.stdout.splitlines():
+                  line = raw_line.strip()
+                  if not line:
+                      continue
+                  try:
+                      item = json.loads(line)
+                      if isinstance(item, str):
+                          item = json.loads(item)
+                  except json.JSONDecodeError as exc:
+                      errors.append(f"Invalid tag JSON line {line!r}: {exc}")
+                      continue
+                  tag = (item.get("tag") or "").strip()
+                  if not tag or tag == current_tag:
+                      continue
+                  if re.match(legacy_re, tag):
+                      quoted_tag = urllib.parse.quote(tag, safe="")
+                      print(f"Deleting legacy git tag: {tag}")
+                      del_tag = subprocess.run(
+                          ["gh", "api", "-X", "DELETE", f"repos/{repo}/git/refs/tags/{quoted_tag}"],
+                          capture_output=True,
+                          text=True,
+                      )
+                      if del_tag.returncode == 0:
+                          purged_tags += 1
+                      else:
+                          err_out = f"{del_tag.stderr}\n{del_tag.stdout}"
+                          if (
+                              "Reference does not exist" not in err_out
+                              and "Not Found" not in err_out
+                              and "HTTP 404" not in err_out
+                          ):
+                              errors.append(
+                                  f"Failed to delete git tag {tag} (rc={del_tag.returncode}): "
+                                  f"{del_tag.stderr.strip() or del_tag.stdout.strip()}"
+                              )
+
+          print(f"Purge summary: purged_releases={purged_releases}, purged_tags={purged_tags}")
+          if errors:
+              for err in errors:
+                  clean = err.replace("\r", " ").replace("\n", " ")
+                  print(f"::error::{clean}")
+              sys.exit(1)
+          PY
