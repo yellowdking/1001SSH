@@ -26,6 +26,7 @@ func clearVaultDataSecrets(d *models.VaultData) {
 	d.Shortcuts = []models.CommandShortcut{}
 	d.Templates = []models.BuiltinTemplate{}
 	d.History = []models.CommandRecord{}
+	d.Settings.SyncRelayURL = ""
 
 	d.Sync.MasterSeedB64U = ""
 	d.Sync.LocalLabel = ""
@@ -108,7 +109,24 @@ func (s *Store) Lock() error {
 	return nil
 }
 
-// Unlock decrypts a password-protected vault into memory using the user's password.
+func (s *Store) decryptAndDecodeWithKey(raw []byte, password string) (models.VaultData, []byte, []byte, error) {
+	plain, pwSalt, pwKey, err := s.enc.OpenWithPasswordAndKey(raw, password)
+	if err != nil {
+		return models.VaultData{}, nil, nil, err
+	}
+	defer clear(plain)
+
+	var loaded models.VaultData
+	if err := json.Unmarshal(plain, &loaded); err != nil {
+		clear(pwKey)
+		clear(pwSalt)
+		return models.VaultData{}, nil, nil, fmt.Errorf("解析配置文件失败: %w", err)
+	}
+	return loaded, pwSalt, pwKey, nil
+}
+
+// Unlock decrypts a password-protected vault into memory using the user's password,
+// falling back to vault.gsv.bak if vault.gsv is missing or corrupted after an interrupted swap.
 func (s *Store) Unlock(password string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -122,25 +140,62 @@ func (s *Store) Unlock(password string) error {
 		return errors.New("请输入配置解锁密码")
 	}
 
+	bakPath := vaultBackupPath(s.filePath)
+	var (
+		loaded models.VaultData
+		pwSalt []byte
+		pwKey  []byte
+	)
+
 	raw, err := os.ReadFile(s.filePath)
 	if err != nil {
-		return fmt.Errorf("读取配置文件失败: %w", err)
-	}
-	plain, pwSalt, pwKey, err := s.enc.OpenWithPasswordAndKey(raw, password)
-	if err != nil {
-		if errors.Is(err, crypto.ErrWrongPassword) {
-			return errors.New("解锁密码不正确，请重试")
+		if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("读取配置文件失败: %w", err)
 		}
-		return fmt.Errorf("解密配置文件失败: %w", err)
+		bakRaw, bakErr := os.ReadFile(bakPath)
+		if bakErr != nil || len(bakRaw) == 0 {
+			return fmt.Errorf("读取配置文件失败: %w", err)
+		}
+		var decErr error
+		loaded, pwSalt, pwKey, decErr = s.decryptAndDecodeWithKey(bakRaw, password)
+		if decErr != nil {
+			if errors.Is(decErr, crypto.ErrWrongPassword) {
+				return errors.New("解锁密码不正确，请重试")
+			}
+			return fmt.Errorf("解密配置文件失败: %w", decErr)
+		}
+		if renameErr := os.Rename(bakPath, s.filePath); renameErr != nil {
+			if writeErr := writeFileAtomic(s.filePath, bakRaw); writeErr != nil {
+				clear(pwKey)
+				clear(pwSalt)
+				return fmt.Errorf("恢复备份配置文件失败: %w", writeErr)
+			}
+		}
+	} else {
+		var decErr error
+		loaded, pwSalt, pwKey, decErr = s.decryptAndDecodeWithKey(raw, password)
+		if decErr != nil {
+			recovered := false
+			if bakRaw, bakErr := os.ReadFile(bakPath); bakErr == nil && len(bakRaw) > 0 {
+				if bakLoaded, bakSalt, bakKey, bakDecErr := s.decryptAndDecodeWithKey(bakRaw, password); bakDecErr == nil {
+					if writeErr := writeFileAtomic(s.filePath, bakRaw); writeErr != nil {
+						clear(bakKey)
+						clear(bakSalt)
+						return fmt.Errorf("恢复备份配置文件失败: %w", writeErr)
+					}
+					loaded, pwSalt, pwKey = bakLoaded, bakSalt, bakKey
+					recovered = true
+				}
+			}
+			if !recovered {
+				if errors.Is(decErr, crypto.ErrWrongPassword) {
+					return errors.New("解锁密码不正确，请重试")
+				}
+				return fmt.Errorf("解密配置文件失败: %w", decErr)
+			}
+		}
 	}
-	defer clear(plain)
 
-	var loaded models.VaultData
-	if err := json.Unmarshal(plain, &loaded); err != nil {
-		clear(pwKey)
-		clear(pwSalt)
-		return fmt.Errorf("解析配置文件失败: %w", err)
-	}
 	normalizeVault(&loaded)
 	clear(s.pwKey)
 	clear(s.pwSalt)

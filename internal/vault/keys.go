@@ -85,6 +85,12 @@ func (s *Store) ListSSHKeys() []models.SSHKeyMeta {
 func (s *Store) GetSSHKeyInternal(id string) (*models.SSHKeyRecord, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	if s.closed {
+		return nil, errVaultClosed
+	}
+	if s.locked {
+		return nil, errVaultLocked
+	}
 	for _, k := range s.data.SSHKeys {
 		if k.ID == id {
 			cp := k

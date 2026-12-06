@@ -47,8 +47,16 @@ func toServerView(sc models.ServerConfig) models.ServerView {
 		Notes:             sc.Notes,
 		CreatedAt:         sc.CreatedAt,
 		UpdatedAt:         sc.UpdatedAt,
-		LastConnectedAt:   sc.LastConnectedAt,
+		LastConnectedAt:   cloneTimePtr(sc.LastConnectedAt),
 	}
+}
+
+func cloneTimePtr(src *time.Time) *time.Time {
+	if src == nil {
+		return nil
+	}
+	t := *src
+	return &t
 }
 
 func (s *Store) ListServers() []models.ServerView {
@@ -64,9 +72,16 @@ func (s *Store) ListServers() []models.ServerView {
 func (s *Store) GetServerInternal(id string) (*models.ServerConfig, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	if s.closed {
+		return nil, errVaultClosed
+	}
+	if s.locked {
+		return nil, errVaultLocked
+	}
 	for _, srv := range s.data.Servers {
 		if srv.ID == id {
 			cp := srv
+			cp.LastConnectedAt = cloneTimePtr(srv.LastConnectedAt)
 			return &cp, nil
 		}
 	}
