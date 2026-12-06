@@ -40,7 +40,7 @@ func (m *Manager) SFTPDownloadPacked(sessionID, remotePath, localDir string) (in
 
 	dlCtx, cancel := m.sessionExecContext(sessionID, getPackedDownloadTimeout())
 	transferID := uuid.NewString()
-	m.registerTransfer(transferID, cancel)
+	m.registerTransfer(transferID, sessionID, cancel)
 	defer func() {
 		m.unregisterTransfer(transferID)
 		cancel()
