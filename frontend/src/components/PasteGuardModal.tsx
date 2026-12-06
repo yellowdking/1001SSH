@@ -92,6 +92,12 @@ export const PasteGuardModal: React.FC<Props> = ({
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                  e.preventDefault()
+                  if (text) onConfirm(text)
+                  return
+                }
                 insertTabIndent(e, text, setText)
               }}
               className="ag-input font-mono text-xs leading-relaxed whitespace-pre overflow-x-auto resize-y"
