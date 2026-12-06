@@ -972,3 +972,97 @@ func TestWrappedSynctoolURINormalizationAndWatchAcrossRelayAndLabelSwitch(t *tes
 		t.Fatal("expected StopWatchInbox to clear watchDesired across SetCustomRelay")
 	}
 }
+
+func TestPreviewDiscardedOnCancelCloseAllEvictionAndOpDoneAbort(t *testing.T) {
+	var (
+		mu        sync.Mutex
+		discarded []string
+	)
+	mgr := NewManager(nil, nil)
+	mgr.SetPreviewDiscarder(func(previewID string) {
+		mu.Lock()
+		discarded = append(discarded, previewID)
+		mu.Unlock()
+	})
+
+	// 1. CancelFlow on ready_preview wipes staged PreviewID and transitions to cancelled.
+	s1 := mgr.registerFlow("receive", "responder", 0, func() {})
+	mgr.updateFlow(s1, func(st *models.SyncFlowStatus) bool {
+		st.State = "ready_preview"
+		st.Preview = &models.SyncReceivePreview{PreviewID: "pv-cancel"}
+		return false
+	})
+	if err := mgr.CancelFlow(s1.sessionID); err != nil {
+		t.Fatalf("CancelFlow failed: %v", err)
+	}
+	st1, err := mgr.GetFlowStatus(s1.sessionID)
+	if err != nil || st1.State != "cancelled" || st1.Preview != nil {
+		t.Fatalf("expected ready_preview cancelled with nil Preview, got %+v err=%v", st1, err)
+	}
+
+	// 2. Evicting oldest ready_preview flow beyond maxTrackedFlows wipes PreviewID.
+	evictSess := mgr.registerFlow("receive", "responder", 0, func() {})
+	mgr.updateFlow(evictSess, func(st *models.SyncFlowStatus) bool {
+		st.State = "ready_preview"
+		st.Preview = &models.SyncReceivePreview{PreviewID: "pv-evict"}
+		return false
+	})
+	for i := 0; i < maxTrackedFlows; i++ {
+		_ = mgr.registerFlow("oneshot", "initiator", 1, func() {})
+	}
+
+	// 3. CloseAllOnLock wipes remaining ready_preview AND aborts bindOpContext immediately.
+	lockSess := mgr.registerFlow("receive", "responder", 0, func() {})
+	mgr.updateFlow(lockSess, func(st *models.SyncFlowStatus) bool {
+		st.State = "ready_preview"
+		st.Preview = &models.SyncReceivePreview{PreviewID: "pv-lock"}
+		return false
+	})
+	opCtx, opCancel := mgr.bindOpContext(context.Background(), 30*time.Second)
+	defer opCancel()
+
+	mgr.CloseAllOnLock()
+	select {
+	case <-opCtx.Done():
+	default:
+		t.Fatal("expected CloseAllOnLock to cancel bindOpContext immediately")
+	}
+
+	// Fresh bindOpContext after CloseAllOnLock must NOT be pre-cancelled.
+	nextCtx, nextCancel := mgr.bindOpContext(context.Background(), 5*time.Second)
+	defer nextCancel()
+	if nextCtx.Err() != nil {
+		t.Fatalf("expected post-lock rotated opDone open, got %v", nextCtx.Err())
+	}
+
+	mu.Lock()
+	gotDiscarded := append([]string(nil), discarded...)
+	mu.Unlock()
+	for _, wantID := range []string{"pv-cancel", "pv-evict", "pv-lock"} {
+		if !slices.Contains(gotDiscarded, wantID) {
+			t.Fatalf("expected %q discarded, got %v", wantID, gotDiscarded)
+		}
+	}
+
+	// 4. StartWatchInbox when vault is locked fails and resets watchDesired = false.
+	lockedStore, err := vault.Open(filepath.Join(testSyncTempDir(t), "vault.gsv"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lockedStore.Close()
+	if err := lockedStore.SetPassword("", "pw"); err != nil {
+		t.Fatal(err)
+	}
+	if err := lockedStore.Lock(); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.StartWatchInbox(context.Background(), lockedStore); err == nil {
+		t.Fatal("expected StartWatchInbox to fail on locked vault")
+	}
+	mgr.watchMu.Lock()
+	wd := mgr.watchDesired
+	mgr.watchMu.Unlock()
+	if wd {
+		t.Fatal("expected watchDesired reset to false when StartWatchInbox acquireClient fails")
+	}
+}
