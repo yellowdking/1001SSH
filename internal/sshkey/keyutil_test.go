@@ -2,6 +2,7 @@ package sshkey
 
 import (
 	"crypto/rand"
+	"crypto/rsa"
 	"errors"
 	"strings"
 	"testing"
@@ -92,5 +93,36 @@ func TestSanitizeCommentStripsAllControlChars(t *testing.T) {
 	got := SanitizeComment("  alice\x00@host\t\x1b[31m\x7f\u0085\r\nbob  ")
 	if got != "alice@host[31mbob" {
 		t.Fatalf("SanitizeComment = %q, want %q", got, "alice@host[31mbob")
+	}
+}
+
+func TestZeroRSAPrivateKeyWipesAllBigIntLimbs(t *testing.T) {
+	priv, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("rsa.GenerateKey: %v", err)
+	}
+	dLimbs := priv.D.Bits()
+	p0Limbs := priv.Primes[0].Bits()
+	dpLimbs := priv.Precomputed.Dp.Bits()
+	if len(dLimbs) == 0 || len(p0Limbs) == 0 || len(dpLimbs) == 0 {
+		t.Fatal("expected populated RSA private key limbs")
+	}
+
+	zeroRSAPrivateKey(priv)
+
+	for i, w := range dLimbs {
+		if w != 0 {
+			t.Fatalf("priv.D limb %d not zeroed", i)
+		}
+	}
+	for i, w := range p0Limbs {
+		if w != 0 {
+			t.Fatalf("priv.Primes[0] limb %d not zeroed", i)
+		}
+	}
+	for i, w := range dpLimbs {
+		if w != 0 {
+			t.Fatalf("priv.Precomputed.Dp limb %d not zeroed", i)
+		}
 	}
 }
