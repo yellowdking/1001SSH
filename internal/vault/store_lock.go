@@ -31,6 +31,7 @@ func clearVaultDataSecrets(d *models.VaultData) {
 	d.Sync.MasterSeedB64U = ""
 	d.Sync.LocalLabel = ""
 	d.Sync.ReplayWatermarkTS = 0
+	d.Sync.OfficialRelayUnlocked = false
 	if d.Sync.CustomRelay != nil {
 		d.Sync.CustomRelay.AccessKey = ""
 		clear(d.Sync.CustomRelay.SPKIPins)
