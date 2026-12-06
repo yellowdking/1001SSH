@@ -272,3 +272,47 @@ func TestAutocompleteP2Hardening(t *testing.T) {
 		t.Fatalf("splitActiveSegment wrongly split <&0 redirection: pre=%q act=%q", pre, act)
 	}
 }
+
+func TestPathQualifiedCommandsAndHistoryASCIIFoldFastPath(t *testing.T) {
+	// Path-qualified binaries get subcommand, flag, and file-extension boosts while . script.sh stays intact.
+	if dc := sq("/usr/bin/docker c"); len(dc) == 0 || dc[0].Command != "compose" || dc[0].InsertText != "/usr/bin/docker compose " {
+		t.Fatalf("/usr/bin/docker c: %+v", dc)
+	}
+	if nf := sq("sudo /usr/sbin/nginx -"); len(nf) == 0 || nf[0].Command != "-t" || nf[0].InsertText != "sudo /usr/sbin/nginx -t" {
+		t.Fatalf("sudo /usr/sbin/nginx -: %+v", nf)
+	}
+	entries := []models.SFTPFileEntry{
+		{Name: "deploy.sh", Size: 512},
+		{Name: "notes.txt", Size: 512},
+	}
+	dotRes := SuggestWithContext(SuggestRequest{Input: ". ", CWD: "/srv", CWDEntries: entries, Limit: 5})
+	if len(dotRes) == 0 || dotRes[0].Command != "deploy.sh" {
+		t.Fatalf("expected '. ' to keep .sh boost, got %+v", dotRes)
+	}
+
+	// Zero-alloc ASCII fold pre-filter preserves case-insensitive, chained, and UTF-8 history matching.
+	now := time.Now()
+	hist := []models.CommandRecord{
+		{Command: "DOCKER   compose   logs   api-gateway", ServerID: "s1", ExecutedAt: now},
+		{Command: "echo 部署完成", ServerID: "s1", ExecutedAt: now},
+		{Command: "systemctl status caddy", ServerID: "s1", ExecutedAt: now},
+	}
+	caseRes := SuggestWithContext(SuggestRequest{
+		Input: "docker compose logs a", ServerID: "s1", History: hist, IncludeHistory: true, Limit: 8,
+	})
+	foundDockerHist := false
+	for _, it := range caseRes {
+		if it.Source == "history_local" && it.Command == "DOCKER   compose   logs   api-gateway" {
+			foundDockerHist = true
+		}
+	}
+	if !foundDockerHist {
+		t.Fatalf("expected case-insensitive history match for 'docker compose logs a', got %+v", caseRes)
+	}
+	utf8Res := SuggestWithContext(SuggestRequest{
+		Input: "cd /srv && echo 部署", ServerID: "s1", History: hist, IncludeHistory: true, Limit: 5,
+	})
+	if len(utf8Res) == 0 || utf8Res[0].InsertText != "cd /srv && echo 部署完成" {
+		t.Fatalf("expected UTF-8 chained history match, got %+v", utf8Res)
+	}
+}

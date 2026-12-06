@@ -14,6 +14,71 @@ export function isActiveFlowState(state?: SyncFlowState | string): boolean {
   )
 }
 
+export interface SyncFlowGuards {
+  tryBeginStart: () => boolean
+  endStart: () => void
+  tryBeginSasInput: () => boolean
+  endSasInput: () => void
+  tryBeginSasConfirm: () => boolean
+  endSasConfirm: () => void
+  tryBeginCancel: () => boolean
+  endCancel: () => void
+  resetTransient: () => void
+  resetAll: () => void
+}
+
+export function createSyncFlowGuards(): SyncFlowGuards {
+  let starting = false
+  let submittingSas = false
+  let confirmingSas = false
+  let cancelling = false
+
+  return {
+    tryBeginStart: () => {
+      if (starting || cancelling) return false
+      starting = true
+      return true
+    },
+    endStart: () => {
+      starting = false
+    },
+    tryBeginSasInput: () => {
+      if (submittingSas || cancelling) return false
+      submittingSas = true
+      return true
+    },
+    endSasInput: () => {
+      submittingSas = false
+    },
+    tryBeginSasConfirm: () => {
+      if (confirmingSas || cancelling) return false
+      confirmingSas = true
+      return true
+    },
+    endSasConfirm: () => {
+      confirmingSas = false
+    },
+    tryBeginCancel: () => {
+      if (cancelling) return false
+      cancelling = true
+      return true
+    },
+    endCancel: () => {
+      cancelling = false
+    },
+    resetTransient: () => {
+      submittingSas = false
+      confirmingSas = false
+    },
+    resetAll: () => {
+      starting = false
+      submittingSas = false
+      confirmingSas = false
+      cancelling = false
+    },
+  }
+}
+
 interface UseSyncFlowOptions {
   onCompleted?: (status: SyncFlowStatus) => void
   onToast?: (msg: string, type?: 'info' | 'error') => void
@@ -29,6 +94,8 @@ export function useSyncFlow(options?: UseSyncFlowOptions) {
   const [error, setError] = useState('')
 
   const mountedRef = useRef(true)
+  const guardsRef = useRef<SyncFlowGuards | null>(null)
+  if (guardsRef.current === null) guardsRef.current = createSyncFlowGuards()
   const sessionRef = useRef<SyncFlowSession | null>(null)
   sessionRef.current = session
   const statusRef = useRef<SyncFlowStatus | null>(null)
@@ -107,6 +174,7 @@ export function useSyncFlow(options?: UseSyncFlowOptions) {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      guardsRef.current?.resetAll()
       const curSess = sessionRef.current
       const curStatus = statusRef.current
       if (curSess && isActiveFlowState(curStatus?.state ?? curSess.state)) {
@@ -145,6 +213,7 @@ export function useSyncFlow(options?: UseSyncFlowOptions) {
 
   const startFlow = useCallback(
     async (launcher: () => Promise<SyncFlowSession>): Promise<SyncFlowSession | null> => {
+      if (!guardsRef.current?.tryBeginStart()) return null
       setStarting(true)
       setError('')
       const prevSess = sessionRef.current
@@ -168,6 +237,7 @@ export function useSyncFlow(options?: UseSyncFlowOptions) {
         }
         return null
       } finally {
+        guardsRef.current?.endStart()
         if (mountedRef.current) setStarting(false)
       }
     },
@@ -182,6 +252,7 @@ export function useSyncFlow(options?: UseSyncFlowOptions) {
       onToastRef.current?.('请输入完整的 6 位数字安全码', 'error')
       return false
     }
+    if (!guardsRef.current?.tryBeginSasInput()) return false
     setSubmittingSas(true)
     setError('')
     try {
@@ -199,13 +270,14 @@ export function useSyncFlow(options?: UseSyncFlowOptions) {
       if (latest && mountedRef.current) applyIncomingStatus(cur.sessionId, latest)
       return false
     } finally {
+      guardsRef.current?.endSasInput()
       if (mountedRef.current) setSubmittingSas(false)
     }
   }, [applyIncomingStatus])
 
   const confirmSas = useCallback(async (approved: boolean): Promise<boolean> => {
     const cur = sessionRef.current
-    if (!cur) return false
+    if (!cur || !guardsRef.current?.tryBeginSasConfirm()) return false
     setConfirmingSas(true)
     setError('')
     try {
@@ -221,23 +293,27 @@ export function useSyncFlow(options?: UseSyncFlowOptions) {
       }
       return false
     } finally {
+      guardsRef.current?.endSasConfirm()
       if (mountedRef.current) setConfirmingSas(false)
     }
   }, [applyIncomingStatus])
 
   const cancelFlow = useCallback(async () => {
     const cur = sessionRef.current
-    if (!cur) return
+    if (!cur || !guardsRef.current?.tryBeginCancel()) return
     setCancelling(true)
     try {
       await api.cancelSyncFlow(cur.sessionId).catch(() => {})
       if (!mountedRef.current) return
-      sessionRef.current = null
-      statusRef.current = null
-      setSession(null)
-      setStatus(null)
-      setError('')
+      if (sessionRef.current?.sessionId === cur.sessionId) {
+        sessionRef.current = null
+        statusRef.current = null
+        setSession(null)
+        setStatus(null)
+        setError('')
+      }
     } finally {
+      guardsRef.current?.endCancel()
       if (mountedRef.current) setCancelling(false)
     }
   }, [])
@@ -247,8 +323,11 @@ export function useSyncFlow(options?: UseSyncFlowOptions) {
     if (clearPreview && curSt?.preview?.previewId) {
       void api.clearSyncPreview(curSt.preview.previewId).catch(() => {})
     }
+    guardsRef.current?.resetTransient()
     sessionRef.current = null
     statusRef.current = null
+    setSubmittingSas(false)
+    setConfirmingSas(false)
     setSession(null)
     setStatus(null)
     setError('')
