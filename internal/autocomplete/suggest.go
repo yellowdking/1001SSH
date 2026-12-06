@@ -112,7 +112,7 @@ func SuggestWithContext(req SuggestRequest) []models.CompletionItem {
 	// Stage 3: Subcommands
 	if !isFlag && fileHits == 0 && !strings.Contains(cur, "/") && (len(p.Effective) >= 2 || (len(p.Effective) == 1 && p.EndsWithSpace)) {
 		cmdPath := NormalizedCmdPath(p.Effective, p.EndsWithSpace)
-		cat := rootDescByCmd[strings.ToLower(p.Effective[0])]
+		cat := rootDescByCmd[cmdBase(p.Effective[0])]
 		if cat == "" {
 			cat = "命令"
 		}
