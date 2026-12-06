@@ -69,6 +69,9 @@ func (m *Manager) establishSession(ctx context.Context, sess *sessionState, srv 
 	m.sendTerminalText(sessionID, fmt.Sprintf("\x1b[38;5;105m● 正在连接 %s (%s@%s:%d)...\x1b[0m\r\n", srv.Name, srv.Username, srv.Host, defaultPort(srv.Port)))
 
 	dialRes, err := DialServer(ctx, srv, m.store)
+	srv.Password = ""
+	srv.Proxy.Password = ""
+	srv.JumpHost.Password = ""
 	if err != nil {
 		m.failSession(sess, err.Error())
 		return

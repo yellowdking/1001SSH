@@ -98,7 +98,7 @@ func putDirCacheIfGen(s *sessionState, target string, entries []models.SFTPFileE
 	cp := cloneDirEntries(entries)
 	now := time.Now()
 	s.mu.Lock()
-	if s.dirCacheGen == expectedGen {
+	if !s.closed && !s.userClosed && s.dirCacheGen == expectedGen {
 		if s.dirCache == nil {
 			s.dirCache = make(map[string]dirCacheEntry)
 		}
@@ -164,14 +164,20 @@ func (m *Manager) PeekCachedDirEntries(sid, dirPath string) []models.SFTPFileEnt
 		return out
 	}
 	canWarm := !s.closed && !s.userClosed && s.sftpClient != nil
+	if canWarm {
+		s.bgWg.Add(1)
+	}
 	s.mu.Unlock()
 	if canWarm {
 		key := sid + "\x00" + target
 		if _, loaded := m.dirWarmupInFlight.LoadOrStore(key, struct{}{}); !loaded {
 			go func() {
+				defer s.bgWg.Done()
 				defer m.dirWarmupInFlight.Delete(key)
 				_ = m.CachedDirEntries(sid, target)
 			}()
+		} else {
+			s.bgWg.Done()
 		}
 	}
 	return nil
