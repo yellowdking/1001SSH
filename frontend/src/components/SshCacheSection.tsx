@@ -19,18 +19,33 @@ export const SshCacheSection: React.FC<{ onToast: (msg: string, type?: 'info' | 
   const [port, setPort] = useState('')
   const [busyHost, setBusyHost] = useState(false)
   const [busyAll, setBusyAll] = useState(false)
+  const mountedRef = useRef(true)
   const busyHostRef = useRef(false)
   const busyAllRef = useRef(false)
   const { confirm, dialogNode } = useActionDialogs()
 
   const refresh = async () => {
+    if (!mountedRef.current) return
     setLoading(true)
-    try { setInfo(await api.getSshCacheInfo()) }
-    catch (err) { onToast(errMsg(err), 'error') }
-    finally { setLoading(false) }
+    try {
+      const next = await api.getSshCacheInfo()
+      if (mountedRef.current) setInfo(next)
+    } catch (err) {
+      if (mountedRef.current) onToast(errMsg(err), 'error')
+    } finally {
+      if (mountedRef.current) setLoading(false)
+    }
   }
 
-  useEffect(() => { void refresh() }, [])
+  useEffect(() => {
+    mountedRef.current = true
+    void refresh()
+    return () => {
+      mountedRef.current = false
+      busyHostRef.current = false
+      busyAllRef.current = false
+    }
+  }, [])
 
   const handleClearHost = async () => {
     if (busyHostRef.current) return
@@ -51,15 +66,16 @@ export const SshCacheSection: React.FC<{ onToast: (msg: string, type?: 'info' | 
     setBusyHost(true)
     try {
       const res = await api.clearSshHostCache(h, parsedPort)
+      if (!mountedRef.current) return
       onToast(`${h}：${formatCacheClearSummary(res)}`)
       setHost('')
       setPort('')
       await refresh()
     } catch (err) {
-      onToast(errMsg(err), 'error')
+      if (mountedRef.current) onToast(errMsg(err), 'error')
     } finally {
       busyHostRef.current = false
-      setBusyHost(false)
+      if (mountedRef.current) setBusyHost(false)
     }
   }
 
@@ -70,17 +86,19 @@ export const SshCacheSection: React.FC<{ onToast: (msg: string, type?: 'info' | 
       message: '确定清理全部主机指纹与目录缓存吗？',
       confirmLabel: '清理全部',
     })
-    if (!ok || busyAllRef.current) return
+    if (!ok || !mountedRef.current || busyAllRef.current) return
     busyAllRef.current = true
     setBusyAll(true)
     try {
-      onToast(formatCacheClearSummary(await api.clearAllSshCache()))
+      const res = await api.clearAllSshCache()
+      if (!mountedRef.current) return
+      onToast(formatCacheClearSummary(res))
       await refresh()
     } catch (err) {
-      onToast(errMsg(err), 'error')
+      if (mountedRef.current) onToast(errMsg(err), 'error')
     } finally {
       busyAllRef.current = false
-      setBusyAll(false)
+      if (mountedRef.current) setBusyAll(false)
     }
   }
 
@@ -134,18 +152,29 @@ export const SshCacheSection: React.FC<{ onToast: (msg: string, type?: 'info' | 
 
 export const ClearHostCacheButton: React.FC<{ host: string; port: number; onResult: (res: { ok: boolean; text: string }) => void }> = ({ host, port, onResult }) => {
   const [busy, setBusy] = useState(false)
+  const mountedRef = useRef(true)
   const busyRef = useRef(false)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      busyRef.current = false
+    }
+  }, [])
   const run = async () => {
     if (busyRef.current) return
     const h = host.trim()
     if (!h) return
     busyRef.current = true
     setBusy(true)
-    try { onResult({ ok: true, text: formatCacheClearSummary(await api.clearSshHostCache(h, port || 22)) }) }
-    catch (err) { onResult({ ok: false, text: errMsg(err) }) }
-    finally {
+    try {
+      const res = await api.clearSshHostCache(h, port || 22)
+      if (mountedRef.current) onResult({ ok: true, text: formatCacheClearSummary(res) })
+    } catch (err) {
+      if (mountedRef.current) onResult({ ok: false, text: errMsg(err) })
+    } finally {
       busyRef.current = false
-      setBusy(false)
+      if (mountedRef.current) setBusy(false)
     }
   }
   return (

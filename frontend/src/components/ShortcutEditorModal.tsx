@@ -15,7 +15,16 @@ interface Props {
 export const ShortcutEditorModal: React.FC<Props> = ({ open, initial, title, onClose, onSubmit }) => {
   const [draft, setDraft] = useState<Partial<CommandShortcut>>({})
   const [saving, setSaving] = useState(false)
+  const mountedRef = useRef(true)
   const savingRef = useRef(false)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      savingRef.current = false
+    }
+  }, [])
 
   useEffect(() => {
     if (open && initial) {
@@ -36,17 +45,22 @@ export const ShortcutEditorModal: React.FC<Props> = ({ open, initial, title, onC
           .split('\n')
           .filter((l) => l.trim().length > 0).length
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const submitDraft = async () => {
     if (savingRef.current) return
+    if (!(draft.name || '').trim() || !rawCommand.trim()) return
     savingRef.current = true
     setSaving(true)
     try {
       await onSubmit(draft)
     } finally {
       savingRef.current = false
-      setSaving(false)
+      if (mountedRef.current) setSaving(false)
     }
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    await submitDraft()
   }
 
   return (
@@ -91,18 +105,26 @@ export const ShortcutEditorModal: React.FC<Props> = ({ open, initial, title, onC
           <div className="flex items-center justify-between mb-1">
             <label className="text-xs text-ag-muted">命令脚本内容 *</label>
             <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-indigo-500/[0.12] text-indigo-300 border border-indigo-500/20">
-              共 {lineCount} 行命令
+              {lineCount} 行
             </span>
           </div>
           <textarea
             required
             rows={12}
             spellCheck={false}
-            placeholder={'支持粘贴或编写多行命令脚本（每行一条命令，可包含数十行）：\ncd /opt/app\ngit pull\ndocker compose build\ndocker compose up -d\ndocker compose logs --tail=50'}
+            placeholder="cd /opt/app && docker compose up -d"
             className="ag-input font-mono text-xs leading-relaxed min-h-[220px] resize-y"
             value={rawCommand}
             onChange={(e) => setDraft({ ...draft, command: e.target.value })}
-            onKeyDown={(e) => insertTabIndent(e, rawCommand, (next) => setDraft((prev) => ({ ...prev, command: next })))}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return
+              if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                e.preventDefault()
+                void submitDraft()
+                return
+              }
+              insertTabIndent(e, rawCommand, (next) => setDraft((prev) => ({ ...prev, command: next })))
+            }}
           />
         </div>
 
@@ -110,7 +132,7 @@ export const ShortcutEditorModal: React.FC<Props> = ({ open, initial, title, onC
           <label className="block text-xs text-ag-muted mb-1">说明（可选）</label>
           <input
             className="ag-input"
-            placeholder="简述该命令或脚本的用途"
+            placeholder="可选"
             value={draft.description || ''}
             onChange={(e) => setDraft({ ...draft, description: e.target.value })}
           />

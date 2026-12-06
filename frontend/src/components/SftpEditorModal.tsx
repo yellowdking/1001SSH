@@ -18,6 +18,9 @@ export const SftpEditorModal: React.FC<Props> = ({ open, editorToken, remotePath
   const [content, setContent] = useState(initialContent)
   const openRef = useRef(open)
   openRef.current = open
+  const savingRef = useRef(saving)
+  savingRef.current = saving
+  const confirmingCloseRef = useRef(false)
   const prevOpenRef = useRef(false)
   const sessionKey = editorToken !== undefined ? editorToken : remotePath
   const prevSessionKeyRef = useRef<string | number | null>(null)
@@ -40,13 +43,19 @@ export const SftpEditorModal: React.FC<Props> = ({ open, editorToken, remotePath
   const lineCount = content === '' ? 0 : content.replace(/\r\n/g, '\n').split('\n').length
 
   const handleClose = async () => {
+    if (savingRef.current || confirmingCloseRef.current) return
     if (dirty) {
-      const ok = await confirm({
-        title: '放弃未保存的修改',
-        message: '文件有未保存的修改，确定放弃修改并关闭吗？',
-        confirmLabel: '放弃并关闭',
-      })
-      if (!ok || !openRef.current) return
+      confirmingCloseRef.current = true
+      try {
+        const ok = await confirm({
+          title: '放弃未保存的修改',
+          message: '文件有未保存的修改，确定放弃修改并关闭吗？',
+          confirmLabel: '放弃并关闭',
+        })
+        if (!ok || !openRef.current || savingRef.current) return
+      } finally {
+        confirmingCloseRef.current = false
+      }
     }
     onClose()
   }
@@ -75,7 +84,7 @@ export const SftpEditorModal: React.FC<Props> = ({ open, editorToken, remotePath
               {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
               {saving ? '保存中...' : '保存回传'}
             </button>
-            <button type="button" onClick={() => { void handleClose() }} aria-label="关闭文件编辑器" className="p-1.5 rounded-lg hover:bg-ag-hover text-ag-muted hover:text-ag-text">
+            <button type="button" disabled={saving} onClick={() => { void handleClose() }} aria-label="关闭文件编辑器" className="p-1.5 rounded-lg hover:bg-ag-hover text-ag-muted hover:text-ag-text disabled:opacity-40 disabled:cursor-not-allowed">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -85,6 +94,7 @@ export const SftpEditorModal: React.FC<Props> = ({ open, editorToken, remotePath
           value={content}
           onChange={(e) => setContent(e.target.value)}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
               e.preventDefault()
               if (dirty && !saving) void onSave(content)
