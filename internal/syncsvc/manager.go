@@ -66,15 +66,14 @@ func (h *clientHandle) release() {
 	}
 	h.mu.Lock()
 	h.refs--
-	destroy := h.refs == 0 && !h.forceClosed
+	finalRef := h.refs == 0
+	closeCli := finalRef && !h.forceClosed
 	h.mu.Unlock()
-	if destroy {
-		if h.cli != nil {
-			h.cli.Close()
-		}
-		if h.tempDir != "" {
-			_ = os.RemoveAll(h.tempDir)
-		}
+	if closeCli && h.cli != nil {
+		h.cli.Close()
+	}
+	if finalRef && h.tempDir != "" {
+		_ = os.RemoveAll(h.tempDir)
 	}
 }
 
@@ -106,6 +105,8 @@ type Manager struct {
 	discardFn func(previewID string)
 
 	activeHandle *clientHandle
+	opCtx        context.Context
+	opCancel     context.CancelFunc
 
 	certMu     sync.RWMutex
 	certHealth map[string]relayCertHealth
@@ -123,11 +124,58 @@ type Manager struct {
 
 // NewManager creates a new Sync Session Manager.
 func NewManager(emit EventEmitter, stageFn PreviewStager) *Manager {
+	opCtx, opCancel := context.WithCancel(context.Background())
 	return &Manager{
 		emit:       emit,
 		stageFn:    stageFn,
+		opCtx:      opCtx,
+		opCancel:   opCancel,
 		certHealth: make(map[string]relayCertHealth),
 		flows:      make(map[string]*flowSession),
+	}
+}
+
+func (m *Manager) bindOpContext(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
+	baseCtx := context.Background()
+	if m != nil {
+		m.mu.Lock()
+		if m.opCtx != nil {
+			baseCtx = m.opCtx
+		}
+		m.mu.Unlock()
+	}
+	var deadline time.Time
+	if timeout > 0 {
+		deadline = time.Now().Add(timeout)
+	}
+	if parent != nil {
+		if pd, ok := parent.Deadline(); ok && (deadline.IsZero() || pd.Before(deadline)) {
+			deadline = pd
+		}
+	}
+	var (
+		ctx    context.Context
+		cancel context.CancelFunc
+	)
+	if !deadline.IsZero() {
+		ctx, cancel = context.WithDeadline(baseCtx, deadline)
+	} else {
+		ctx, cancel = context.WithCancel(baseCtx)
+	}
+	if parent == nil {
+		return ctx, cancel
+	}
+	if parent.Err() != nil {
+		cancel()
+		return ctx, cancel
+	}
+	if parent.Done() == nil {
+		return ctx, cancel
+	}
+	stopParent := context.AfterFunc(parent, cancel)
+	return ctx, func() {
+		stopParent()
+		cancel()
 	}
 }
 
@@ -322,15 +370,19 @@ func (m *Manager) CloseAllOnLock() {
 	if m == nil {
 		return
 	}
-	m.StopWatchInbox()
-	m.cancelAllFlows("已锁定配置文件，同步已中断")
-
 	m.mu.Lock()
+	if m.opCancel != nil {
+		m.opCancel()
+	}
+	m.opCtx, m.opCancel = context.WithCancel(context.Background())
 	var st *vault.Store
 	if m.activeHandle != nil {
 		st = m.activeHandle.store
 	}
 	m.mu.Unlock()
+
+	m.StopWatchInbox()
+	m.cancelAllFlows("已锁定配置文件，同步已中断")
 
 	m.evictActiveClient(true)
 	if st != nil {
@@ -454,7 +506,7 @@ func (m *Manager) TestRelay(ctx context.Context, store *vault.Store, rawURI stri
 	}
 	defer tmpCli.Close()
 
-	pingCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	pingCtx, cancel := m.bindOpContext(ctx, 12*time.Second)
 	defer cancel()
 
 	pingRes, err := tmpCli.Ping(pingCtx)
