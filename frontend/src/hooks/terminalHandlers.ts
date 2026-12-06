@@ -235,7 +235,10 @@ export function attachTerminalInputHandlers(d: HandlerDeps) {
     if (ev.type !== 'keydown') return true
     if (ev.isComposing || ev.keyCode === 229) return true
     const k = ev.key.toLowerCase()
-    if ((ev.ctrlKey || ev.metaKey) && k === 'f') { ev.preventDefault(); d.onOpenSearch(); return false }
+    const isSearchKey = isMac
+      ? ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && k === 'f'
+      : ev.ctrlKey && !ev.metaKey && !ev.altKey && k === 'f'
+    if (isSearchKey) { ev.preventDefault(); d.onOpenSearch(); return false }
     if (ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey) {
       if (k === 'c') {
         const hasSel = typeof d.term.hasSelection === 'function' ? d.term.hasSelection() : Boolean(d.term.getSelection())
@@ -290,14 +293,14 @@ export function attachTerminalInputHandlers(d: HandlerDeps) {
   }
 }
 
-export function syncTerminalImeAttrs(term: Terminal | null, enabled: boolean) {
+export function syncTerminalImeAttrs(term: Terminal | null, enabled: boolean, isMac = isMacPlatform()) {
   const ta = term?.textarea
   if (!ta) return
-  if (enabled) {
+  ta.setAttribute('autocapitalize', 'off')
+  ta.setAttribute('spellcheck', 'false')
+  if (enabled && !isMac) {
     ta.setAttribute('inputmode', 'url')
     ta.setAttribute('lang', 'en')
-    ta.setAttribute('autocapitalize', 'off')
-    ta.setAttribute('spellcheck', 'false')
   } else {
     ta.removeAttribute('inputmode')
     ta.removeAttribute('lang')
@@ -313,10 +316,17 @@ export function attachTerminalImeGuard(
   el: HTMLElement,
   term: Terminal,
   isActive: () => boolean,
-  isEnabled: () => boolean
+  isEnabled: () => boolean,
+  isMac = isMacPlatform()
 ): TerminalImeGuard {
   const ta = term.textarea
-  syncTerminalImeAttrs(term, isEnabled())
+  syncTerminalImeAttrs(term, isEnabled(), isMac)
+  if (isMac) {
+    return {
+      trigger: () => {},
+      detach: () => {},
+    }
+  }
 
   let lastTrigger = 0
   let retryTimer: ReturnType<typeof setTimeout> | null = null
