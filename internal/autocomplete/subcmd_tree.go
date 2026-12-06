@@ -142,7 +142,7 @@ func collectNonFlags(tokens []string) []string {
 		return nil
 	}
 	parts := make([]string, 0, len(tokens))
-	parts = append(parts, strings.ToLower(tokens[0]))
+	parts = append(parts, cmdBase(tokens[0]))
 	for i := 1; i < len(tokens); i++ {
 		t := tokens[i]
 		if strings.HasPrefix(t, "-") {
