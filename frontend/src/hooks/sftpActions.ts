@@ -40,6 +40,13 @@ function parentDirOf(remotePath: string, fallbackDir: string): string {
 
 export function createSftpActions(d: SftpActionDeps) {
   const lockKey = (path: string) => `${d.sessionId}\0${path}`
+  const dialogKey = (scope: string) => `${d.sessionId}\0dialog\0${scope}`
+  const withDialogLock = async (scope: string, fn: () => Promise<void>) => {
+    const key = dialogKey(scope)
+    if (inFlightPaths.has(key)) return
+    inFlightPaths.add(key)
+    try { await fn() } finally { inFlightPaths.delete(key) }
+  }
   const withBusy = async (path: string, fn: () => Promise<void>) => {
     const key = lockKey(path)
     if (inFlightPaths.has(key)) return
@@ -53,7 +60,7 @@ export function createSftpActions(d: SftpActionDeps) {
   const isCanceledErr = (err: unknown) => errMsg(err).includes('传输已取消')
 
   return {
-    handleUpload: async () => {
+    handleUpload: () => withDialogLock('upload', async () => {
       const dest = d.getCurrentPath()
       try {
         const count = await api.sftpUploadDialog(d.sessionId, dest)
@@ -71,8 +78,8 @@ export function createSftpActions(d: SftpActionDeps) {
         }
         fail('上传失败', err)
       }
-    },
-    handleDownload: async (entry: SFTPFileEntry) => {
+    }),
+    handleDownload: (entry: SFTPFileEntry) => withDialogLock(`download:${entry.path}`, async () => {
       try {
         const saved = await api.sftpDownloadDialog(d.sessionId, entry.path)
         if (saved) d.onToast(`已下载 ${entry.name} → ${saved}`)
@@ -83,7 +90,7 @@ export function createSftpActions(d: SftpActionDeps) {
         }
         fail('下载失败', err)
       }
-    },
+    }),
     handleDownloadFolder: (entry: SFTPFileEntry) => withBusy(entry.path, async () => {
       try {
         const res = await api.sftpDownloadFolderDialog(d.sessionId, entry.path)
@@ -172,11 +179,13 @@ export function createSftpActions(d: SftpActionDeps) {
       const nameErr = validateEntryName(trimmed, '文件夹名称不能为空')
       if (nameErr) { d.onToast(`创建目录失败: ${nameErr}`, 'error'); return }
       const full = baseDir === '/' ? `/${trimmed}` : `${baseDir}/${trimmed}`
-      try {
-        await api.sftpMkdir(d.sessionId, full)
-        d.onToast(`已创建目录 ${trimmed}`)
-        if (d.getCurrentPath() === baseDir) void reload()
-      } catch (err) { fail('创建目录失败', err) }
+      await withBusy(full, async () => {
+        try {
+          await api.sftpMkdir(d.sessionId, full)
+          d.onToast(`已创建目录 ${trimmed}`)
+          if (d.getCurrentPath() === baseDir) void reload()
+        } catch (err) { fail('创建目录失败', err) }
+      })
     },
     handleRename: async (entry: SFTPFileEntry) => {
       if (inFlightPaths.has(lockKey(entry.path))) return
