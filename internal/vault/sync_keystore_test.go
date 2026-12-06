@@ -703,3 +703,71 @@ func TestDeleteSSHKeyDowngradesAuthBothAndMacAppBundlePathGuard(t *testing.T) {
 		t.Fatal("must NEVER create gsshconfig inside GravitySSH.app/Contents/MacOS!")
 	}
 }
+
+func TestManifestCacheAndCheckpointExpiryPruningAndCaps(t *testing.T) {
+	store, err := Open(filepath.Join(testTempDir(t), "vault.gsv"), nil)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer store.Close()
+
+	ks := store.SyncKeyStore()
+	now := time.Now().Unix()
+
+	// Expired checkpoint is discarded on PutCheckpoint; active checkpoints are capped at maxCheckpointEntries.
+	if err := ks.PutCheckpoint(envelope.TransferCheckpoint{
+		Direction: "down",
+		MsgID:     "expired-msg",
+		PartID:    1,
+		ExpiresAt: now - 10,
+	}); err != nil {
+		t.Fatalf("PutCheckpoint expired: %v", err)
+	}
+	if got, _ := ks.GetCheckpoint("down", "expired-msg", 1); got != nil {
+		t.Fatalf("expected expired checkpoint ignored, got %+v", got)
+	}
+
+	for i := 0; i < maxCheckpointEntries+20; i++ {
+		if err := ks.PutCheckpoint(envelope.TransferCheckpoint{
+			Direction: "down",
+			MsgID:     fmt.Sprintf("msg-%04d", i),
+			PartID:    1,
+			ExpiresAt: now + int64(60+i),
+		}); err != nil {
+			t.Fatalf("PutCheckpoint %d: %v", i, err)
+		}
+	}
+	ks.ramMu.Lock()
+	cpLen := len(ks.checkpoints)
+	ks.ramMu.Unlock()
+	if cpLen != maxCheckpointEntries {
+		t.Fatalf("expected checkpoints capped at %d, got %d", maxCheckpointEntries, cpLen)
+	}
+	if oldest, _ := ks.GetCheckpoint("down", "msg-0000", 1); oldest != nil {
+		t.Fatalf("expected earliest-expiring checkpoint evicted, got %+v", oldest)
+	}
+	if newest, _ := ks.GetCheckpoint("down", fmt.Sprintf("msg-%04d", maxCheckpointEntries+19), 1); newest == nil {
+		t.Fatal("expected newest checkpoint retained")
+	}
+
+	for i := 0; i < maxManifestCacheEntries+20; i++ {
+		if err := ks.PutCachedManifest(envelope.CachedManifestEntry{
+			ItemID:    fmt.Sprintf("item-%04d", i),
+			ExpiresAt: now + int64(60+i),
+		}); err != nil {
+			t.Fatalf("PutCachedManifest %d: %v", i, err)
+		}
+	}
+	ks.ramMu.Lock()
+	mcLen := len(ks.manifestCache)
+	ks.ramMu.Unlock()
+	if mcLen != maxManifestCacheEntries {
+		t.Fatalf("expected manifestCache capped at %d, got %d", maxManifestCacheEntries, mcLen)
+	}
+	if oldestM, _ := ks.GetCachedManifest("item-0000"); oldestM != nil {
+		t.Fatalf("expected earliest-expiring manifest evicted, got %+v", oldestM)
+	}
+	if newestM, _ := ks.GetCachedManifest(fmt.Sprintf("item-%04d", maxManifestCacheEntries+19)); newestM == nil {
+		t.Fatal("expected newest manifest retained")
+	}
+}
