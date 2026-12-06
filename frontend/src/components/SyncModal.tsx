@@ -250,6 +250,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({ open, onClose, onSynced, o
           </div>
           <div className={tab === 'receive' ? '' : 'hidden'}>
             <SyncReceiveTab
+              active={tab === 'receive'}
               onBusyChange={handleReceiveBusyChange}
               onSynced={onSynced}
               onToast={onToast}
