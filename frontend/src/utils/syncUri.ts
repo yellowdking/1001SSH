@@ -6,10 +6,34 @@ export function redactSyncUri(raw: string): string {
   return idx >= 0 ? `${trimmed.slice(0, idx)}#[REDACTED]` : trimmed
 }
 
+export interface UnlockTapState {
+  count: number
+  lastTapTs: number
+  triggered: boolean
+}
+
+export function advanceUnlockTap(
+  prevCount: number,
+  prevTs: number,
+  nowTs: number,
+  windowMs = 3000,
+  targetTaps = 7
+): UnlockTapState {
+  const withinWindow = prevCount > 0 && nowTs >= prevTs && nowTs - prevTs <= windowMs
+  const nextCount = withinWindow ? prevCount + 1 : 1
+  if (nextCount >= targetTaps) {
+    return { count: 0, lastTapTs: 0, triggered: true }
+  }
+  return { count: nextCount, lastTapTs: nowTs, triggered: false }
+}
+
 export function formatRelaySummary(
   relay?: { mode?: string; endpoint?: string; redactedUri?: string } | null
 ): string {
-  if (relay?.mode === 'custom') {
+  if (!relay || relay.mode === 'disabled' || !relay.mode) {
+    return '未配置'
+  }
+  if (relay.mode === 'custom') {
     return relay.endpoint?.trim() || redactSyncUri(relay.redactedUri || '') || '自定义中继'
   }
   return '官方默认中继'

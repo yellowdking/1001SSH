@@ -1,5 +1,6 @@
 export interface SyncRelayStatus {
-  mode: 'default' | 'custom'
+  mode: 'disabled' | 'default' | 'custom'
+  officialUnlocked: boolean
   endpoint: string
   redactedUri: string
   relayId: string

@@ -13,6 +13,7 @@ import { callGo } from './wailsSftpApi'
 export const syncApi = {
   getSyncOverview: () => callGo<SyncOverview>('GetSyncOverview'),
   setCustomSyncRelay: (rawUri: string) => callGo<SyncRelayStatus>('SetCustomSyncRelay', rawUri),
+  unlockOfficialSyncRelay: (code: string) => callGo<SyncRelayStatus>('UnlockOfficialSyncRelay', code),
   testSyncRelay: (rawUri: string) => callGo<SyncPingInfo>('TestSyncRelay', rawUri),
   setSyncDeviceLabel: (label: string) => callGo<void>('SetSyncDeviceLabel', label),
   listSyncInbox: () => callGo<SyncInboxItem[]>('ListSyncInbox'),
