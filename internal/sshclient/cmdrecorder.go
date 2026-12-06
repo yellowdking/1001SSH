@@ -291,6 +291,15 @@ func (r *CommandRecorder) FeedInput(data []byte) []string {
 		i += size
 
 		if r.inEsc {
+			if rn == 0x1b {
+				r.escSeq.Reset()
+				continue
+			}
+			if rn == 0x9b {
+				r.escSeq.Reset()
+				r.escSeq.WriteByte('[')
+				continue
+			}
 			r.escSeq.WriteRune(rn)
 			seq := r.escSeq.String()
 			if isEscapeSequenceDone(seq) {
@@ -449,15 +458,18 @@ func isEscapeSequenceDone(seq string) bool {
 	if len(seq) == 0 {
 		return false
 	}
-	first := seq[0]
-	if first == '[' || first == 'O' {
+	switch seq[0] {
+	case '[':
 		if len(seq) == 1 {
 			return false
 		}
 		last := seq[len(seq)-1]
-		return (last >= 'A' && last <= 'Z') || (last >= 'a' && last <= 'z') || last == '~'
+		return last >= 0x40 && last <= 0x7e
+	case 'O':
+		return len(seq) >= 2
+	default:
+		return true
 	}
-	return true
 }
 
 func (r *CommandRecorder) handleEscape(seq string) {
