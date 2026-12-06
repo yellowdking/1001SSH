@@ -160,6 +160,7 @@ describe('terminalHandlers & wailsApi file-drop multiplexing', () => {
       onMoveSelection,
       onApplySelected,
       onClearSuggestions,
+      isMac: false,
     })
 
     expect(mock.dispatchKey({ key: 'ArrowDown', isComposing: true }).res).toBe(true)
@@ -172,50 +173,63 @@ describe('terminalHandlers & wailsApi file-drop multiplexing', () => {
   })
 
   it('intercepts Ctrl+F and autocomplete navigation only in normal buffer', () => {
-    const mock = createMockTerminal({ bufferType: 'normal' })
-    const onOpenSearch = vi.fn()
-    const onMoveSelection = vi.fn()
-    const onApplySelected = vi.fn()
-    const onClearSuggestions = vi.fn()
-    const suggestionsRef = {
-      current: [{ command: 'git status', description: '', category: '', source: 'builtin', insertText: 'git status', score: 10 }] as CompletionItem[],
-    }
-
-    const h = attachTerminalInputHandlers({
-      term: mock.term,
-      enqueueWrite: vi.fn(),
-      pasteText: vi.fn(),
-      suggestionsRef,
-      onOpenSearch,
-      onMoveSelection,
-      onApplySelected,
-      onClearSuggestions,
+    const origNav = globalThis.navigator
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        platform: 'MacIntel',
+        userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15',
+      },
     })
+    try {
+      const mock = createMockTerminal({ bufferType: 'normal' })
+      const onOpenSearch = vi.fn()
+      const onMoveSelection = vi.fn()
+      const onApplySelected = vi.fn()
+      const onClearSuggestions = vi.fn()
+      const suggestionsRef = {
+        current: [{ command: 'git status', description: '', category: '', source: 'builtin', insertText: 'git status', score: 10 }] as CompletionItem[],
+      }
 
-    const searchRes = mock.dispatchKey({ key: 'f', ctrlKey: true })
-    expect(searchRes.res).toBe(false)
-    expect(searchRes.preventDefault).toHaveBeenCalledTimes(1)
-    expect(onOpenSearch).toHaveBeenCalledTimes(1)
+      const h = attachTerminalInputHandlers({
+        term: mock.term,
+        enqueueWrite: vi.fn(),
+        pasteText: vi.fn(),
+        suggestionsRef,
+        onOpenSearch,
+        onMoveSelection,
+        onApplySelected,
+        onClearSuggestions,
+        isMac: false,
+      })
 
-    expect(mock.dispatchKey({ key: 'ArrowDown' }).res).toBe(false)
-    expect(onMoveSelection).toHaveBeenCalledWith(1)
+      const searchRes = mock.dispatchKey({ key: 'f', ctrlKey: true })
+      expect(searchRes.res).toBe(false)
+      expect(searchRes.preventDefault).toHaveBeenCalledTimes(1)
+      expect(onOpenSearch).toHaveBeenCalledTimes(1)
 
-    expect(mock.dispatchKey({ key: 'ArrowUp' }).res).toBe(false)
-    expect(onMoveSelection).toHaveBeenCalledWith(-1)
+      expect(mock.dispatchKey({ key: 'ArrowDown' }).res).toBe(false)
+      expect(onMoveSelection).toHaveBeenCalledWith(1)
 
-    expect(mock.dispatchKey({ key: 'Tab' }).res).toBe(false)
-    expect(onApplySelected).toHaveBeenCalledTimes(1)
+      expect(mock.dispatchKey({ key: 'ArrowUp' }).res).toBe(false)
+      expect(onMoveSelection).toHaveBeenCalledWith(-1)
 
-    expect(mock.dispatchKey({ key: 'Escape' }).res).toBe(false)
-    expect(onClearSuggestions).toHaveBeenCalledTimes(1)
+      expect(mock.dispatchKey({ key: 'Tab' }).res).toBe(false)
+      expect(onApplySelected).toHaveBeenCalledTimes(1)
 
-    // In alternate screen, autocomplete keys must pass through to TUI app
-    mock.setBufferType('alternate')
-    expect(mock.dispatchKey({ key: 'ArrowDown' }).res).toBe(true)
-    expect(mock.dispatchKey({ key: 'Tab' }).res).toBe(true)
-    expect(onMoveSelection).toHaveBeenCalledTimes(2)
-    expect(onApplySelected).toHaveBeenCalledTimes(1)
-    h.detach()
+      expect(mock.dispatchKey({ key: 'Escape' }).res).toBe(false)
+      expect(onClearSuggestions).toHaveBeenCalledTimes(1)
+
+      // In alternate screen, autocomplete keys must pass through to TUI app
+      mock.setBufferType('alternate')
+      expect(mock.dispatchKey({ key: 'ArrowDown' }).res).toBe(true)
+      expect(mock.dispatchKey({ key: 'Tab' }).res).toBe(true)
+      expect(onMoveSelection).toHaveBeenCalledTimes(2)
+      expect(onApplySelected).toHaveBeenCalledTimes(1)
+      h.detach()
+    } finally {
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: origNav })
+    }
   })
 
   it('supports macOS Cmd+C (only when term.hasSelection()) and Cmd+V paste', async () => {
@@ -233,6 +247,7 @@ describe('terminalHandlers & wailsApi file-drop multiplexing', () => {
       onMoveSelection: vi.fn(),
       onApplySelected: vi.fn(),
       onClearSuggestions: vi.fn(),
+      isMac: true,
     })
 
     // Cmd+C without selection passes through without copying
