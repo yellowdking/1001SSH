@@ -20,7 +20,7 @@ func (m *Manager) ListInbox(ctx context.Context, store *vault.Store) ([]models.S
 		return nil, FormatSyncError(err)
 	}
 	defer h.release()
-	reqCtx, cancel := context.WithTimeout(ctx, defaultControlTimeout)
+	reqCtx, cancel := m.bindOpContext(ctx, defaultControlTimeout)
 	defer cancel()
 
 	previews, err := h.cli.ListInbox(reqCtx, AppID)
@@ -92,6 +92,13 @@ func (m *Manager) StartWatchInbox(ctx context.Context, store *vault.Store) error
 
 	h, err := m.acquireClient(store)
 	if err != nil {
+		m.watchMu.Lock()
+		if m.watchSeq == mySeq && m.watchCancel == nil {
+			m.watchDesired = false
+			m.watchStore = nil
+			m.watchCtx = nil
+		}
+		m.watchMu.Unlock()
 		return FormatSyncError(err)
 	}
 
@@ -180,7 +187,7 @@ func (m *Manager) ApplyInboxItem(ctx context.Context, store *vault.Store, itemID
 	}
 	defer h.release()
 
-	fetchCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	fetchCtx, cancel := m.bindOpContext(ctx, 2*time.Minute)
 	defer cancel()
 
 	var summary models.SyncImportSummary
@@ -232,7 +239,7 @@ func (m *Manager) DismissInboxItem(ctx context.Context, store *vault.Store, item
 	}
 	defer mk.Zero()
 
-	reqCtx, cancel := context.WithTimeout(ctx, defaultControlTimeout)
+	reqCtx, cancel := m.bindOpContext(ctx, defaultControlTimeout)
 	defer cancel()
 
 	if err := ackSpoolItemDirect(reqCtx, prof, mk.MailboxID, mk.AuthPriv, cleanID, h.cli.ClockOffsetSec(), h.cli.SetClockOffsetSec); err != nil {
@@ -252,7 +259,7 @@ func (m *Manager) RevokeDevice(ctx context.Context, store *vault.Store, deviceID
 		return FormatSyncError(err)
 	}
 	defer h.release()
-	reqCtx, cancel := context.WithTimeout(ctx, defaultControlTimeout)
+	reqCtx, cancel := m.bindOpContext(ctx, defaultControlTimeout)
 	defer cancel()
 	if err := h.cli.RevokeDevice(reqCtx, strings.TrimSpace(deviceID)); err != nil {
 		return FormatSyncError(err)
