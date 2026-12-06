@@ -15,7 +15,7 @@ import (
 )
 
 var (
-	ErrPassphraseRequired = errors.New("SSH 私钥已加密，请输入私钥密码 (passphrase)")
+	ErrPassphraseRequired = errors.New("私钥受口令保护，请输入私钥口令")
 	ErrInvalidKey         = errors.New("无法解析 SSH 私钥格式")
 )
 
@@ -105,6 +105,7 @@ func GenerateKeyPair(algorithm string, comment string, passphrase string) (priva
 		if genErr != nil {
 			return "", nil, fmt.Errorf("generate rsa key: %w", genErr)
 		}
+		defer zeroRSAPrivateKey(privKey)
 		priv = privKey
 		pubKey = &privKey.PublicKey
 	case "rsa2048":
@@ -112,6 +113,7 @@ func GenerateKeyPair(algorithm string, comment string, passphrase string) (priva
 		if genErr != nil {
 			return "", nil, fmt.Errorf("generate rsa2048 key: %w", genErr)
 		}
+		defer zeroRSAPrivateKey(privKey)
 		priv = privKey
 		pubKey = &privKey.PublicKey
 	default:
@@ -149,4 +151,38 @@ func GenerateKeyPair(algorithm string, comment string, passphrase string) (priva
 		PublicKey:   pubStr,
 	}
 	return pemStr, parsed, nil
+}
+
+func zeroRSAPrivateKey(k *rsa.PrivateKey) {
+	if k == nil {
+		return
+	}
+	if k.D != nil {
+		clear(k.D.Bits())
+	}
+	for _, p := range k.Primes {
+		if p != nil {
+			clear(p.Bits())
+		}
+	}
+	if k.Precomputed.Dp != nil {
+		clear(k.Precomputed.Dp.Bits())
+	}
+	if k.Precomputed.Dq != nil {
+		clear(k.Precomputed.Dq.Bits())
+	}
+	if k.Precomputed.Qinv != nil {
+		clear(k.Precomputed.Qinv.Bits())
+	}
+	for _, crt := range k.Precomputed.CRTValues {
+		if crt.Exp != nil {
+			clear(crt.Exp.Bits())
+		}
+		if crt.Coeff != nil {
+			clear(crt.Coeff.Bits())
+		}
+		if crt.R != nil {
+			clear(crt.R.Bits())
+		}
+	}
 }
