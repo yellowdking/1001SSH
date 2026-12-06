@@ -836,10 +836,10 @@ func TestLiveOfficialRelayWhenRequested(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BuiltInRelayProfile failed: %v", err)
 	}
-	if prof.Endpoint != "https://43.155.231.14:54843" {
+	if prof.Endpoint != "https://62.234.66.51:36125" {
 		t.Fatalf("unexpected built-in endpoint: %s", prof.Endpoint)
 	}
-	if prof.SPKISHA256 != "f7757f3863cfd16d6f3c92c36d48d12fc500058f42a8946987056f6263335da8" {
+	if prof.SPKISHA256 != "18f6783428fa59c878547fdd29b5de971c8b67d8ba5c129bcad3234568a32b27" {
 		t.Fatalf("unexpected built-in SPKI pin: %s", prof.SPKISHA256)
 	}
 
@@ -1011,7 +1011,7 @@ func TestAckSpoolItemDirectStealth404JSON404ClockSkewAndErrors(t *testing.T) {
 
 	// 6. Bare-IP https relay without spki_pin must be rejected by buildPinnedControlClient.
 	bareIPProf := &envelope.RelayProfile{
-		Endpoint:  "https://43.155.231.14:54843",
+		Endpoint:  "https://62.234.66.51:36125",
 		AccessKey: "test-access-key-32-chars-minimum-ok",
 		TLSMode:   envelope.TLSModeSystemCA,
 	}
