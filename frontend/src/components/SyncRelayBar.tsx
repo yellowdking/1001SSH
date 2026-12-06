@@ -7,6 +7,7 @@ import type { SyncPingInfo, SyncRelayStatus } from '../syncTypes'
 import { useCopyFeedback } from '../hooks/useCopyFeedback'
 import { errMsg, isMacPlatform } from '../utils/errors'
 import {
+  advanceUnlockTap,
   applySyncInputPaste,
   certExpiryAlert,
   formatPingSummary,
@@ -15,6 +16,7 @@ import {
   redactSyncUri,
 } from '../utils/syncUri'
 import { api } from '../wailsApi'
+import { ModalShell } from './ModalShell'
 
 interface Props {
   relay: SyncRelayStatus | null
@@ -49,15 +51,23 @@ export const SyncRelayBar: React.FC<Props> = ({
   const [labelDraft, setLabelDraft] = useState(localDeviceLabel)
   const [savingLabel, setSavingLabel] = useState(false)
 
+  const [unlockOpen, setUnlockOpen] = useState(false)
+  const [unlockCode, setUnlockCode] = useState('')
+  const [unlockError, setUnlockError] = useState('')
+  const [unlocking, setUnlocking] = useState(false)
+
   const { copied, copy } = useCopyFeedback()
   const mountedRef = useRef(true)
   const testReqIdRef = useRef(0)
+  const tapStateRef = useRef({ count: 0, lastTapTs: 0 })
+  const unlockingRef = useRef(false)
 
   useEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
       testReqIdRef.current++
+      unlockingRef.current = false
     }
   }, [])
 
@@ -65,11 +75,75 @@ export const SyncRelayBar: React.FC<Props> = ({
     if (!editingLabel) setLabelDraft(localDeviceLabel)
   }, [localDeviceLabel, editingLabel])
 
-  const isCustom = relay?.mode === 'custom'
+  useEffect(() => {
+    if (relay?.mode === 'default') {
+      tapStateRef.current = { count: 0, lastTapTs: 0 }
+    }
+  }, [relay?.mode])
+
+  const mode = relay?.mode ?? 'disabled'
+  const isCustom = mode === 'custom'
+  const isDefault = mode === 'default'
+  const resetRelayTitle = relay?.officialUnlocked ? '恢复官方默认中继' : '清除自定义中继'
   const certAlert = certExpiryAlert(
     pingInfo?.certExpiresAt || relay?.certExpiresAt,
     Boolean(pingInfo?.certRotateRecommended || relay?.certRotateRecommended)
   )
+
+  const handleRelayHeaderClick = () => {
+    if (isDefault) {
+      tapStateRef.current = { count: 0, lastTapTs: 0 }
+      return
+    }
+    const next = advanceUnlockTap(
+      tapStateRef.current.count,
+      tapStateRef.current.lastTapTs,
+      Date.now()
+    )
+    tapStateRef.current = { count: next.count, lastTapTs: next.lastTapTs }
+    if (next.triggered) {
+      setUnlockCode('')
+      setUnlockError('')
+      setUnlockOpen(true)
+    }
+  }
+
+  const handleCloseUnlock = () => {
+    if (unlockingRef.current) return
+    setUnlockOpen(false)
+    setUnlockCode('')
+    setUnlockError('')
+  }
+
+  const handleSubmitUnlock = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (unlockingRef.current) return
+    unlockingRef.current = true
+    setUnlocking(true)
+    setUnlockError('')
+    try {
+      const updated = await api.unlockOfficialSyncRelay(unlockCode)
+      if (!mountedRef.current) return
+      setCustomUriInput('')
+      setShowSecret(false)
+      setShowCustomForm(false)
+      setPingInfo(null)
+      setPingError('')
+      setUnlockCode('')
+      setUnlockError('')
+      setUnlockOpen(false)
+      onRelayUpdated(updated)
+      onToast('已启用官方默认中继')
+    } catch (err) {
+      if (!mountedRef.current) return
+      const msg = errMsg(err) || '口令错误'
+      setUnlockError(msg)
+      onToast(msg, 'error')
+    } finally {
+      unlockingRef.current = false
+      if (mountedRef.current) setUnlocking(false)
+    }
+  }
 
   const handleTest = async () => {
     const reqId = ++testReqIdRef.current
@@ -123,7 +197,7 @@ export const SyncRelayBar: React.FC<Props> = ({
       setPingInfo(null)
       setPingError('')
       onRelayUpdated(updated)
-      onToast('已恢复官方默认中继')
+      onToast(updated.mode === 'default' ? '已恢复官方默认中继' : '已清除自定义中继')
     } catch (err) {
       if (mountedRef.current) onToast(errMsg(err), 'error')
     } finally {
@@ -164,16 +238,23 @@ export const SyncRelayBar: React.FC<Props> = ({
   return (
     <div className="rounded-xl bg-[#0d111a] border border-ag-border p-3 space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-        <div className="flex items-center gap-1.5 min-w-0">
-          <Server className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
+        <div
+          onClick={handleRelayHeaderClick}
+          className={`flex items-center gap-1.5 min-w-0 select-none ${
+            !isDefault ? 'cursor-pointer' : ''
+          }`}
+        >
+          <Server className={`w-3.5 h-3.5 shrink-0 ${isDefault || isCustom ? 'text-indigo-300' : 'text-slate-400'}`} />
           <span
             className={`px-1.5 py-0.5 rounded text-[10px] font-medium shrink-0 ${
               isCustom
                 ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
-                : 'bg-indigo-500/15 text-indigo-300 border border-indigo-500/30'
+                : isDefault
+                  ? 'bg-indigo-500/15 text-indigo-300 border border-indigo-500/30'
+                  : 'bg-slate-500/15 text-slate-300 border border-slate-500/30'
             }`}
           >
-            {isCustom ? '自定义中继' : '官方默认中继'}
+            {isCustom ? '自定义中继' : isDefault ? '官方默认中继' : '未配置中继'}
           </span>
           {customEndpointDisplay && (
             <span className="font-mono text-ag-muted truncate" title={customEndpointDisplay}>
@@ -204,7 +285,7 @@ export const SyncRelayBar: React.FC<Props> = ({
               type="button"
               disabled={savingRelay}
               onClick={() => void handleResetDefaultRelay()}
-              title="恢复官方默认中继"
+              title={resetRelayTitle}
               className="p-1 rounded-lg bg-ag-elevated hover:bg-ag-hover border border-ag-border text-ag-muted hover:text-ag-text disabled:opacity-50"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -367,6 +448,43 @@ export const SyncRelayBar: React.FC<Props> = ({
           </div>
         )}
       </div>
+
+      <ModalShell open={unlockOpen} onClose={handleCloseUnlock} zIndexClass="z-[70]" backdropClassName="bg-black/75">
+        <form
+          onSubmit={(e) => void handleSubmitUnlock(e)}
+          className="w-full max-w-sm rounded-2xl bg-ag-panel border border-ag-borderStrong shadow-ag overflow-hidden"
+        >
+          <div className="px-5 py-3.5 border-b border-ag-border bg-[#11151f]">
+            <h3 className="text-sm font-semibold text-ag-text">启用官方中继</h3>
+          </div>
+          <div className="p-5 space-y-2.5">
+            <input
+              type="password"
+              autoFocus
+              autoComplete="off"
+              spellCheck={false}
+              disabled={unlocking}
+              value={unlockCode}
+              placeholder="请输入口令"
+              onChange={(e) => {
+                setUnlockCode(e.target.value)
+                if (unlockError) setUnlockError('')
+              }}
+              className="ag-input font-mono text-xs"
+            />
+            {unlockError && <p className="text-xs text-rose-300">{unlockError}</p>}
+          </div>
+          <div className="px-5 py-3.5 border-t border-ag-border bg-[#11151f] flex justify-end gap-2">
+            <button type="button" disabled={unlocking} onClick={handleCloseUnlock} className="ag-btn-ghost text-xs">
+              取消
+            </button>
+            <button type="submit" disabled={unlocking} className="ag-btn-primary text-xs">
+              {unlocking && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              确定
+            </button>
+          </div>
+        </form>
+      </ModalShell>
     </div>
   )
 }

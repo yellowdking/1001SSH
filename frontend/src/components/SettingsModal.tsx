@@ -59,7 +59,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   }, [])
 
   useEffect(() => {
-    if (!open) return
+    if (!open) {
+      setRelayStatus(null)
+      return
+    }
     setDraft(settings)
     let cancelled = false
     void api
