@@ -15,6 +15,14 @@ import (
 
 // ListInbox lists Phase-1 Manifest summaries in this device's Mode B mailbox without downloading blobs.
 func (m *Manager) ListInbox(ctx context.Context, store *vault.Store) ([]models.SyncInboxItem, error) {
+	if store == nil {
+		return nil, FormatSyncError(envelope.NewError(envelope.ErrCodeKeystoreError, false, 0, "vault store is nil", nil))
+	}
+	if prof, mode, rErr := ResolveActiveRelay(store.SyncKeyStore()); rErr != nil {
+		return nil, FormatSyncError(rErr)
+	} else if mode == "disabled" || prof == nil {
+		return []models.SyncInboxItem{}, nil
+	}
 	h, err := m.acquireClient(store)
 	if err != nil {
 		return nil, FormatSyncError(err)
@@ -76,6 +84,28 @@ func (m *Manager) ListInbox(ctx context.Context, store *vault.Store) ([]models.S
 
 // StartWatchInbox starts a background SSE/Long-Poll inbox watcher emitting "sync:inbox_updated".
 func (m *Manager) StartWatchInbox(ctx context.Context, store *vault.Store) error {
+	if store == nil {
+		return FormatSyncError(envelope.NewError(envelope.ErrCodeKeystoreError, false, 0, "vault store is nil", nil))
+	}
+	prof, mode, err := ResolveActiveRelay(store.SyncKeyStore())
+	if err != nil {
+		return FormatSyncError(err)
+	}
+	if mode == "disabled" || prof == nil {
+		m.watchMu.Lock()
+		cancel := m.watchCancel
+		m.watchCancel = nil
+		m.watchDesired = true
+		m.watchStore = store
+		m.watchCtx = ctx
+		m.watchSeq++
+		m.watchMu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+		return nil
+	}
+
 	m.watchMu.Lock()
 	if m.watchCancel != nil && m.watchStore == store {
 		m.watchDesired = true

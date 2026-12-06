@@ -6,13 +6,14 @@ import "github.com/yellowdking/synctool/sdk/go/envelope"
 // paired peer DeviceCards, 2-phase offline revocation tombstones, and replay state
 // inside the encrypted vault.gsv envelope (never exported in SyncBundle).
 type VaultSyncState struct {
-	MasterSeedB64U      string                           `json:"masterSeedB64u,omitempty"`
-	LocalLabel          string                           `json:"localLabel,omitempty"`
-	ReplayWatermarkTS   int64                            `json:"replayWatermarkTs,omitempty"`
-	CustomRelay         *envelope.RelayProfile           `json:"customRelay,omitempty"`
-	Devices             map[string]envelope.DeviceCard   `json:"devices,omitempty"`
-	PendingTokenDeletes []string                         `json:"pendingTokenDeletes,omitempty"`
-	SeenMsgs            map[string]envelope.SeenMsgEntry `json:"seenMsgs,omitempty"`
+	MasterSeedB64U        string                           `json:"masterSeedB64u,omitempty"`
+	LocalLabel            string                           `json:"localLabel,omitempty"`
+	ReplayWatermarkTS     int64                            `json:"replayWatermarkTs,omitempty"`
+	OfficialRelayUnlocked bool                             `json:"officialRelayUnlocked,omitempty"`
+	CustomRelay           *envelope.RelayProfile           `json:"customRelay,omitempty"`
+	Devices               map[string]envelope.DeviceCard   `json:"devices,omitempty"`
+	PendingTokenDeletes   []string                         `json:"pendingTokenDeletes,omitempty"`
+	SeenMsgs              map[string]envelope.SeenMsgEntry `json:"seenMsgs,omitempty"`
 }
 
 // SyncBundle is the portable decrypted vault payload exchanged inside gravityssh.vault.v1 part_id=1.
@@ -29,7 +30,8 @@ type SyncBundle struct {
 
 // SyncRelayStatus is the secret-redacted relay status DTO exposed to the frontend (never includes #k=).
 type SyncRelayStatus struct {
-	Mode                  string `json:"mode"` // "default" | "custom"
+	Mode                  string `json:"mode"` // "disabled" | "default" | "custom"
+	OfficialUnlocked      bool   `json:"officialUnlocked"`
 	Endpoint              string `json:"endpoint"`
 	RedactedURI           string `json:"redactedUri"`
 	RelayID               string `json:"relayId"`
