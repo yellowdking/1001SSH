@@ -1,8 +1,11 @@
 package vault
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/yellowdking/GravitySSH/internal/models"
 )
@@ -187,5 +190,110 @@ func TestVaultManualLockFlushesClearsSecretsAndReunlocks(t *testing.T) {
 	hist := store.ListHistory("srv-1", 10)
 	if len(hist) != 1 || hist[0].Command != "uptime" {
 		t.Fatalf("expected flushed history 'uptime' restored after Lock+Unlock, got %+v", hist)
+	}
+}
+
+func TestUnlockBackupRecoveryLockedInternalGuardsAndTimeClone(t *testing.T) {
+	vaultPath := filepath.Join(testTempDir(t), "vault.gsv")
+	store, err := Open(vaultPath, nil)
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	srv, err := store.SaveServer(models.ServerSaveRequest{Name: "Prod", Host: "10.0.8.8", Username: "root", Password: "sec-pw"})
+	if err != nil {
+		t.Fatalf("SaveServer failed: %v", err)
+	}
+	keyMeta, err := store.GenerateSSHKey("k1", "ed25519", "", "")
+	if err != nil {
+		t.Fatalf("GenerateSSHKey failed: %v", err)
+	}
+	store.MarkServerConnected(srv.ID)
+	if err := store.Flush(); err != nil {
+		t.Fatalf("Flush failed: %v", err)
+	}
+
+	// Verify LastConnectedAt pointer is deep-cloned in ListServers and GetServerInternal.
+	views := store.ListServers()
+	if len(views) != 1 || views[0].LastConnectedAt == nil {
+		t.Fatalf("expected LastConnectedAt set, got %+v", views)
+	}
+	origTime := *views[0].LastConnectedAt
+	*views[0].LastConnectedAt = origTime.Add(24 * time.Hour)
+	internal1, err := store.GetServerInternal(srv.ID)
+	if err != nil || internal1.LastConnectedAt == nil || !internal1.LastConnectedAt.Equal(origTime) {
+		t.Fatalf("ListServers mutated internal LastConnectedAt: got %v want %v", internal1.LastConnectedAt, origTime)
+	}
+	*internal1.LastConnectedAt = origTime.Add(48 * time.Hour)
+	internal2, err := store.GetServerInternal(srv.ID)
+	if err != nil || !internal2.LastConnectedAt.Equal(origTime) {
+		t.Fatalf("GetServerInternal mutated internal LastConnectedAt: got %v want %v", internal2.LastConnectedAt, origTime)
+	}
+
+	if err := store.SetPassword("", "backup-recovery-pass"); err != nil {
+		t.Fatalf("SetPassword failed: %v", err)
+	}
+	if err := store.Lock(); err != nil {
+		t.Fatalf("Lock failed: %v", err)
+	}
+	// GetServerInternal and GetSSHKeyInternal must reject while locked.
+	if _, err := store.GetServerInternal(srv.ID); !errors.Is(err, errVaultLocked) {
+		t.Fatalf("expected errVaultLocked from GetServerInternal, got %v", err)
+	}
+	if _, err := store.GetSSHKeyInternal(keyMeta.ID); !errors.Is(err, errVaultLocked) {
+		t.Fatalf("expected errVaultLocked from GetSSHKeyInternal, got %v", err)
+	}
+	_ = store.Close()
+	if _, err := store.GetServerInternal(srv.ID); !errors.Is(err, errVaultClosed) {
+		t.Fatalf("expected errVaultClosed from GetServerInternal after Close, got %v", err)
+	}
+
+	// Case 1: vault.gsv body corrupted after Open() read Mode 0x02 header, with valid vault.gsv.bak.
+	validRaw, err := os.ReadFile(vaultPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bakPath := vaultBackupPath(vaultPath)
+	if err := os.WriteFile(bakPath, validRaw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(vaultPath, nil)
+	if err != nil || !reopened.IsLocked() {
+		t.Fatalf("Open locked failed: %v", err)
+	}
+	defer reopened.Close()
+
+	corrupted := append([]byte(nil), validRaw...)
+	corrupted[len(corrupted)-1] ^= 0xff
+	if err := os.WriteFile(vaultPath, corrupted, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Wrong password must still fail even when .bak exists.
+	if err := reopened.Unlock("wrong-password"); err == nil {
+		t.Fatal("expected wrong password to fail during backup fallback")
+	}
+	// Correct password recovers seamlessly from vault.gsv.bak and restores vault.gsv.
+	if err := reopened.Unlock("backup-recovery-pass"); err != nil {
+		t.Fatalf("expected Unlock to recover from vault.gsv.bak, got %v", err)
+	}
+	gotSrv, err := reopened.GetServerInternal(srv.ID)
+	if err != nil || gotSrv.Password != "sec-pw" {
+		t.Fatalf("recovered server mismatch: %+v err=%v", gotSrv, err)
+	}
+
+	// Case 2: vault.gsv missing mid-swap after Lock(), with valid vault.gsv.bak.
+	if err := os.WriteFile(bakPath, validRaw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := reopened.Lock(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(vaultPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := reopened.Unlock("backup-recovery-pass"); err != nil {
+		t.Fatalf("expected Unlock to recover when vault.gsv is missing and .bak exists, got %v", err)
+	}
+	if _, statErr := os.Stat(vaultPath); statErr != nil {
+		t.Fatalf("expected vault.gsv restored from .bak: %v", statErr)
 	}
 }
