@@ -27,13 +27,14 @@ func cloneRelayProfilePtr(p *envelope.RelayProfile) *envelope.RelayProfile {
 
 func cloneVaultSyncControlState(src models.VaultSyncState) models.VaultSyncState {
 	out := models.VaultSyncState{
-		MasterSeedB64U:      src.MasterSeedB64U,
-		LocalLabel:          src.LocalLabel,
-		ReplayWatermarkTS:   src.ReplayWatermarkTS,
-		CustomRelay:         cloneRelayProfilePtr(src.CustomRelay),
-		Devices:             make(map[string]envelope.DeviceCard, len(src.Devices)),
-		PendingTokenDeletes: append([]string(nil), src.PendingTokenDeletes...),
-		SeenMsgs:            src.SeenMsgs,
+		MasterSeedB64U:        src.MasterSeedB64U,
+		LocalLabel:            src.LocalLabel,
+		ReplayWatermarkTS:     src.ReplayWatermarkTS,
+		OfficialRelayUnlocked: src.OfficialRelayUnlocked,
+		CustomRelay:           cloneRelayProfilePtr(src.CustomRelay),
+		Devices:               make(map[string]envelope.DeviceCard, len(src.Devices)),
+		PendingTokenDeletes:   append([]string(nil), src.PendingTokenDeletes...),
+		SeenMsgs:              src.SeenMsgs,
 	}
 	for k, v := range src.Devices {
 		out.Devices[k] = v
@@ -43,13 +44,14 @@ func cloneVaultSyncControlState(src models.VaultSyncState) models.VaultSyncState
 
 func cloneVaultSyncState(src models.VaultSyncState) models.VaultSyncState {
 	out := models.VaultSyncState{
-		MasterSeedB64U:      src.MasterSeedB64U,
-		LocalLabel:          src.LocalLabel,
-		ReplayWatermarkTS:   src.ReplayWatermarkTS,
-		CustomRelay:         cloneRelayProfilePtr(src.CustomRelay),
-		Devices:             make(map[string]envelope.DeviceCard, len(src.Devices)),
-		PendingTokenDeletes: append([]string(nil), src.PendingTokenDeletes...),
-		SeenMsgs:            make(map[string]envelope.SeenMsgEntry, len(src.SeenMsgs)),
+		MasterSeedB64U:        src.MasterSeedB64U,
+		LocalLabel:            src.LocalLabel,
+		ReplayWatermarkTS:     src.ReplayWatermarkTS,
+		OfficialRelayUnlocked: src.OfficialRelayUnlocked,
+		CustomRelay:           cloneRelayProfilePtr(src.CustomRelay),
+		Devices:               make(map[string]envelope.DeviceCard, len(src.Devices)),
+		PendingTokenDeletes:   append([]string(nil), src.PendingTokenDeletes...),
+		SeenMsgs:              make(map[string]envelope.SeenMsgEntry, len(src.SeenMsgs)),
 	}
 	for k, v := range src.Devices {
 		out.Devices[k] = v
@@ -256,7 +258,34 @@ func (ks *VaultSyncKeyStore) SetCustomRelay(prof *envelope.RelayProfile) error {
 		clean = &cp
 	}
 	return ks.mutateSync(func(st *models.VaultSyncState) (bool, error) {
+		if st.CustomRelay == nil && clean == nil {
+			return false, nil
+		}
 		st.CustomRelay = clean
+		return true, nil
+	})
+}
+
+// IsOfficialRelayUnlocked reports whether the built-in official relay gate has been unlocked in this vault.
+func (ks *VaultSyncKeyStore) IsOfficialRelayUnlocked() (bool, error) {
+	if ks == nil || ks.store == nil {
+		return false, envelope.NewError(envelope.ErrCodeKeystoreError, false, 0, "vault store is nil", nil)
+	}
+	ks.store.mu.RLock()
+	defer ks.store.mu.RUnlock()
+	if err := keystoreLockedOrClosedErr(ks.store.closed, ks.store.locked); err != nil {
+		return false, err
+	}
+	return ks.store.data.Sync.OfficialRelayUnlocked, nil
+}
+
+// SetOfficialRelayUnlocked persists the built-in official relay unlock state inside the encrypted vault.
+func (ks *VaultSyncKeyStore) SetOfficialRelayUnlocked(unlocked bool) error {
+	return ks.mutateSync(func(st *models.VaultSyncState) (bool, error) {
+		if st.OfficialRelayUnlocked == unlocked {
+			return false, nil
+		}
+		st.OfficialRelayUnlocked = unlocked
 		return true, nil
 	})
 }
