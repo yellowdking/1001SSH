@@ -183,7 +183,7 @@ describe('syncUri helpers', () => {
       ['StartSyncReceive', ['synctool://pair?v=1&r=01AB9XYZ&m=1&p=oneshot#s=secret']],
       ['GetSyncFlowStatus', ['sess-1']],
       ['SubmitSyncSASInput', ['sess-1', '482910']],
-      ['ConfirmSyncSAS', ['sess-1', true']],
+      ['ConfirmSyncSAS', ['sess-1', true]],
       ['CancelSyncFlow', ['sess-1']],
       ['ApplySyncReceive', ['prev-1', 'overwrite']],
       ['ClearSyncPreview', ['prev-1']],
