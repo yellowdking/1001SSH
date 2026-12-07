@@ -30,6 +30,10 @@ const (
 )
 
 func writeSOCKS5Reply(w io.Writer, rep byte) error {
+	if c, ok := w.(net.Conn); ok {
+		_ = c.SetWriteDeadline(time.Now().Add(5 * time.Second))
+		defer func() { _ = c.SetWriteDeadline(time.Time{}) }()
+	}
 	// VER=0x05, REP=rep, RSV=0x00, ATYP=0x01 (IPv4 0.0.0.0:0)
 	reply := [10]byte{socks5Version, rep, 0x00, socks5AtypIPv4, 0, 0, 0, 0, 0, 0}
 	_, err := w.Write(reply[:])
@@ -141,32 +145,29 @@ func negotiateSOCKS5Target(conn net.Conn) (string, error) {
 }
 
 func (t *activeTunnel) handleSOCKS5Conn(localConn net.Conn) {
+	if !t.trackConn(localConn) {
+		return
+	}
 	targetAddr, err := negotiateSOCKS5Target(localConn)
 	if err != nil {
+		t.untrackConn(localConn)
 		_ = localConn.Close()
 		return
 	}
 
-	dialCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	done := make(chan struct{})
-	go func() {
-		select {
-		case <-t.stopCh:
-			cancel()
-		case <-done:
-		}
-	}()
+	dialCtx, cancel := context.WithTimeout(t.tunnelBaseContext(), 15*time.Second)
 	remoteConn, err := t.sshClient.DialContext(dialCtx, "tcp", targetAddr)
-	close(done)
 	cancel()
 	if err != nil {
 		_ = writeSOCKS5Reply(localConn, socks5RepConnRefused)
+		t.untrackConn(localConn)
 		_ = localConn.Close()
 		return
 	}
 
 	if err := writeSOCKS5Reply(localConn, socks5RepSuccess); err != nil {
 		_ = remoteConn.Close()
+		t.untrackConn(localConn)
 		_ = localConn.Close()
 		return
 	}
