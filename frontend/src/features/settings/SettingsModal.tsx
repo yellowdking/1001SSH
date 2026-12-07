@@ -10,6 +10,7 @@ import { SettingsToggles } from './SettingsToggles'
 import { SshCacheSection } from './SshCacheSection'
 import { UpdateCheckSection } from './UpdateCheckSection'
 import { DiagnosticsSection } from '../diagnostics/DiagnosticsSection'
+import { SnapshotsSection } from '../snapshots/SnapshotsSection'
 import { VaultPasswordSection } from '../lock/VaultPasswordSection'
 
 interface SettingsModalProps {
@@ -185,6 +186,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             onToast={onToast}
           />
           <SshCacheSection onToast={onToast} />
+          <SnapshotsSection onRestored={onLockStateChanged} onToast={onToast} />
           <DiagnosticsSection onToast={onToast} />
           <VaultPasswordSection
             securityInfo={securityInfo}
