@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { CheckSquare, ChevronDown, ChevronRight, Loader2, Play, Square, TerminalSquare, X } from 'lucide-react'
-import type { BatchExecResult, ServerView } from '../../types'
+import type { BatchExecResult, BuiltinTemplate, CommandShortcut, ServerView } from '../../types'
+import { api } from '../../wailsApi'
 import { ModalShell } from '../../shared/ModalShell'
 import {
   extractServerGroups,
@@ -12,21 +13,50 @@ import {
 interface Props {
   open: boolean
   servers: ServerView[]
+  shortcuts?: CommandShortcut[]
+  initialCommand?: string
   running: boolean
   results: BatchExecResult[]
   onRun: (serverIds: string[], command: string) => Promise<void>
   onClose: () => void
 }
 
-export const BatchExecModal: React.FC<Props> = ({ open, servers, running, results, onRun, onClose }) => {
+export const BatchExecModal: React.FC<Props> = ({
+  open,
+  servers,
+  shortcuts = [],
+  initialCommand = '',
+  running,
+  results,
+  onRun,
+  onClose,
+}) => {
   const [selectedIds, setSelectedIds] = useState<string[]>([])
-  const [command, setCommand] = useState('')
+  const [command, setCommand] = useState(initialCommand)
+  const [templates, setTemplates] = useState<BuiltinTemplate[]>([])
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
     if (!open) return
     setSelectedIds((prev) => prev.filter((id) => servers.some((s) => s.id === id)))
   }, [open, servers])
+
+  useEffect(() => {
+    if (!open) return
+    if (initialCommand) {
+      setCommand(initialCommand)
+    }
+    let cancelled = false
+    void api
+      .listOpsTemplates()
+      .then((list) => {
+        if (!cancelled) setTemplates(list || [])
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [open, initialCommand])
 
   useEffect(() => {
     if (results.length === 0) return
@@ -141,29 +171,80 @@ export const BatchExecModal: React.FC<Props> = ({ open, servers, running, result
             )}
           </div>
 
-          <form
-            className="flex items-start gap-2"
-            onSubmit={(e) => {
-              e.preventDefault()
-              void onRun(selectedIds, command)
-            }}
-          >
-            <textarea
-              rows={2}
-              value={command}
-              onChange={(e) => setCommand(e.target.value)}
-              placeholder="输入命令..."
-              className="ag-input font-mono text-xs flex-1 py-1.5"
-            />
-            <button
-              type="submit"
-              disabled={running || selectedIds.length === 0 || !command.trim()}
-              className="ag-btn-primary text-xs py-2 px-4 shrink-0"
+          <div className="space-y-2">
+            {(shortcuts.length > 0 || templates.length > 0) && (
+              <div className="flex items-center justify-end">
+                <select
+                  value=""
+                  disabled={running}
+                  onChange={(e) => {
+                    const val = e.target.value
+                    if (!val) return
+                    if (val.startsWith('sc:')) {
+                      const sc = shortcuts.find((s) => s.id === val.slice(3))
+                      if (sc) setCommand(sc.command)
+                    } else if (val.startsWith('tpl:')) {
+                      const tpl = templates.find((t) => t.id === val.slice(4))
+                      if (tpl) setCommand(tpl.command)
+                    }
+                  }}
+                  className="rounded-lg bg-[#0d1017] border border-ag-border px-2.5 py-1 text-xs text-ag-muted hover:text-ag-text focus:outline-none focus:border-indigo-500/60 max-w-[240px]"
+                >
+                  <option value="">选择快捷 / 模板</option>
+                  {shortcuts.length > 0 && (
+                    <optgroup label="快捷命令">
+                      {shortcuts.map((sc) => (
+                        <option key={sc.id} value={`sc:${sc.id}`}>
+                          {sc.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {templates.length > 0 && (
+                    <optgroup label="运维模板">
+                      {templates.map((tpl) => (
+                        <option key={tpl.id} value={`tpl:${tpl.id}`}>
+                          {tpl.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+              </div>
+            )}
+            <form
+              className="flex items-start gap-2"
+              onSubmit={(e) => {
+                e.preventDefault()
+                if (running || selectedIds.length === 0 || !command.trim()) return
+                void onRun(selectedIds, command)
+              }}
             >
-              {running ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
-              执行
-            </button>
-          </form>
+              <textarea
+                rows={2}
+                value={command}
+                onChange={(e) => setCommand(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                    e.preventDefault()
+                    if (!running && selectedIds.length > 0 && command.trim()) {
+                      void onRun(selectedIds, command)
+                    }
+                  }
+                }}
+                placeholder="输入命令..."
+                className="ag-input font-mono text-xs flex-1 py-1.5"
+              />
+              <button
+                type="submit"
+                disabled={running || selectedIds.length === 0 || !command.trim()}
+                className="ag-btn-primary text-xs py-2 px-4 shrink-0"
+              >
+                {running ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+                执行
+              </button>
+            </form>
+          </div>
 
           {results.length > 0 && (
             <div className="space-y-2 pt-1">
