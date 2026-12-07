@@ -208,8 +208,13 @@ func (m *Manager) warmDirCacheAsync(sid, dirPath string) <-chan struct{} {
 	}
 	s.mu.Lock()
 	target := sessionDirTargetLocked(s, dirPath)
-	if _, ok := peekCacheLocked(s, target); ok {
+	if cached, ok := peekCacheLocked(s, target); ok {
+		isCur := !s.closed && !s.userClosed && target == sessionDirTargetLocked(s, "")
+		srvID := s.info.ServerID
 		s.mu.Unlock()
+		if isCur {
+			m.notifyCWDDiscovered(sid, srvID, target, cached)
+		}
 		return closedWarmupCh
 	}
 	canWarm := !s.closed && !s.userClosed && (s.sftpClient != nil || (s.dialRes != nil && s.dialRes.Client != nil) || hasDialHook)
@@ -239,9 +244,21 @@ func (m *Manager) warmDirCacheAsync(sid, dirPath string) <-chan struct{} {
 				}
 			}()
 			if entries := m.CachedDirEntries(sid, target); entries != nil {
+				var (
+					isCur        bool
+					srvID        string
+					cachedCopy   []models.SFTPFileEntry
+				)
 				s.mu.Lock()
-				_, ready = peekCacheLocked(s, target)
+				cachedCopy, ready = peekCacheLocked(s, target)
+				if ready && !s.closed && !s.userClosed && target == sessionDirTargetLocked(s, "") {
+					isCur = true
+					srvID = s.info.ServerID
+				}
 				s.mu.Unlock()
+				if isCur {
+					m.notifyCWDDiscovered(sid, srvID, target, cachedCopy)
+				}
 			}
 		}()
 		return ch
