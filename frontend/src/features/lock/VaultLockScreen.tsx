@@ -48,8 +48,8 @@ export const VaultLockScreen: React.FC<VaultLockScreenProps> = ({ vaultPath, onU
   }
 
   return (
-    <div className="w-screen h-screen bg-ag-bg text-ag-text flex items-center justify-center p-6 relative overflow-hidden">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_20%,rgba(99,102,241,0.14),transparent_55%)]" />
+    <div className="w-screen h-screen bg-ag-bg text-ag-text flex items-center justify-center p-6 relative overflow-hidden ag-app-root">
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_20%,rgb(var(--ag-accent)/0.14),transparent_55%)]" />
       <div className="w-full max-w-sm rounded-2xl bg-ag-panel/95 border border-ag-borderStrong shadow-ag p-6 relative z-10 space-y-5">
         <div className="flex flex-col items-center text-center space-y-2.5">
           <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500/25 to-violet-500/25 border border-indigo-400/35 flex items-center justify-center shadow-glow">
