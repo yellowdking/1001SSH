@@ -1,0 +1,75 @@
+package main
+
+import (
+	"net/url"
+	"strings"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/GravitySSH/core/sshclient"
+	"github.com/yellowdking/GravitySSH/core/updater"
+)
+
+func (a *App) GetAppVersion() string {
+	return AppVersion
+}
+
+func (a *App) CheckForUpdates() (models.UpdateCheckResult, error) {
+	return updater.CheckLatestRelease(a.bgContext(), AppVersion)
+}
+
+func (a *App) OpenExternalURL(rawURL string) {
+	ctx := a.appContext()
+	if ctx == nil {
+		return
+	}
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Host == "" {
+		return
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "https" && scheme != "http" {
+		return
+	}
+	runtime.BrowserOpenURL(ctx, u.String())
+}
+
+func (a *App) GetSettings() (models.AppSettings, error) {
+	store, _, _, err := a.readyDeps()
+	if err != nil {
+		return models.AppSettings{}, err
+	}
+	return store.GetSettings(), nil
+}
+
+func (a *App) SaveSettings(settings models.AppSettings) (models.AppSettings, error) {
+	store, _, _, err := a.unlockedDeps()
+	if err != nil {
+		return models.AppSettings{}, err
+	}
+	return store.SaveSettings(settings)
+}
+
+func (a *App) GetSSHCacheInfo() (sshclient.SSHCacheInfo, error) {
+	_, sshMgr, _, err := a.readyDeps()
+	if err != nil {
+		return sshclient.SSHCacheInfo{}, err
+	}
+	return sshMgr.GetSSHCacheInfo(), nil
+}
+
+func (a *App) ClearSSHHostCache(host string, port int) (sshclient.SSHCacheClearResult, error) {
+	_, sshMgr, _, err := a.unlockedDeps()
+	if err != nil {
+		return sshclient.SSHCacheClearResult{}, err
+	}
+	return sshMgr.ClearSSHHostCache(host, port)
+}
+
+func (a *App) ClearAllSSHCache() (sshclient.SSHCacheClearResult, error) {
+	_, sshMgr, _, err := a.unlockedDeps()
+	if err != nil {
+		return sshclient.SSHCacheClearResult{}, err
+	}
+	return sshMgr.ClearAllSSHCache()
+}
