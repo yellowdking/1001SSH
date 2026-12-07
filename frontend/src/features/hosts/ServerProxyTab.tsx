@@ -39,7 +39,7 @@ export const ServerProxyTab: React.FC<Props> = ({ form, editingServer, onChange 
             className={`py-2 px-3 rounded-lg text-xs font-medium border transition ${
               form.proxy.type === opt.id
                 ? 'bg-sky-500/15 border-sky-400/60 text-sky-200'
-                : 'bg-[#0d1017] border-ag-border text-ag-muted hover:text-ag-text'
+                : 'bg-ag-input border-ag-border text-ag-muted hover:text-ag-text'
             }`}
           >
             {opt.label}
