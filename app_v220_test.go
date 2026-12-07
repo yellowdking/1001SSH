@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/sshclient"
 	"github.com/yellowdking/GravitySSH/core/testkit"
 	"github.com/yellowdking/GravitySSH/core/vault"
 )
@@ -75,7 +74,8 @@ func newTestAppWithEvents(t *testing.T) (*App, *vault.Store, *testEventSink) {
 	app := NewApp()
 	app.mu.Lock()
 	app.store = store
-	app.sshMgr = sshclient.NewManager(store, sink)
+	app.eventSink = sink
+	app.sshMgr = app.newSSHManager(store, sink)
 	app.mu.Unlock()
 	t.Cleanup(func() { app.shutdown(nil) })
 	return app, store, sink
