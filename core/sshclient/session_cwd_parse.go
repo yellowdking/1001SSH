@@ -2,6 +2,8 @@ package sshclient
 
 import (
 	"strings"
+
+	"github.com/pkg/sftp"
 )
 
 func splitShellCommandSegments(cmd string) []string {
@@ -271,27 +273,86 @@ func parseCDTarget(seg string) (string, bool) {
 }
 
 func (m *Manager) updateCWDFromCommand(s *sessionState, cmd string) {
-	for _, seg := range splitShellCommandSegments(cmd) {
-		arg, ok := parseCDTarget(seg)
-		if !ok {
-			continue
-		}
-		var changedTo string
-		s.mu.Lock()
-		nextDir := sessionDirTargetLocked(s, "~")
-		if arg != "" && arg != "~" {
-			nextDir = sessionDirTargetLocked(s, arg)
-		}
-		if nextDir != s.currentDir {
-			s.currentDir = nextDir
-			changedTo = nextDir
-		}
-		sid := s.info.SessionID
-		s.mu.Unlock()
-		if changedTo != "" && sid != "" {
-			m.emit("session:cwd", map[string]string{"sessionId": sid, "path": changedTo})
+	segments := splitShellCommandSegments(cmd)
+	var cdArgs []string
+	for _, seg := range segments {
+		if arg, ok := parseCDTarget(seg); ok {
+			cdArgs = append(cdArgs, arg)
 		}
 	}
+
+	if len(cdArgs) > 0 {
+		s.mu.Lock()
+		osc7 := s.osc7Active
+		closed := s.closed || s.userClosed
+		home := s.info.HomeDir
+		if home == "" {
+			home = "/"
+		}
+		cur := s.currentDir
+		if cur == "" {
+			cur = home
+		}
+		targetDir := cur
+		for _, arg := range cdArgs {
+			if arg == "" || arg == "~" {
+				targetDir = resolveRemoteDir("~", targetDir, home)
+			} else {
+				targetDir = resolveRemoteDir(arg, targetDir, home)
+			}
+		}
+		sid := s.info.SessionID
+		sc := s.sftpClient
+		stopCh := s.stopCh
+		var syncEmit bool
+		var asyncValidate bool
+		var expectedSeq uint64
+		if !closed && !osc7 && targetDir != s.currentDir {
+			if sc != nil {
+				expectedSeq = s.cwdSeq
+				s.bgWg.Add(1)
+				asyncValidate = true
+			} else {
+				s.currentDir = targetDir
+				s.cwdSeq++
+				syncEmit = true
+			}
+		}
+		s.mu.Unlock()
+
+		if syncEmit && sid != "" {
+			m.warmDirCacheAsync(sid, targetDir)
+			m.emitSessionCWD(sid, targetDir)
+		} else if asyncValidate {
+			go func(candidate string, seq uint64, client *sftp.Client) {
+				defer s.bgWg.Done()
+				if stopCh != nil {
+					select {
+					case <-stopCh:
+						return
+					default:
+					}
+				}
+				st, err := client.Stat(candidate)
+				if err != nil || st == nil || !st.IsDir() {
+					return
+				}
+				var emitSID string
+				s.mu.Lock()
+				if !s.closed && !s.userClosed && !s.osc7Active && s.cwdSeq == seq && s.currentDir != candidate {
+					s.currentDir = candidate
+					s.cwdSeq++
+					emitSID = s.info.SessionID
+				}
+				s.mu.Unlock()
+				if emitSID != "" {
+					m.warmDirCacheAsync(emitSID, candidate)
+					m.emitSessionCWD(emitSID, candidate)
+				}
+			}(targetDir, expectedSeq, sc)
+		}
+	}
+
 	if !isReadOnlyCommand(cmd) {
 		s.mu.Lock()
 		delete(s.dirCache, sessionDirTargetLocked(s, ""))
