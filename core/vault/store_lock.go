@@ -35,6 +35,8 @@ func clearVaultDataSecrets(d *models.VaultData) {
 	d.Settings.SyncRelayURL = ""
 
 	d.Sync.MasterSeedB64U = ""
+	d.Sync.DeviceID = ""
+	d.Sync.DeviceName = ""
 	d.Sync.LocalLabel = ""
 	d.Sync.ReplayWatermarkTS = 0
 	d.Sync.OfficialRelayUnlocked = false
