@@ -217,7 +217,7 @@ export const KeyVaultView: React.FC<KeyVaultViewProps> = ({ keys, servers, onRef
   const handleDeleteCb = useCallback((item: SSHKeyMeta) => { void handleDelete(item) }, [handleDelete])
 
   return (
-    <div className="h-full overflow-y-auto p-6 bg-ag-bg">
+    <div className="h-full overflow-y-auto p-6 bg-ag-bg ag-app-root">
       <div className="max-w-4xl mx-auto space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
