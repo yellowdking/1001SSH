@@ -1,6 +1,7 @@
 package crypto
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
@@ -220,6 +221,94 @@ func (e *EnvelopeCrypto) openV2WithKey(blob []byte, password string) (plaintext,
 		pwKeyOut = pwKey
 	}
 	return plaintext, pwSaltOut, pwKeyOut, nil
+}
+
+// OpenV2WithCachedKey decrypts a GSV1 or GSV2 envelope using a pre-derived
+// (pwSalt, pwKey) pair when Mode 0x02 is active, avoiding Argon2id re-derivation.
+func (e *EnvelopeCrypto) OpenV2WithCachedKey(blob, cachedSalt, cachedKey []byte) ([]byte, error) {
+	if len(blob) < 4 {
+		return nil, ErrInvalidFormat
+	}
+	if bytes.Equal(blob[:4], vaultMagicV1) {
+		return e.openV1(blob)
+	}
+	if !bytes.Equal(blob[:4], vaultMagicV2) {
+		return nil, ErrInvalidFormat
+	}
+	minSize := 4 + 1 + 1 + 4 + 1 + saltSize + nonceSize + 16
+	if len(blob) < minSize {
+		return nil, ErrInvalidFormat
+	}
+	mode := blob[4]
+	if mode != ModeDPAPI && mode != ModePasswordDPAPI {
+		return nil, ErrInvalidFormat
+	}
+	wrappedKeyLenU32 := binary.BigEndian.Uint32(blob[6:10])
+	if wrappedKeyLenU32 == 0 || uint64(wrappedKeyLenU32) > uint64(len(blob)-minSize) {
+		return nil, ErrInvalidFormat
+	}
+	wrappedKeyLen := int(wrappedKeyLenU32)
+	offset := 10
+	wrappedKey := blob[offset : offset+wrappedKeyLen]
+	offset += wrappedKeyLen
+
+	pwSaltLen := int(blob[offset])
+	offset++
+	headerLen := offset + pwSaltLen + saltSize + nonceSize
+	if headerLen+16 > len(blob) {
+		return nil, ErrInvalidFormat
+	}
+	pwSalt := blob[offset : offset+pwSaltLen]
+	offset += pwSaltLen
+	salt := blob[offset : offset+saltSize]
+	offset += saltSize
+	nonce := blob[offset : offset+nonceSize]
+	offset += nonceSize
+	ciphertext := blob[offset:]
+
+	if mode == ModePasswordDPAPI {
+		if pwSaltLen != pwSaltSize {
+			return nil, ErrInvalidFormat
+		}
+		if len(cachedKey) != masterKeySize || !bytes.Equal(pwSalt, cachedSalt) {
+			return nil, ErrWrongPassword
+		}
+	}
+
+	masterKey, err := e.protector.Unprotect(wrappedKey)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrDecryptFailed, err)
+	}
+	defer clear(masterKey)
+	if len(masterKey) != masterKeySize {
+		return nil, ErrDecryptFailed
+	}
+
+	keyMaterial := masterKey
+	if mode == ModePasswordDPAPI {
+		combined := xorKeyMaterial(masterKey, cachedKey)
+		defer clear(combined)
+		keyMaterial = combined
+	}
+
+	dataKey, err := deriveDataKeyV2(keyMaterial, salt, mode)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(dataKey)
+
+	gcm, err := newAESGCM(dataKey)
+	if err != nil {
+		return nil, err
+	}
+	plaintext, err := gcm.Open(nil, nonce, ciphertext, blob[:headerLen])
+	if err != nil {
+		if mode == ModePasswordDPAPI {
+			return nil, fmt.Errorf("%w: %v", ErrWrongPassword, err)
+		}
+		return nil, fmt.Errorf("%w: %v", ErrDecryptFailed, err)
+	}
+	return plaintext, nil
 }
 
 func xorKeyMaterial(masterKey, pwKey []byte) []byte {
