@@ -81,4 +81,6 @@ type VaultSnapshotInfo struct {
 	ServerCount   int    `json:"serverCount"`
 	KeyCount      int    `json:"keyCount"`
 	ShortcutCount int    `json:"shortcutCount"`
+	TemplateCount int    `json:"templateCount"`
+	TunnelCount   int    `json:"tunnelCount"`
 }
