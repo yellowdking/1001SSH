@@ -23,7 +23,7 @@ func GravityCoreInit(dataDir, tempDir, deviceName, appVersion, deviceKeyHex *C.c
 		cStr(deviceName),
 		cStr(appVersion),
 		cStr(deviceKeyHex),
-		"",
+		"yellowdking/GravitySSH-iOS",
 	)
 	return C.CString(res)
 }
