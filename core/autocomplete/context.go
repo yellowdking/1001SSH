@@ -151,7 +151,7 @@ func FolderSubcmdBoost(cmdPath, token string, sig FolderSignals) int {
 
 func FolderRootSuggestions(prefix string, sig FolderSignals) []SubcmdSpec {
 	lo := strings.ToLower(strings.TrimSpace(prefix))
-	if utf8.RuneCountInString(lo) < 2 || sig == 0 {
+	if utf8.RuneCountInString(lo) < 1 || sig == 0 {
 		return nil
 	}
 	var out []SubcmdSpec
