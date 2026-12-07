@@ -23,7 +23,7 @@ import (
 
 const (
 	iosMemoryLimitBytes = 256 << 20 // 256 MiB
-	defaultAppVersion   = "2.2.0"
+	defaultAppVersion   = "2.2.1"
 )
 
 var (
@@ -463,6 +463,8 @@ func defaultDeviceName() string {
 		return "Windows"
 	case "darwin":
 		return "Mac"
+	case "linux":
+		return "Linux"
 	}
 	return "GravitySSH"
 }
