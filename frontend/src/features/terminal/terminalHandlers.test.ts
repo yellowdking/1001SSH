@@ -19,7 +19,7 @@ import type { CompletionItem } from '../../types'
 import { MAC_TERMINAL_FONT, WIN_TERMINAL_FONT, resolveTerminalFontFamily } from './terminalTheme'
 import { copyToClipboard, readFromClipboard } from '../../shared/utils/errors'
 import { api } from '../../wailsApi'
-import { attachRightClickPasteGuard, attachTerminalImeGuard, attachTerminalInputHandlers, syncTerminalImeAttrs } from './terminalHandlers'
+import { attachOsc7Handler, attachRightClickPasteGuard, attachTerminalImeGuard, attachTerminalInputHandlers, parseOsc7PosixPath, syncTerminalImeAttrs } from './terminalHandlers'
 
 interface WheelDispatchOpts {
   deltaMode?: number
@@ -686,5 +686,33 @@ describe('terminalHandlers & wailsApi file-drop multiplexing', () => {
     expect(cmdF.preventDefault).toHaveBeenCalledTimes(1)
     expect(onOpenSearch).toHaveBeenCalledTimes(1)
     h.detach()
+  })
+
+  it('parses OSC 7 file://host/path URLs and registers xterm OSC 7 handler cleanly', () => {
+    expect(parseOsc7PosixPath('file://prod-node-01/var/log/nginx')).toBe('/var/log/nginx')
+    expect(parseOsc7PosixPath('file:///Users/me/My%20Project/build/../dist/')).toBe('/Users/me/My Project/dist')
+    expect(parseOsc7PosixPath('/srv/%E4%B8%AD%E6%96%87/app')).toBe('/srv/中文/app')
+    expect(parseOsc7PosixPath('')).toBeNull()
+    expect(parseOsc7PosixPath('relative/path')).toBeNull()
+
+    let oscCb: ((data: string) => boolean) | null = null
+    const dispose = vi.fn()
+    const termWithParser = {
+      parser: {
+        registerOscHandler: vi.fn((ident: number, cb: (data: string) => boolean) => {
+          expect(ident).toBe(7)
+          oscCb = cb
+          return { dispose }
+        }),
+      },
+    } as unknown as Pick<Terminal, 'parser'>
+
+    const got: string[] = []
+    const sub = attachOsc7Handler(termWithParser, (p) => got.push(p))
+    expect(oscCb).not.toBeNull()
+    expect(oscCb!('file://web-01/opt/deploy%20dir/releases')).toBe(false)
+    expect(got).toEqual(['/opt/deploy dir/releases'])
+    sub.dispose()
+    expect(dispose).toHaveBeenCalledTimes(1)
   })
 })
