@@ -177,3 +177,11 @@ func (a *App) CancelSFTPTransfer(transferID string) error {
 	sshMgr.CancelSFTPTransfer(transferID)
 	return nil
 }
+
+func (a *App) SFTPTransferToServer(req models.SFTPPeerTransferRequest) (models.SFTPPeerTransferResult, error) {
+	_, sshMgr, _, err := a.unlockedDeps()
+	if err != nil {
+		return models.SFTPPeerTransferResult{}, err
+	}
+	return sshMgr.SFTPTransferBetweenServers(a.bgContext(), req)
+}
