@@ -52,14 +52,16 @@ func DefaultSettings() AppSettings {
 }
 
 type VaultData struct {
-	Version   int               `json:"version"`
-	Servers   []ServerConfig    `json:"servers"`
-	SSHKeys   []SSHKeyRecord    `json:"sshKeys"`
-	Shortcuts []CommandShortcut `json:"shortcuts"`
-	Templates []BuiltinTemplate `json:"templates"`
-	History   []CommandRecord   `json:"history"`
-	Settings  AppSettings       `json:"settings"`
-	Sync      VaultSyncState    `json:"sync"`
+	Version    int               `json:"version"`
+	Servers    []ServerConfig    `json:"servers"`
+	SSHKeys    []SSHKeyRecord    `json:"sshKeys"`
+	Shortcuts  []CommandShortcut `json:"shortcuts"`
+	Templates  []BuiltinTemplate `json:"templates"`
+	Tunnels    []TunnelRule      `json:"tunnels,omitempty"`
+	Tombstones map[string]string `json:"tombstones,omitempty"`
+	History    []CommandRecord   `json:"history"`
+	Settings   AppSettings       `json:"settings"`
+	Sync       VaultSyncState    `json:"sync"`
 }
 
 type VaultSecurityInfo struct {
