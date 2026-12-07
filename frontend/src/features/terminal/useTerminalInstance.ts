@@ -4,12 +4,30 @@ import type { FitAddon } from '@xterm/addon-fit'
 import type { SearchAddon } from '@xterm/addon-search'
 import type { AppSettings, CompletionItem } from '../../types'
 import { api } from '../../wailsApi'
-import { applyTerminalInputToLine, sanitizePasteText } from './autocomplete'
+import {
+  applyInputToTracker,
+  computeIsTuiSuppressed,
+  createInputLineState,
+  getActiveQueryFromState,
+  inspectActiveTerminalPrompt,
+  isMultiplexerLaunchCommand,
+  registerSessionTracker,
+  sanitizePasteText,
+  type InputLineState,
+} from './autocomplete'
 import { copyToClipboard } from '../../shared/utils/errors'
 import { inspectPasteSafety } from './pasteGuard'
 import { createLogHighlighter } from './keywordHighlight'
 import { base64ToUint8Array, resolveTerminalFontFamily } from './terminalTheme'
-import { attachOsc7Handler, attachRightClickPasteGuard, attachTerminalImeGuard as bindIme, attachTerminalInputHandlers as bindInput, createConfiguredTerminal as initTerm, syncTerminalImeAttrs as syncIme } from './terminalHandlers'
+import {
+  attachDecckmHandler,
+  attachOsc7Handler,
+  attachRightClickPasteGuard,
+  attachTerminalImeGuard as bindIme,
+  attachTerminalInputHandlers as bindInput,
+  createConfiguredTerminal as initTerm,
+  syncTerminalImeAttrs as syncIme,
+} from './terminalHandlers'
 import { attachTerminalListener, notifyOsc7Cwd } from './terminalStream'
 import { isAutomaticTerminalReply } from '../batch/useBatchSlice'
 
@@ -34,12 +52,13 @@ interface UseTerminalOptions {
   sessionId: string
   status: string
   active: boolean
+  tmuxAutoAttach?: boolean
   showSftp: boolean
   rightDrawer: string
   settings: AppSettings
   suggestionsRef: MutableRefObject<CompletionItem[]>
   inputLineRef: MutableRefObject<string>
-  onRequestSuggestions: (l: string) => void
+  onRequestSuggestions: (l: string, immediate?: boolean) => void
   onClearSuggestions: () => void
   onResetAutocomplete: () => void
   onMoveSelection: (d: number) => void
@@ -50,17 +69,56 @@ interface UseTerminalOptions {
 }
 
 export function useTerminalInstance(opts: UseTerminalOptions) {
-  const { sessionId, status, active, showSftp, rightDrawer, settings } = opts
+  const { sessionId, status, active, tmuxAutoAttach = false, showSftp, rightDrawer, settings } = opts
   const containerRef = useRef<HTMLDivElement | null>(null)
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
   const searchAddonRef = useRef<SearchAddon | null>(null)
   const imeRef = useRef<((f?: boolean) => void) | null>(null)
   const lastSizeRef = useRef<{ cols: number; rows: number } | null>(null)
+  const trackerRef = useRef<InputLineState>(createInputLineState(''))
+  const isMultiplexerAltRef = useRef<boolean>(Boolean(tmuxAutoAttach))
+  const appCursorKeysRef = useRef<boolean>(false)
+  const lastSubmittedCmdRef = useRef<string>('')
   const sRef = useRef(settings)
   sRef.current = settings
   const cRef = useRef(opts)
   cRef.current = opts
+
+  useEffect(() => {
+    if (tmuxAutoAttach) {
+      isMultiplexerAltRef.current = true
+    }
+  }, [tmuxAutoAttach])
+
+  const syncTrackerState = useCallback((next: InputLineState) => {
+    trackerRef.current = next
+    cRef.current.inputLineRef.current = getActiveQueryFromState(next)
+  }, [])
+
+  const resetTracker = useCallback(() => {
+    syncTrackerState(createInputLineState(''))
+  }, [syncTrackerState])
+
+  useEffect(() => {
+    return registerSessionTracker(sessionId, {
+      getState: () => trackerRef.current,
+      setState: (next) => {
+        syncTrackerState(next)
+      },
+      getCommittedLine: () => (trackerRef.current.dirty ? '' : trackerRef.current.text),
+      setCommittedLine: (nextText: string) => {
+        syncTrackerState(createInputLineState(nextText))
+      },
+    })
+  }, [sessionId, syncTrackerState])
+
+  const isTuiSuppressed = useCallback((): boolean => {
+    const t = termRef.current
+    if (!t) return false
+    const appCursor = appCursorKeysRef.current || Boolean(t.modes?.applicationCursorKeysMode)
+    return computeIsTuiSuppressed(t.buffer?.active?.type, isMultiplexerAltRef.current, appCursor)
+  }, [])
 
   const enqueueWrite = useCallback((d: string, isUserInput = true) => {
     if (!d) return
@@ -130,9 +188,37 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
         return
       }
     }
-    t.paste(s)
+    if (!s.includes('\n') && !isTuiSuppressed()) {
+      const prevState = trackerRef.current
+      let nextState: InputLineState
+      if (prevState.dirty) {
+        const promptInfo = inspectActiveTerminalPrompt(t)
+        if (!promptInfo.secret && promptInfo.extractedCommand !== null) {
+          nextState = createInputLineState(promptInfo.extractedCommand + s)
+        } else if (!promptInfo.secret) {
+          nextState = createInputLineState(s)
+        } else {
+          nextState = { text: '', cursor: 0, dirty: true }
+        }
+      } else {
+        const cps = [...prevState.text]
+        const cur = Math.max(0, Math.min(prevState.cursor, cps.length))
+        const ins = [...s]
+        cps.splice(cur, 0, ...ins)
+        nextState = { text: cps.join(''), cursor: cur + ins.length, dirty: false }
+      }
+      t.paste(s)
+      // t.paste triggers term.onData synchronously; explicitly ensure tracker matches single-line fill
+      syncTrackerState(nextState)
+      const q = getActiveQueryFromState(nextState)
+      if (sRef.current.autocompleteEnabled && q.trimStart()) {
+        cRef.current.onRequestSuggestions(q)
+      }
+    } else {
+      t.paste(s)
+    }
     focusAfterPaste(t)
-  }, [focusAfterPaste])
+  }, [focusAfterPaste, isTuiSuppressed, syncTrackerState])
 
   const syncSize = useCallback(() => {
     const f = fitRef.current
@@ -152,7 +238,7 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
     }
   }, [sendResize])
 
-    useEffect(() => {
+  useEffect(() => {
     const t = termRef.current
     if (t) {
       t.options.fontSize = settings.terminalFontSize
@@ -173,6 +259,11 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
     const el = containerRef.current
     if (!el) return
     lastSizeRef.current = null
+    isMultiplexerAltRef.current = Boolean(cRef.current.tmuxAutoAttach)
+    appCursorKeysRef.current = false
+    lastSubmittedCmdRef.current = ''
+    resetTracker()
+
     const { term, fit, searchAddon } = initTerm(el, sRef.current)
     termRef.current = term
     fitRef.current = fit
@@ -186,8 +277,28 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
     let inAltScreen = term.buffer.active.type === 'alternate'
     let pendingWrites = 0
     let escTail = ''
+    let awaitingPtyPromptResync = false
     const ALT_SCREEN_RE = /\x1b\[\?(?:[0-9]+;)*(?:47|1047|1049)(?:;[0-9]+)*([hl])/g
     const INCOMPLETE_ALT_TAIL_RE = /\x1b(?:\[(?:\?[0-9;]{0,64})?)?$/
+
+    const tryResyncDirtyFromBuffer = (typedSuffix = ''): boolean => {
+      if (!trackerRef.current.dirty || isTuiSuppressed()) return false
+      const info = inspectActiveTerminalPrompt(term)
+      if (info.secret) {
+        cRef.current.onClearSuggestions()
+        return false
+      }
+      if (info.extractedCommand === null) return false
+      const combined = info.extractedCommand + typedSuffix
+      syncTrackerState(createInputLineState(combined))
+      const q = getActiveQueryFromState(trackerRef.current)
+      if (sRef.current.autocompleteEnabled && q.trimStart()) {
+        cRef.current.onRequestSuggestions(q)
+      } else {
+        cRef.current.onClearSuggestions()
+      }
+      return true
+    }
 
     const queuedWrite = (payload: string | Uint8Array) => {
       if (typeof payload === 'string' ? payload.length === 0 : payload.byteLength === 0) return
@@ -196,6 +307,20 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
         pendingWrites = Math.max(0, pendingWrites - 1)
         if (pendingWrites === 0) {
           inAltScreen = term.buffer.active.type === 'alternate'
+          if (isTuiSuppressed()) {
+            awaitingPtyPromptResync = false
+            resetTracker()
+            cRef.current.onResetAutocomplete()
+          } else {
+            const info = inspectActiveTerminalPrompt(term)
+            if (info.secret) {
+              awaitingPtyPromptResync = false
+              cRef.current.onClearSuggestions()
+            } else if (awaitingPtyPromptResync && trackerRef.current.dirty) {
+              awaitingPtyPromptResync = false
+              tryResyncDirtyFromBuffer('')
+            }
+          }
         }
       })
     }
@@ -227,14 +352,32 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
       }
     }
 
+    const decckmSub = attachDecckmHandler(term, (enabled) => {
+      const wasEnabled = appCursorKeysRef.current
+      appCursorKeysRef.current = enabled
+      if (enabled && !wasEnabled) {
+        awaitingPtyPromptResync = false
+        resetTracker()
+        cRef.current.onResetAutocomplete()
+      }
+    })
+
     const onBufferChange = term.buffer.onBufferChange((buf) => {
       const isAlt = buf.type === 'alternate'
       if (pendingWrites === 0) {
         inAltScreen = isAlt
       }
       if (isAlt) {
-        cRef.current.inputLineRef.current = ''
+        if (!isMultiplexerAltRef.current && isMultiplexerLaunchCommand(lastSubmittedCmdRef.current)) {
+          isMultiplexerAltRef.current = true
+        }
+        lastSubmittedCmdRef.current = ''
+        awaitingPtyPromptResync = false
+        resetTracker()
         cRef.current.onResetAutocomplete()
+      } else {
+        isMultiplexerAltRef.current = false
+        appCursorKeysRef.current = Boolean(term.modes?.applicationCursorKeysMode)
       }
     })
 
@@ -268,6 +411,7 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
       enqueueWrite,
       pasteText,
       suggestionsRef: cRef.current.suggestionsRef,
+      isTuiSuppressed,
       onOpenSearch: () => cRef.current.onOpenSearch(),
       onMoveSelection: (d) => cRef.current.onMoveSelection(d),
       onApplySelected: () => cRef.current.onApplySelected(),
@@ -291,15 +435,59 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
       enqueueWrite(d, isUserInput)
       if (!isUserInput) return
       const c = cRef.current
-      if (term.buffer.active.type === 'alternate') {
-        c.inputLineRef.current = ''
+      if (isTuiSuppressed()) {
+        awaitingPtyPromptResync = false
+        resetTracker()
         c.onResetAutocomplete()
         return
       }
-      const n = applyTerminalInputToLine(c.inputLineRef.current, d)
-      c.inputLineRef.current = n
-      if (sRef.current.autocompleteEnabled && n.trimStart()) c.onRequestSuggestions(n)
-      else c.onClearSuggestions()
+
+      const promptCheck = inspectActiveTerminalPrompt(term)
+      if (promptCheck.secret) {
+        if (d.includes('\r') || d.includes('\n') || d.includes('\x03') || d.includes('\x04')) {
+          resetTracker()
+        } else {
+          syncTrackerState({ text: '', cursor: 0, dirty: true })
+        }
+        awaitingPtyPromptResync = false
+        c.onClearSuggestions()
+        return
+      }
+
+      const wasDirty = trackerRef.current.dirty
+      const res = applyInputToTracker(trackerRef.current, d)
+      if (res.submittedCommand) {
+        lastSubmittedCmdRef.current = res.submittedCommand
+      }
+      if (res.ctrlLPressed) {
+        return
+      }
+
+      if (res.needsPromptResync && res.state.dirty) {
+        // User typed printable character(s) while tracker was dirty: try live xterm prompt extraction immediately
+        const cleanPrintable = d.startsWith('\x1b[200~') || d.startsWith('\x9b200~')
+          ? sanitizePasteText(d)
+          : d
+        if (tryResyncDirtyFromBuffer(cleanPrintable)) {
+          awaitingPtyPromptResync = false
+          return
+        }
+      }
+
+      syncTrackerState(res.state)
+      if (!wasDirty && res.state.dirty) {
+        // Transitioned into dirty (e.g. Up/Down history or raw shell Tab) -> close popup and resync when PTY echo arrives
+        awaitingPtyPromptResync = true
+        c.onClearSuggestions()
+        return
+      }
+
+      const activeQuery = getActiveQueryFromState(res.state)
+      if (sRef.current.autocompleteEnabled && activeQuery.trimStart()) {
+        c.onRequestSuggestions(activeQuery)
+      } else {
+        c.onClearSuggestions()
+      }
     })
     let lastOsc7Path = ''
     const osc7Sub = attachOsc7Handler(term, (cwdPath) => {
@@ -355,10 +543,15 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
         if (match[1] === 'h') {
           if (!inAltScreen) flushHighlighter()
           inAltScreen = true
-          cRef.current.inputLineRef.current = ''
+          if (!isMultiplexerAltRef.current && isMultiplexerLaunchCommand(lastSubmittedCmdRef.current)) {
+            isMultiplexerAltRef.current = true
+          }
+          lastSubmittedCmdRef.current = ''
+          resetTracker()
           cRef.current.onResetAutocomplete()
         } else {
           inAltScreen = false
+          isMultiplexerAltRef.current = false
         }
         queuedWrite(match[0])
         cursor = match.index + match[0].length
@@ -401,6 +594,7 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
       imeRef.current = null
       ro.disconnect()
       unsub()
+      decckmSub.dispose()
       onBufferChange.dispose()
       onUserInput?.dispose()
       onData.dispose()
@@ -412,7 +606,7 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
       searchAddonRef.current = null
       lastSizeRef.current = null
     }
-  }, [sessionId, enqueueWrite, pasteText, sendResize])
+  }, [sessionId, enqueueWrite, pasteText, sendResize, isTuiSuppressed, resetTracker, syncTrackerState])
 
   useEffect(() => {
     if (status !== 'connected') return
@@ -446,5 +640,5 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
     }
   }, [active, showSftp, rightDrawer, settings.monitorBarEnabled, syncSize])
 
-  return { containerRef, termRef, searchAddonRef, pasteText, fillInput, commitPaste }
+  return { containerRef, termRef, searchAddonRef, pasteText, fillInput, commitPaste, resetTracker }
 }
