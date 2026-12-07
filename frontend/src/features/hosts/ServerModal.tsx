@@ -339,7 +339,7 @@ export const ServerModal: React.FC<Props> = ({
   return (
     <ModalShell open={open} onClose={() => { void handleClose() }}>
       <div className="w-full max-w-2xl bg-ag-panel border border-ag-borderStrong rounded-2xl shadow-ag overflow-hidden flex flex-col max-h-[90vh]">
-        <div className="px-5 py-4 border-b border-ag-border flex items-center justify-between bg-[#11151f]">
+        <div className="px-5 py-4 border-b border-ag-border flex items-center justify-between bg-ag-sidebar">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-300"><Server className="w-4 h-4" /></div>
             <h2 className="text-sm font-semibold text-ag-text">{editingServer ? `编辑服务器 · ${editingServer.name}` : '添加服务器连接'}</h2>
@@ -347,7 +347,7 @@ export const ServerModal: React.FC<Props> = ({
           <button type="button" disabled={closeBlocked} onClick={() => { void handleClose() }} aria-label="关闭服务器配置窗口" className="p-1.5 rounded-lg hover:bg-ag-hover text-ag-muted hover:text-ag-text disabled:opacity-40 disabled:cursor-not-allowed"><X className="w-4 h-4" /></button>
         </div>
 
-        <div className="px-5 pt-3 border-b border-ag-border flex items-center gap-1 bg-[#11151f]/60">
+        <div className="px-5 pt-3 border-b border-ag-border flex items-center gap-1 bg-ag-sidebar/60">
           {tabs.map((t) => (
             <button key={t.id} type="button" onClick={() => setTab(t.id)} className={`flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-t-lg border-b-2 transition ${tab === t.id ? 'border-indigo-400 text-indigo-200 bg-ag-panel' : 'border-transparent text-ag-muted hover:text-ag-text'}`}>
               {t.icon}{t.label}
