@@ -11,7 +11,18 @@ import (
 	"github.com/yellowdking/GravitySSH/core/crypto"
 	"github.com/yellowdking/GravitySSH/core/diag"
 	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/synctool/sdk/go/envelope"
 )
+
+func models_testDeviceCard(id, label, platform string) envelope.DeviceCard {
+	return envelope.DeviceCard{
+		DeviceID: id,
+		Label:    label,
+		Platform: platform,
+		IssuedAt: time.Now().Unix(),
+		PairedAt: time.Now().Unix(),
+	}
+}
 
 func openTestVault(t *testing.T) (*Store, string) {
 	t.Helper()
@@ -205,5 +216,102 @@ func TestVaultSnapshotsEncryptedRollingPruneAndRestore(t *testing.T) {
 	pruned, err := st.ListSnapshots()
 	if err != nil || len(pruned) != maxVaultSnapshots {
 		t.Fatalf("expected %d retained snapshots, got %d (err=%v)", maxVaultSnapshots, len(pruned), err)
+	}
+}
+
+func TestRestoreSnapshotPreservesOfficialUnlockPairedDevicesAndSnapshotCounts(t *testing.T) {
+	st, _ := openTestVault(t)
+
+	srv, err := st.SaveServer(models.ServerSaveRequest{
+		Name: "PrePair-Srv", Host: "192.0.2.55", Port: 22, Username: "root",
+		AuthType: models.AuthPassword, Password: "pw1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SaveTunnel(models.TunnelRule{
+		ServerID: srv.ID, Mode: "local", ListenPort: 0, TargetHost: "127.0.0.1", TargetPort: 6379,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create pre-pairing snapshot
+	preSnap, err := st.CreateSnapshot("配对前快照")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preSnap.TunnelCount != 1 || preSnap.TemplateCount == 0 {
+		t.Fatalf("expected snapshot TunnelCount=1 and TemplateCount>0, got %+v", preSnap)
+	}
+	secInfo := st.GetSecurityInfo()
+	if secInfo.TunnelCount != 1 || secInfo.TemplateCount == 0 {
+		t.Fatalf("expected VaultSecurityInfo TunnelCount=1 and TemplateCount>0, got %+v", secInfo)
+	}
+
+	// Now unlock official relay (1001xxbox), generate seed, pair a device, advance ReplayWatermarkTS, and delete server
+	ks := st.SyncKeyStore()
+	seed, err := ks.LoadOrCreateMasterSeed()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ks.SetOfficialRelayUnlocked(true); err != nil {
+		t.Fatal(err)
+	}
+	if err := ks.SetLocalLabel("My-Desktop"); err != nil {
+		t.Fatal(err)
+	}
+	st.mu.Lock()
+	st.data.Sync.DeviceID = "dev-local-1"
+	st.data.Sync.DeviceName = "My-Desktop"
+	st.data.Sync.ReplayWatermarkTS = 987654321
+	st.data.Settings.SyncRelayURL = "https://custom-relay.example.com"
+	st.mu.Unlock()
+	if err := ks.PutDevice(models_testDeviceCard("peer-iphone-1", "iPhone", "ios")); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteServer(srv.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Roll back to pre-pairing snapshot -> server & tunnel come back, AND 1001xxbox unlock + paired device + seed survive!
+	restoredInfo, err := st.RestoreSnapshot(preSnap.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restoredInfo.TunnelCount != 1 || restoredInfo.TemplateCount == 0 {
+		t.Fatalf("expected restored snapshot counts preserved, got %+v", restoredInfo)
+	}
+	unlocked, err := ks.IsOfficialRelayUnlocked()
+	if err != nil || !unlocked {
+		t.Fatalf("expected OfficialRelayUnlocked (1001xxbox) to survive RestoreSnapshot, got unlocked=%v err=%v", unlocked, err)
+	}
+	seedAfter, err := ks.LoadOrCreateMasterSeed()
+	if err != nil || seedAfter != seed {
+		t.Fatal("expected MasterSeedB64U to survive RestoreSnapshot")
+	}
+	devs, err := ks.ListDevices()
+	if err != nil || len(devs) != 1 || devs[0].DeviceID != "peer-iphone-1" {
+		t.Fatalf("expected paired device to survive RestoreSnapshot, got %+v (err=%v)", devs, err)
+	}
+	wm, err := ks.GetReplayWatermark()
+	if err != nil || wm != 987654321 {
+		t.Fatalf("expected ReplayWatermarkTS=987654321 preserved, got %d (err=%v)", wm, err)
+	}
+	if st.GetSettings().SyncRelayURL != "https://custom-relay.example.com" {
+		t.Fatalf("expected live Settings.SyncRelayURL preserved across pre-pairing restore, got %q", st.GetSettings().SyncRelayURL)
+	}
+
+	// Also verify SaveSettings clamping alignment (FontSize 10..32, ScrollbackLines 500..100000, AutoLockMinutes 0..1440)
+	clamped, err := st.SaveSettings(models.AppSettings{
+		TerminalFontSize:  32,
+		ScrollbackLines:   100000,
+		AutoLockMinutes:   1440,
+		MaxHistoryEntries: 50,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if clamped.TerminalFontSize != 32 || clamped.ScrollbackLines != 100000 || clamped.AutoLockMinutes != 1440 || clamped.MaxHistoryEntries != 50 {
+		t.Fatalf("SaveSettings bounds mismatch with schema: %+v", clamped)
 	}
 }
