@@ -59,6 +59,10 @@ export const api = {
   writeTerminal: (sessionId: string, data: string) => callGo<void>('WriteTerminal', sessionId, data),
   resizeTerminal: (sessionId: string, cols: number, rows: number) => callGo<void>('ResizeTerminal', sessionId, cols, rows),
   setSessionCwd: (sessionId: string, remotePath: string) => callGo<void>('SetSessionCWD', sessionId, remotePath),
+  getSessionCwd: (sessionId: string) => {
+    const fn = window.go?.main?.App?.GetSessionCWD
+    return fn ? (fn(sessionId) as Promise<string>) : Promise.resolve('')
+  },
   getSessionMetrics: (sessionId: string) => callGo<HostMetrics>('GetSessionMetrics', sessionId),
   switchTerminalIme: () => callGo<void>('SwitchTerminalIME'),
   listCommandHistory: (serverId: string, limit: number) => callGo<CommandRecord[]>('ListCommandHistory', serverId, limit),
