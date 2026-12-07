@@ -93,6 +93,16 @@ jobs:
           go test -v -count=1 ./...
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Core Go Vet & Unit Tests (Windows)
+        working-directory: core
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          go vet ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -count=1 ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Cache Wails CLI
         uses: actions/cache@v4
         with:
@@ -204,6 +214,12 @@ jobs:
           go test -count=1 ./...
           go test -race -count=1 .
 
+      - name: Core Go Vet & Unit Tests (macOS)
+        working-directory: core
+        run: |
+          go vet ./...
+          go test -count=1 ./...
+
       - name: Cache Wails CLI
         uses: actions/cache@v4
         with:
@@ -262,10 +278,11 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Go Vet & Race Detector Tests (internal)
+      - name: Go Vet & Race Detector Tests (internal + core)
         run: |
           go vet ./internal/...
           go test -race -count=1 ./internal/...
+          cd core && go vet ./... && go test -race -count=1 ./...
 
   release:
     needs: [test-and-build, build-macos, test-race]
