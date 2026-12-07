@@ -23,7 +23,7 @@ import (
 
 const (
 	iosMemoryLimitBytes = 256 << 20 // 256 MiB
-	defaultAppVersion   = "2.1.0"
+	defaultAppVersion   = "2.2.0"
 )
 
 var (
@@ -429,7 +429,8 @@ func (e *Engine) CallJSON(method, payloadJSON string) (out string) {
 
 	started := time.Now()
 	dispatchers := []func(string, string) (any, bool, error){
-		e.dispatchVaultRPC, e.dispatchHostsRPC, e.dispatchKeysRPC, e.dispatchTerminalRPC,
+		e.dispatchVaultRPC, e.dispatchSnapshotsRPC, e.dispatchHostsRPC, e.dispatchKeysRPC,
+		e.dispatchTerminalRPC, e.dispatchTunnelsRPC, e.dispatchOpsRPC, e.dispatchBatchRPC,
 		e.dispatchToolsRPC, e.dispatchSyncRPC, e.dispatchDiagRPC,
 	}
 	var data any
