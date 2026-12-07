@@ -1,5 +1,5 @@
 import React from 'react'
-import { Edit3, Globe, KeyRound, Trash2, Waypoints } from 'lucide-react'
+import { Activity, Edit3, Globe, KeyRound, Trash2, Waypoints } from 'lucide-react'
 import type { ServerLatencyResult, ServerView } from '../../types'
 import { formatLatencyBadge } from './useHostsSlice'
 
@@ -7,12 +7,25 @@ interface Props {
   server: ServerView
   isLive: boolean
   latency?: ServerLatencyResult
+  probing?: boolean
   onConnect: (srv: ServerView) => void
   onEdit: (srv: ServerView) => void
   onDelete: (srv: ServerView) => void
+  onOpenTunnels?: (serverId: string) => void
+  onProbe?: (serverId: string) => void
 }
 
-export const ServerListItem: React.FC<Props> = React.memo(({ server, isLive, latency, onConnect, onEdit, onDelete }) => {
+export const ServerListItem: React.FC<Props> = React.memo(({
+  server,
+  isLive,
+  latency,
+  probing = false,
+  onConnect,
+  onEdit,
+  onDelete,
+  onOpenTunnels,
+  onProbe,
+}) => {
   const hasProxy = server.proxy?.type && server.proxy.type !== 'none'
   const hasJump = server.jumpHost?.mode && server.jumpHost.mode !== 'none'
   const hasKey = !!server.sshKeyId
@@ -85,6 +98,35 @@ export const ServerListItem: React.FC<Props> = React.memo(({ server, isLive, lat
         </div>
 
         <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition shrink-0">
+          {onProbe && (
+            <button
+              type="button"
+              disabled={probing}
+              onClick={(e) => {
+                e.stopPropagation()
+                onProbe(server.id)
+              }}
+              title="测速"
+              aria-label={`测速 ${server.name}`}
+              className="p-1 rounded hover:bg-ag-hover text-ag-muted hover:text-emerald-300 disabled:opacity-40"
+            >
+              <Activity className={`w-3.5 h-3.5 ${probing ? 'animate-pulse text-emerald-400' : ''}`} />
+            </button>
+          )}
+          {onOpenTunnels && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onOpenTunnels(server.id)
+              }}
+              title="隧道"
+              aria-label={`隧道 ${server.name}`}
+              className="p-1 rounded hover:bg-ag-hover text-ag-muted hover:text-indigo-300"
+            >
+              <Waypoints className="w-3.5 h-3.5" />
+            </button>
+          )}
           <button
             type="button"
             onClick={(e) => {
