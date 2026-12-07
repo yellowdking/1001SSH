@@ -99,7 +99,7 @@ export const KeyDeployModal: React.FC<Props> = ({ open, sshKey, servers, onClose
   return (
     <ModalShell open={open} onClose={handleClose}>
       <div className="w-full max-w-lg rounded-2xl bg-ag-panel border border-ag-borderStrong shadow-ag overflow-hidden flex flex-col max-h-[85vh]">
-        <div className="px-5 py-4 border-b border-ag-border flex items-center justify-between bg-[#11151f]">
+        <div className="px-5 py-4 border-b border-ag-border flex items-center justify-between bg-ag-sidebar">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-300 shrink-0"><UploadCloud className="w-4 h-4" /></div>
             <div className="min-w-0">
@@ -115,7 +115,7 @@ export const KeyDeployModal: React.FC<Props> = ({ open, sshKey, servers, onClose
 
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {servers.length === 0 ? (
-            <div className="rounded-xl bg-[#0d1017] border border-dashed border-ag-border py-10 text-center">
+            <div className="rounded-xl bg-ag-input border border-dashed border-ag-border py-10 text-center">
               <Server className="w-7 h-7 text-ag-subtle mx-auto mb-2" />
               <p className="text-xs text-ag-muted">暂无主机</p>
             </div>
@@ -125,7 +125,7 @@ export const KeyDeployModal: React.FC<Props> = ({ open, sshKey, servers, onClose
                 <span className="text-xs text-ag-muted">选择主机 ({selectedIds.length}/{servers.length})</span>
                 <button type="button" disabled={deploying} onClick={toggleAll} className="text-xs text-indigo-400 hover:text-indigo-300 disabled:opacity-40 disabled:cursor-not-allowed">{allSelected ? '取消全选' : '全选'}</button>
               </div>
-              <div className="rounded-xl bg-[#0d1017] border border-ag-border divide-y divide-ag-border/70 max-h-60 overflow-y-auto">
+              <div className="rounded-xl bg-ag-input border border-ag-border divide-y divide-ag-border/70 max-h-60 overflow-y-auto">
                 {servers.map((s) => (
                   <label key={s.id} className="flex items-center gap-3 px-3.5 py-2.5 cursor-pointer hover:bg-ag-hover/40">
                     <input type="checkbox" checked={selectedIds.includes(s.id)} disabled={deploying} onChange={() => toggleOne(s.id)} className="w-4 h-4 accent-indigo-500 shrink-0" />
@@ -189,7 +189,7 @@ export const KeyDeployModal: React.FC<Props> = ({ open, sshKey, servers, onClose
           )}
         </div>
 
-        <div className="px-5 py-3.5 border-t border-ag-border flex justify-end gap-2 bg-[#11151f]">
+        <div className="px-5 py-3.5 border-t border-ag-border flex justify-end gap-2 bg-ag-sidebar">
           <button type="button" disabled={deploying} onClick={handleClose} className="ag-btn-ghost disabled:opacity-40 disabled:cursor-not-allowed">关闭</button>
           <button type="button" disabled={deploying || !selectedIds.length || !portValid} onClick={() => void handleDeploy()} className="ag-btn-primary">
             {deploying ? <Loader2 className="w-4 h-4 animate-spin" /> : <UploadCloud className="w-4 h-4" />}
