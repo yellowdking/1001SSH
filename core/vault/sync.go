@@ -11,10 +11,23 @@ import (
 )
 
 func syncPlatformForGOOS(goos string) string {
-	if goos == "darwin" {
+	switch strings.ToLower(strings.TrimSpace(goos)) {
+	case "darwin":
 		return "macos"
+	case "ios":
+		return "ios"
+	case "android":
+		return "android"
+	case "linux":
+		return "linux"
+	case "windows":
+		return "windows"
+	default:
+		if goos != "" {
+			return strings.ToLower(strings.TrimSpace(goos))
+		}
+		return "windows"
 	}
-	return "windows"
 }
 
 func currentSyncPlatform() string {
