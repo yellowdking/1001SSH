@@ -245,7 +245,7 @@ func ParseLine(input, cwd, homeDir string) ParsedLine {
 		}
 	}
 	cur := p.CurTok.Unquoted
-	if len(toks) == 0 || (hp(cur, "-") && !strings.Contains(cur, "/")) {
+	if len(toks) == 0 || ((hp(cur, "-") || (hp(cur, "+") && len(eff) > 0 && cmdBase(eff[0]) == "chmod")) && !strings.Contains(cur, "/")) {
 		return p
 	}
 	cmd := ""
@@ -261,17 +261,23 @@ func ParseLine(input, cwd, homeDir string) ParsedLine {
 		if !endSp && len(pre) > 0 {
 			pre = pre[:len(pre)-1]
 		}
-		pf := len(pre) >= 2 && isFileFlagForCmd(pre[:len(pre)-1], pre[len(pre)-1])
-		if (SubcmdRoots[cmd] || (!FileCentricCommands[cmd] && cur == "")) && !strings.Contains(cur, "/") && !pf {
+		pf := len(pre) >= 2 && (isFileFlagForCmd(pre[:len(pre)-1], pre[len(pre)-1]) || isTarCombinedFileFlag(cmd, pre[len(pre)-1]))
+		sf := isSubcmdFilePath(pre)
+		isBareTilde := !endSp && cur == "~" && p.CurTok.Raw == "~"
+		if (SubcmdRoots[cmd] || (!FileCentricCommands[cmd] && cur == "")) && !strings.Contains(cur, "/") && !isBareTilde && !pf && !sf {
 			return p
 		}
-		if cmd == "grep" && !pf && !strings.Contains(cur, "/") && !hasPositionalArg(pre) {
+		if cmd == "grep" && !pf && !strings.Contains(cur, "/") && !isBareTilde && !hasPositionalArg(pre) {
 			return p
 		}
 		p.DirsOnly = DirOnlyCommands[cmd] && !pf
 	}
 	if cwd == "" {
 		cwd = "/"
+	}
+	if !endSp && cur == "~" && p.CurTok.Raw == "~" && len(eff) >= 2 {
+		p.PathActive, p.NamePrefix, p.TargetDir = true, "~", cwd
+		return p
 	}
 	p.PathActive, p.NamePrefix, p.TargetDir = true, cur, cwd
 	if sl := strings.LastIndexByte(cur, '/'); sl >= 0 {
