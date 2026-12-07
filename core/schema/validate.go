@@ -134,6 +134,12 @@ func SanitizeSettings(in models.AppSettings) models.AppSettings {
 	}
 	out.MaxHistoryEntries = clamp(out.MaxHistoryEntries, d.MaxHistoryEntries, spec("AppSettings", "maxHistoryEntries"))
 	out.ScrollbackLines = clamp(out.ScrollbackLines, d.ScrollbackLines, spec("AppSettings", "scrollbackLines"))
+	alSpec := spec("AppSettings", "autoLockMinutes")
+	if out.AutoLockMinutes < 0 {
+		out.AutoLockMinutes = 0
+	} else {
+		out.AutoLockMinutes = clamp(out.AutoLockMinutes, 0, alSpec)
+	}
 	return out
 }
 
@@ -185,6 +191,9 @@ func NormalizeAndValidateTunnel(rule *models.TunnelRule) error {
 	}
 	if err := checkRange("Tunnel", "listenPort", rule.ListenPort); err != nil {
 		return err
+	}
+	if rule.Mode == models.TunnelModeRemote && rule.ListenPort < 1 {
+		return invalid("listenPort", "listenPort 超出范围 1-65535")
 	}
 
 	switch rule.Mode {
