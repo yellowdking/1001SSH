@@ -86,6 +86,34 @@ func TestSanitizeSettings(t *testing.T) {
 	if eff := sNoneEnabled.EffectiveAppProxy(); eff.Type != models.ProxyHTTP {
 		t.Fatalf("expected none type when enabled to normalize to ProxyHTTP, got %+v", eff)
 	}
+
+	// Verify all 4 Theme enum values and unknown/empty normalization
+	themeSpec, ok := Lookup("AppSettings", "theme")
+	if !ok || themeSpec.Type != TypeEnum || themeSpec.Default != models.ThemeDark || len(themeSpec.EnumValues) != 4 {
+		t.Fatalf("unexpected AppSettings.theme schema spec: ok=%v spec=%+v", ok, themeSpec)
+	}
+	validThemes := []struct {
+		raw  string
+		want string
+	}{
+		{"dark", models.ThemeDark},
+		{"  DARK  ", models.ThemeDark},
+		{"minimal_light", models.ThemeMinimalLight},
+		{" MINIMAL_LIGHT ", models.ThemeMinimalLight},
+		{"apple_glass", models.ThemeAppleGlass},
+		{" Apple_Glass ", models.ThemeAppleGlass},
+		{"celadon_jade", models.ThemeCeladonJade},
+		{" CELADON_JADE ", models.ThemeCeladonJade},
+		{"", models.ThemeDark},
+		{"   ", models.ThemeDark},
+		{"neon_cyberpunk", models.ThemeDark},
+	}
+	for _, tc := range validThemes {
+		got := SanitizeSettings(models.AppSettings{Theme: tc.raw})
+		if got.Theme != tc.want {
+			t.Fatalf("SanitizeSettings(Theme=%q) = %q, want %q", tc.raw, got.Theme, tc.want)
+		}
+	}
 }
 
 func TestListSchemasJSON(t *testing.T) {
