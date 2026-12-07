@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/internal/models"
-	"github.com/yellowdking/GravitySSH/internal/sshclient"
-	"github.com/yellowdking/GravitySSH/internal/vault"
+	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/GravitySSH/core/sshclient"
+	"github.com/yellowdking/GravitySSH/core/vault"
 )
 
 func testAppTempDir(t *testing.T) string {
