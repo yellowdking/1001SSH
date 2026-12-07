@@ -88,14 +88,19 @@ func (e *Engine) dispatchVaultRPC(method, payloadJSON string) (any, bool, error)
 		saved, err := store.SaveSettings(schema.SanitizeSettings(settings))
 		return saved, true, err
 
-	case "checkForUpdates":
-		if _, _, err := e.readyDeps(); err != nil {
+	case "checkForUpdates", "checkAppUpdate":
+		store, _, err := e.readyDeps()
+		if err != nil {
 			return nil, true, err
+		}
+		proxyCfg := models.ProxyConfig{Type: models.ProxyNone}
+		if !store.IsLocked() {
+			proxyCfg = store.GetSettings().EffectiveAppProxy()
 		}
 		e.mu.RLock()
 		repo := e.platformRepo
 		e.mu.RUnlock()
-		res, err := updater.CheckLatestReleaseForRepo(e.bgContext(), repo, e.getAppVersion())
+		res, err := updater.CheckLatestReleaseForRepoWithProxy(e.bgContext(), repo, e.getAppVersion(), proxyCfg)
 		return res, true, diag.Wrap(diag.ErrUpdateCheck, "update", "check", "检查更新失败", err)
 
 	case "importLegacyVault":
@@ -158,6 +163,7 @@ func (e *Engine) lockVaultInternal() error {
 		}
 	}
 	e.cancelAllShortcutRuns()
+	e.resetComposeThrottle()
 	e.cancelAllSyncOnLock()
 	if sshMgr != nil {
 		sshMgr.CloseAll()
@@ -182,6 +188,7 @@ func (e *Engine) resetVaultWithBackup() (string, error) {
 	}
 
 	e.cancelAllShortcutRuns()
+	e.resetComposeThrottle()
 	e.cancelAllSyncOnLock()
 
 	e.mu.Lock()
@@ -220,6 +227,7 @@ func (e *Engine) resetVaultWithBackup() (string, error) {
 		if reopened, rErr := vault.Open(vaultPath, protector); rErr == nil {
 			reSSH := sshclient.NewManager(reopened, e)
 			reSSH.SetKnownHostsPath(khPath)
+			reSSH.SetLifecycleHooks(e.onSessionConnectedHook, e.onCWDDiscoveredHook)
 			reCtx, reCancel := context.WithCancel(context.Background())
 			e.mu.Lock()
 			e.store = reopened
@@ -258,6 +266,7 @@ func (e *Engine) resetVaultWithBackup() (string, error) {
 	}
 	newSSH := sshclient.NewManager(newStore, e)
 	newSSH.SetKnownHostsPath(khPath)
+	newSSH.SetLifecycleHooks(e.onSessionConnectedHook, e.onCWDDiscoveredHook)
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 
 	e.mu.Lock()
