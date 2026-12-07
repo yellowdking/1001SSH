@@ -1,9 +1,10 @@
 import type {
   AppSettings, BatchExecRequest, BatchExecResult, BuiltinTemplate, CommandRecord, CommandShortcut,
-  CompletionItem, DiagnosticSummary, DockerAction, HostMetrics, KeyDeployResult, OpsSection,
-  OpsSnapshot, PresetLoadResult, ServerLatencyResult, ServerSaveRequest, ServerView, SessionInfo,
-  SSHCacheClearResult, SSHCacheInfo, SSHKeyMeta, TunnelRule, TunnelView, UpdateCheckResult,
-  VaultLockState, VaultSecurityInfo, VaultSnapshotInfo,
+  CompletionItem, ComposeUpdatePrompt, DiagnosticSummary, DockerAction, HostMetrics, KeyDeployResult,
+  OpsSection, OpsSnapshot, PresetLoadResult, ProxyConfig, ProxyTestResult, ServerLatencyResult,
+  ServerSaveRequest, ServerView, SessionInfo, SetipComboPreset, SetipInspectResult,
+  SetipListCacheStatus, SetipServerConfig, SSHCacheClearResult, SSHCacheInfo, SSHKeyMeta,
+  TunnelRule, TunnelView, UpdateCheckResult, VaultLockState, VaultSecurityInfo, VaultSnapshotInfo,
 } from './types'
 import { callGo, sftpApi } from './wailsSftpApi'
 import { syncApi } from './wailsSyncApi'
@@ -108,6 +109,30 @@ export const api = {
   createVaultSnapshot: (reason = '') => callGo<VaultSnapshotInfo>('CreateVaultSnapshot', reason),
   restoreVaultSnapshot: (id: string) => callGo<VaultSnapshotInfo>('RestoreVaultSnapshot', id),
   deleteVaultSnapshot: (id: string) => callGo<void>('DeleteVaultSnapshot', id),
+  testAppProxy: (cfg: ProxyConfig) => callGo<ProxyTestResult>('TestAppProxy', cfg),
+  setipGetCacheStatus: () => callGo<SetipListCacheStatus>('SetipGetCacheStatus'),
+  setipRefreshLists: () => callGo<SetipListCacheStatus>('SetipRefreshLists'),
+  setipSaveCombo: (combo: Partial<SetipComboPreset>) =>
+    callGo<SetipComboPreset>('SetipSaveCombo', combo),
+  setipDeleteCombo: (id: string) => callGo<void>('SetipDeleteCombo', id),
+  setipGetServerConfig: (serverId: string) =>
+    callGo<SetipServerConfig>('SetipGetServerConfig', serverId),
+  setipSaveServerConfig: (cfg: SetipServerConfig) =>
+    callGo<SetipServerConfig>('SetipSaveServerConfig', cfg),
+  setipInspect: (sessionId: string, serverId: string) =>
+    callGo<SetipInspectResult>('SetipInspect', sessionId, serverId),
+  setipApply: (sessionId: string, cfg: SetipServerConfig) =>
+    callGo<SetipServerConfig>('SetipApply', sessionId, cfg),
+  setipPushLists: (sessionId: string, serverId: string) =>
+    callGo<SetipServerConfig>('SetipPushLists', sessionId, serverId),
+  setipTogglePause: (sessionId: string, pause: boolean) =>
+    callGo<void>('SetipTogglePause', sessionId, pause),
+  composeCheckDir: (sessionId: string, dir = '') =>
+    callGo<ComposeUpdatePrompt>('ComposeCheckDir', sessionId, dir),
+  composeRunUpdate: (sessionId: string, dir: string, mode: 'direct' | 'proxy', images: string[] = []) =>
+    callGo<void>('ComposeRunUpdate', sessionId, dir, mode, images),
+  dockerProxyPullImage: (sessionId: string, image: string) =>
+    callGo<void>('DockerProxyPullImage', sessionId, image),
   onEvent: <T>(eventName: string, handler: (payload: T) => void): (() => void) => {
     if (!window.runtime?.EventsOn) return () => {}
     return window.runtime.EventsOn(eventName, (data: unknown) => handler(data as T))
