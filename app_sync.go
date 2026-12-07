@@ -5,7 +5,21 @@ import (
 	"strings"
 
 	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/GravitySSH/core/sshclient"
+	"github.com/yellowdking/GravitySSH/core/vault"
 )
+
+func reconcileAppTunnels(store *vault.Store, sshMgr *sshclient.Manager) {
+	if store == nil || sshMgr == nil || store.IsLocked() {
+		return
+	}
+	servers := store.ListServers()
+	validServers := make(map[string]bool, len(servers))
+	for _, s := range servers {
+		validServers[s.ID] = true
+	}
+	sshMgr.ReconcileTunnels(store.ListTunnels(""), validServers)
+}
 
 func (a *App) cancelAllSyncOnLock() {
 	if a.syncMgr != nil {
@@ -26,6 +40,7 @@ func (a *App) buildSyncPreview(bundle models.SyncBundle) models.SyncReceivePrevi
 	kc := len(bundle.SSHKeys)
 	shc := len(bundle.Shortcuts)
 	tc := len(bundle.Templates)
+	tunc := len(bundle.Tunnels)
 	ver := bundle.SchemaVersion
 	exp := bundle.ExportedAt
 	plat := bundle.SourcePlatform
@@ -48,6 +63,7 @@ func (a *App) buildSyncPreview(bundle models.SyncBundle) models.SyncReceivePrevi
 		KeyCount:       kc,
 		ShortcutCount:  shc,
 		TemplateCount:  tc,
+		TunnelCount:    tunc,
 	}
 }
 
@@ -136,11 +152,15 @@ func (a *App) SendSyncToDevice(deviceID string, deliveryMode string) (models.Syn
 
 // ApplyInboxSync fetches part_id=1 for itemID, imports it into the vault, and sends a signed ACK burn.
 func (a *App) ApplyInboxSync(itemID string, importMode string) (models.SyncImportSummary, error) {
-	store, _, _, err := a.unlockedDeps()
+	store, sshMgr, _, err := a.unlockedDeps()
 	if err != nil {
 		return models.SyncImportSummary{}, err
 	}
-	return a.syncMgr.ApplyInboxItem(a.bgContext(), store, itemID, importMode)
+	summary, err := a.syncMgr.ApplyInboxItem(a.bgContext(), store, itemID, importMode)
+	if err == nil {
+		reconcileAppTunnels(store, sshMgr)
+	}
+	return summary, err
 }
 
 // DismissInboxItem physically burns an unwanted spool item on the relay via signed ACK.
@@ -231,7 +251,7 @@ func (a *App) CancelSyncFlow(sessionID string) error {
 
 // ApplySyncReceive imports a RAM-staged SyncReceivePreview ("merge" | "overwrite") and clears it on success.
 func (a *App) ApplySyncReceive(previewID string, mode string) (models.SyncImportSummary, error) {
-	store, _, _, err := a.unlockedDeps()
+	store, sshMgr, _, err := a.unlockedDeps()
 	if err != nil {
 		return models.SyncImportSummary{}, err
 	}
@@ -249,6 +269,7 @@ func (a *App) ApplySyncReceive(previewID string, mode string) (models.SyncImport
 		return models.SyncImportSummary{}, err
 	}
 	a.syncCache.clear(previewID)
+	reconcileAppTunnels(store, sshMgr)
 	return summary, nil
 }
 
