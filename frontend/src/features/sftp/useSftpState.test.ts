@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { TransferProgress } from '../../types'
+import type { ServerView, SessionInfo, TransferProgress } from '../../types'
+import { buildPeerTransferRequest, resolveDefaultPeerDstDir } from './SftpPeerTransferModal'
 import {
   createUploadRefreshCoalescer,
   markRunningTransfersInterrupted,
@@ -109,5 +110,31 @@ describe('SFTPList dedupe & upload refresh coalescing', () => {
     coalescer.cancel()
     vi.advanceTimersByTime(500)
     expect(onRefresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('resolves smart Peer SFTP default destination directory from live CWD, defaultRemotePath, or /tmp fallback', () => {
+    const servers = [
+      { id: 'srv-a', defaultRemotePath: '/data/a' } as ServerView,
+      { id: 'srv-b', defaultRemotePath: '/opt/app' } as ServerView,
+      { id: 'srv-c', defaultRemotePath: '' } as ServerView,
+    ]
+    const sessions = [
+      { sessionId: 'sess-a', serverId: 'srv-a', status: 'connected', sftpReady: true, homeDir: '/root' } as SessionInfo,
+      { sessionId: 'sess-c', serverId: 'srv-c', status: 'connected', sftpReady: true, homeDir: '/home/deploy' } as SessionInfo,
+    ]
+
+    expect(resolveDefaultPeerDstDir('srv-b', servers, sessions, 'sess-a', '/var/www')).toBe('/var/www')
+    expect(resolveDefaultPeerDstDir('srv-b', servers, sessions, 'sess-a', '')).toBe('/opt/app')
+    expect(resolveDefaultPeerDstDir('srv-c', servers, sessions, 'sess-a', '')).toBe('/home/deploy')
+    expect(resolveDefaultPeerDstDir('srv-unknown', servers, sessions, 'sess-a', '')).toBe('/tmp')
+
+    const req = buildPeerTransferRequest('sess-a', ['/etc/nginx.conf'], 'srv-c', ' /srv/cfg ', sessions)
+    expect(req).toEqual({
+      srcSessionId: 'sess-a',
+      srcPaths: ['/etc/nginx.conf'],
+      dstServerId: 'srv-c',
+      dstSessionId: 'sess-c',
+      dstDir: '/srv/cfg',
+    })
   })
 })
