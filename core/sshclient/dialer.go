@@ -28,33 +28,52 @@ type DialResult struct {
 	ViaSummary  string
 	PeerHostKey ssh.PublicKey
 	closeOnce   sync.Once
-	doneOnce    sync.Once
-	doneInit    sync.Once
+	doneMu      sync.Mutex
+	doneClosed  bool
+	doneWaiting bool
 	doneCh      chan struct{}
 }
 
 func (d *DialResult) ensureDoneCh() chan struct{} {
-	d.doneInit.Do(func() {
+	d.doneMu.Lock()
+	if d.doneCh == nil {
 		d.doneCh = make(chan struct{})
-		cli := d.Client
-		if cli == nil {
-			d.markDone()
-			return
-		}
+	}
+	ch := d.doneCh
+	if d.doneClosed {
+		d.doneMu.Unlock()
+		return ch
+	}
+	cli := d.Client
+	if cli == nil {
+		d.doneClosed = true
+		close(ch)
+		d.doneMu.Unlock()
+		return ch
+	}
+	spawnWait := !d.doneWaiting
+	d.doneWaiting = true
+	d.doneMu.Unlock()
+
+	if spawnWait {
 		go func() {
 			_ = cli.Wait()
 			d.markDone()
 		}()
-	})
-	return d.doneCh
+	}
+	return ch
 }
 
 func (d *DialResult) markDone() {
-	if d.doneCh != nil {
-		d.doneOnce.Do(func() {
-			close(d.doneCh)
-		})
+	d.doneMu.Lock()
+	if d.doneCh == nil {
+		d.doneCh = make(chan struct{})
 	}
+	if !d.doneClosed {
+		d.doneClosed = true
+		close(d.doneCh)
+	}
+	d.doneMu.Unlock()
 }
 
 // Done returns a channel closed once the underlying SSH client disconnects or Close is called.
@@ -81,9 +100,7 @@ func (d *DialResult) Close() {
 				_ = d.JumpClients[i].Close()
 			}
 		}
-		if d.doneCh != nil {
-			d.markDone()
-		}
+		d.markDone()
 	})
 }
 
