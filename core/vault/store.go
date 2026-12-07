@@ -82,6 +82,8 @@ func Open(filePath string, protector crypto.KeyProtector) (*Store, error) {
 				Devices:  map[string]envelope.DeviceCard{},
 				SeenMsgs: map[string]envelope.SeenMsgEntry{},
 			},
+			SetipProfiles: map[string]models.SetipServerConfig{},
+			SetipCombos:   []models.SetipComboPreset{},
 		},
 	}
 	s.syncKS = newVaultSyncKeyStore(s)
@@ -211,6 +213,26 @@ func normalizeVault(v *models.VaultData) {
 	if v.Tunnels == nil {
 		v.Tunnels = []models.TunnelRule{}
 	}
+	if v.SetipProfiles == nil {
+		v.SetipProfiles = map[string]models.SetipServerConfig{}
+	} else {
+		cleaned := make(map[string]models.SetipServerConfig, len(v.SetipProfiles))
+		for k, prof := range v.SetipProfiles {
+			id := strings.TrimSpace(k)
+			if id == "" {
+				id = strings.TrimSpace(prof.ServerID)
+			}
+			if id == "" {
+				continue
+			}
+			prof.ServerID = id
+			cleaned[id] = normalizeSetipServerConfig(prof)
+		}
+		v.SetipProfiles = cleaned
+	}
+	if v.SetipCombos == nil {
+		v.SetipCombos = []models.SetipComboPreset{}
+	}
 	if v.History == nil {
 		v.History = []models.CommandRecord{}
 	} else if len(v.History) >= 2 && v.History[0].ExecutedAt.After(v.History[len(v.History)-1].ExecutedAt) {
@@ -306,6 +328,8 @@ func cloneVaultData(d models.VaultData) models.VaultData {
 	out.Tombstones = cloneTombstones(d.Tombstones)
 	out.History = cloneHistory(d.History)
 	out.Sync = cloneVaultSyncState(d.Sync)
+	out.SetipProfiles = cloneSetipProfiles(d.SetipProfiles)
+	out.SetipCombos = cloneSetipCombos(d.SetipCombos)
 	return out
 }
 
