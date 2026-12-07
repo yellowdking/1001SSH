@@ -72,19 +72,19 @@ func buildOpsInspectCommand(section string) (string, error) {
 	if sec == "all" || sec == "ports" {
 		parts = append(parts,
 			fmt.Sprintf("echo '%s'", opsSectionPortsMark),
-			"(ss -H -tulpn 2>/dev/null || netstat -tulpn 2>/dev/null || lsof -iTCP -sTCP:LISTEN -P -n 2>/dev/null || true)",
+			"(ss -tulpnH 2>/dev/null || ss -tulpn 2>/dev/null || netstat -tulpn 2>/dev/null || lsof -iTCP -sTCP:LISTEN -P -n 2>/dev/null || true)",
 		)
 	}
 	if sec == "all" || sec == "processes" {
 		parts = append(parts,
 			fmt.Sprintf("echo '%s'", opsSectionProcsMark),
-			"((LC_ALL=C ps -eo pid=,user=,pcpu=,pmem=,comm= --sort=-pcpu 2>/dev/null || LC_ALL=C ps -Ao pid=,user=,pcpu=,pmem=,comm= -r 2>/dev/null) | head -n 30 || true)",
+			"(_p=$(LC_ALL=C ps -eo pid=,user=,pcpu=,pmem=,rss=,comm=,args= --sort=-pcpu 2>/dev/null | head -n 60); if [ -z \"$_p\" ]; then _p=$(LC_ALL=C ps -Ao pid=,user=,pcpu=,pmem=,rss=,comm=,args= -r 2>/dev/null | head -n 60); fi; if [ -z \"$_p\" ]; then _p=$(ps -o pid,user,vsz,comm,args 2>/dev/null | sed 1d | head -n 60); fi; [ -n \"$_p\" ] && printf '%s\\n' \"$_p\" || true)",
 		)
 	}
 	if sec == "all" || sec == "docker" {
 		parts = append(parts,
 			fmt.Sprintf("echo '%s'", opsSectionDockMark),
-			"if command -v docker >/dev/null 2>&1; then echo '__DOCKER_AVAILABLE=1__'; docker ps -a --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Ports}}' 2>/dev/null || true; else echo '__DOCKER_AVAILABLE=0__'; fi",
+			"if command -v docker >/dev/null 2>&1 && _dout=$(docker ps -a --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Ports}}' 2>/dev/null); then echo '__DOCKER_AVAILABLE=1__'; [ -n \"$_dout\" ] && printf '%s\\n' \"$_dout\"; else echo '__DOCKER_AVAILABLE=0__'; fi",
 		)
 	}
 	return strings.Join(parts, "\n"), nil
@@ -193,7 +193,7 @@ func parseListeningPorts(raw string) []models.ListeningPortItem {
 
 	for _, line := range strings.Split(raw, "\n") {
 		t := strings.TrimSpace(line)
-		if t == "" || strings.HasPrefix(t, "Active ") || strings.HasPrefix(t, "Proto ") || strings.HasPrefix(t, "COMMAND ") || strings.HasPrefix(t, "Netid ") {
+		if t == "" || strings.HasPrefix(t, "Active ") || strings.HasPrefix(t, "Proto ") || strings.HasPrefix(t, "COMMAND ") || strings.HasPrefix(t, "Netid") || strings.HasPrefix(t, "State") {
 			continue
 		}
 		fields := strings.Fields(t)
@@ -210,9 +210,9 @@ func parseListeningPorts(raw string) []models.ListeningPortItem {
 			if strings.HasPrefix(low0, "udp") {
 				proto = "udp"
 			}
-			// ss -H -tulpn: Netid State Recv-Q Send-Q Local_Address:Port Peer_Address:Port [Process]
-			if len(fields) >= 5 && (fields[1] == "LISTEN" || fields[1] == "UNCONN" || fields[1] == "ESTAB") {
-				if fields[1] == "ESTAB" {
+			// ss -tulpnH / ss -tulpn: Netid State Recv-Q Send-Q Local_Address:Port Peer_Address:Port [Process]
+			if len(fields) >= 5 && (fields[1] == "LISTEN" || fields[1] == "UNCONN" || fields[1] == "ESTAB" || fields[1] == "CLOSE-WAIT" || fields[1] == "TIME-WAIT") {
+				if fields[1] != "LISTEN" && fields[1] != "UNCONN" {
 					continue
 				}
 				if addr, port, ok := splitAddrPort(fields[4]); ok {
@@ -224,18 +224,21 @@ func parseListeningPorts(raw string) []models.ListeningPortItem {
 					matched = true
 				}
 			}
-			// netstat -tulpn: Proto Recv-Q Send-Q Local_Address Foreign_Address [State] PID/Program
-			if !matched && len(fields) >= 6 {
+			// netstat -tulpn (including 5-col BusyBox UDP netstat where State/PID may be omitted):
+			// Proto Recv-Q Send-Q Local_Address Foreign_Address [State] [PID/Program]
+			if !matched && len(fields) >= 5 {
 				if proto == "tcp" && !strings.Contains(t, "LISTEN") {
 					continue
 				}
-				if addr, port, ok := splitAddrPort(fields[3]); ok {
+				if addr, port, ok := splitAddrPort(fields[3]); ok && strings.Contains(fields[4], ":") {
 					item = models.ListeningPortItem{Proto: proto, LocalAddr: addr, Port: port}
-					last := fields[len(fields)-1]
-					if slash := strings.Index(last, "/"); slash > 0 {
-						if pid, err := strconv.Atoi(last[:slash]); err == nil {
-							item.PID = pid
-							item.Process = strings.TrimSuffix(last[slash+1:], ":")
+					if len(fields) >= 6 {
+						last := fields[len(fields)-1]
+						if slash := strings.Index(last, "/"); slash > 0 {
+							if pid, err := strconv.Atoi(last[:slash]); err == nil {
+								item.PID = pid
+								item.Process = strings.TrimSuffix(last[slash+1:], ":")
+							}
 						}
 					}
 					matched = true
@@ -268,6 +271,37 @@ func parseListeningPorts(raw string) []models.ListeningPortItem {
 	return out
 }
 
+func isASCIIDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func isBusyBoxVSZToken(s string) bool {
+	if s == "" {
+		return false
+	}
+	last := s[len(s)-1]
+	if last == 'k' || last == 'K' || last == 'm' || last == 'M' || last == 'g' || last == 'G' {
+		s = s[:len(s)-1]
+	}
+	if s == "" {
+		return false
+	}
+	_, err := strconv.ParseFloat(s, 64)
+	return err == nil
+}
+
+func parseProcesses(raw string) []models.ProcessItem {
+	return parseProcessLines(raw)
+}
+
 func parseProcessLines(raw string) []models.ProcessItem {
 	out := make([]models.ProcessItem, 0)
 	for _, line := range strings.Split(raw, "\n") {
@@ -276,7 +310,7 @@ func parseProcessLines(raw string) []models.ProcessItem {
 			continue
 		}
 		fields := strings.Fields(t)
-		if len(fields) < 5 {
+		if len(fields) < 4 {
 			continue
 		}
 		pid, err := strconv.Atoi(fields[0])
@@ -285,17 +319,41 @@ func parseProcessLines(raw string) []models.ProcessItem {
 		}
 		cpuPct, err1 := strconv.ParseFloat(fields[2], 64)
 		memPct, err2 := strconv.ParseFloat(fields[3], 64)
-		if err1 != nil || err2 != nil {
+		if err1 == nil && err2 == nil && len(fields) >= 5 {
+			var cmd string
+			// 7-column GNU/BSD: pid, user, pcpu, pmem, rss, comm, args...
+			if len(fields) >= 6 && isASCIIDigits(fields[4]) {
+				if len(fields) >= 7 {
+					cmd = strings.Join(fields[6:], " ")
+				} else {
+					cmd = fields[5]
+				}
+			} else {
+				cmd = strings.Join(fields[4:], " ")
+			}
+			out = append(out, models.ProcessItem{
+				PID:        pid,
+				User:       fields[1],
+				CPUPercent: cpuPct,
+				MemPercent: memPct,
+				Command:    cmd,
+			})
 			continue
 		}
-		cmd := strings.Join(fields[4:], " ")
-		out = append(out, models.ProcessItem{
-			PID:        pid,
-			User:       fields[1],
-			CPUPercent: cpuPct,
-			MemPercent: memPct,
-			Command:    cmd,
-		})
+		// 5-column POSIX/BusyBox fallback: pid, user, vsz, comm, args...
+		if isBusyBoxVSZToken(fields[2]) {
+			cmd := fields[3]
+			if len(fields) >= 5 {
+				cmd = strings.Join(fields[4:], " ")
+			}
+			out = append(out, models.ProcessItem{
+				PID:        pid,
+				User:       fields[1],
+				CPUPercent: 0,
+				MemPercent: 0,
+				Command:    cmd,
+			})
+		}
 	}
 	return out
 }
@@ -303,6 +361,7 @@ func parseProcessLines(raw string) []models.ProcessItem {
 func parseDockerLines(raw string) ([]models.DockerContainerItem, bool) {
 	out := make([]models.DockerContainerItem, 0)
 	available := false
+	explicitUnavailable := false
 	for _, line := range strings.Split(raw, "\n") {
 		t := strings.TrimRight(line, "\r")
 		if strings.TrimSpace(t) == "" {
@@ -314,14 +373,20 @@ func parseDockerLines(raw string) ([]models.DockerContainerItem, bool) {
 		}
 		if strings.TrimSpace(t) == "__DOCKER_AVAILABLE=0__" {
 			available = false
+			explicitUnavailable = true
 			continue
 		}
 		parts := strings.Split(t, "\t")
 		if len(parts) < 5 {
 			continue
 		}
-		available = true
 		id := strings.TrimSpace(parts[0])
+		if id == "" || !dockerContainerIDPattern.MatchString(id) {
+			continue
+		}
+		if !explicitUnavailable {
+			available = true
+		}
 		if len(id) > 12 {
 			id = id[:12]
 		}
