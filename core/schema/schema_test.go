@@ -45,10 +45,44 @@ func TestSanitizeSettings(t *testing.T) {
 
 func TestListSchemasJSON(t *testing.T) {
 	b, err := json.Marshal(ListSchemas())
-	if err != nil || len(ListSchemas()) != 5 {
+	if err != nil || len(ListSchemas()) != 6 {
 		t.Fatal(err, len(ListSchemas()))
 	}
 	if len(b) < 100 {
 		t.Fatal("too small")
+	}
+}
+
+func TestValidateTunnelAndTmuxSanitize(t *testing.T) {
+	if got := SanitizeTmuxSessionName("  ops;rm -rf /_01  ", true); got != "opsrm-rf_01" {
+		t.Fatalf("unexpected sanitized tmux name: %q", got)
+	}
+	if got := SanitizeTmuxSessionName(" !@# ", true); got != "gssh" {
+		t.Fatalf("expected default gssh when autoAttach=true, got %q", got)
+	}
+	if got := SanitizeTmuxSessionName("", false); got != "" {
+		t.Fatalf("expected empty when autoAttach=false, got %q", got)
+	}
+
+	dyn := models.TunnelRule{ServerID: "srv-1", Mode: "DYNAMIC", ListenPort: 1080, TargetHost: "ignored", TargetPort: 80}
+	if err := NormalizeAndValidateTunnel(&dyn); err != nil {
+		t.Fatal(err)
+	}
+	if dyn.Mode != "dynamic" || dyn.BindHost != "127.0.0.1" || dyn.TargetHost != "" || dyn.TargetPort != 0 || dyn.Name == "" {
+		t.Fatalf("unexpected dynamic tunnel normalization: %+v", dyn)
+	}
+
+	bad := []models.TunnelRule{
+		{Mode: "local", ListenPort: 8080, TargetHost: "127.0.0.1", TargetPort: 80},
+		{ServerID: "s1", Mode: "udp", ListenPort: 8080, TargetHost: "127.0.0.1", TargetPort: 80},
+		{ServerID: "s1", Mode: "local", ListenPort: 0, TargetHost: "127.0.0.1", TargetPort: 80},
+		{ServerID: "s1", Mode: "local", ListenPort: 8080, TargetHost: "", TargetPort: 80},
+		{ServerID: "s1", Mode: "remote", ListenPort: 8080, TargetHost: "127.0.0.1", TargetPort: 70000},
+	}
+	for i, tc := range bad {
+		tc := tc
+		if err := NormalizeAndValidateTunnel(&tc); diag.CodeOf(err) != diag.ErrSchemaInvalid {
+			t.Fatalf("case %d: expected ErrSchemaInvalid, got %v (%v)", i, diag.CodeOf(err), err)
+		}
 	}
 }
