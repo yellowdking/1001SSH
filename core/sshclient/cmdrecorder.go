@@ -2,6 +2,7 @@ package sshclient
 
 import (
 	"net/url"
+	"path"
 	"strings"
 	"sync"
 	"unicode"
@@ -42,7 +43,11 @@ type CommandRecorder struct {
 	inBracketedPaste bool
 	lastPasteWasCR   bool
 	dirtyHist        bool // set when user uses Up/Down shell history so we don't log malformed partials
-	inAltScreen      bool // set while terminal is in alternate screen buffer (vim, nano, htop, less, ...)
+	inAltScreen      bool // set while terminal is in alternate screen buffer (vim, nano, htop, less, tmux, ...)
+	tmuxMode         bool // set when session starts directly in tmuxAutoAttach mode
+	multiplexerAlt   bool // true while current alternate screen belongs to tmux or screen multiplexer
+	pendingMuxAlt    bool // true when last submitted command was tmux/screen awaiting ?1049h/?1047h/?47h
+	inAppCursor      bool // set while DECCKM (\x1b[?1h) application cursor keys are active (TUI inside tmux)
 	awaitingSecret   bool // set when recent terminal output ended with a password/passphrase/OTP prompt
 	outState         outParseState
 	outEscBuf        []byte
@@ -64,6 +69,76 @@ func (r *CommandRecorder) SetOSC7Handler(fn func(cwd string)) {
 	r.mu.Lock()
 	r.onOSC7 = fn
 	r.mu.Unlock()
+}
+
+// SetTmuxMode marks whether the session starts inside a tmux multiplexer (e.g. TmuxAutoAttach)
+// so entering alternate screen (\x1b[?1049h) treats the alt-screen as a multiplexer shell
+// while still suppressing inner full-screen TUI apps that enable DECCKM (\x1b[?1h).
+func (r *CommandRecorder) SetTmuxMode(enabled bool) {
+	r.mu.Lock()
+	r.tmuxMode = enabled
+	if enabled && r.inAltScreen {
+		r.multiplexerAlt = true
+	} else if !enabled && !r.inAltScreen {
+		r.multiplexerAlt = false
+	}
+	r.mu.Unlock()
+}
+
+func (r *CommandRecorder) isTUISuppressedLocked() bool {
+	return (r.inAltScreen && !r.multiplexerAlt) || (r.inAltScreen && r.multiplexerAlt && r.inAppCursor)
+}
+
+func isMultiplexerCommand(cmd string) bool {
+	segs := splitShellCommandSegments(cmd)
+	if len(segs) == 0 {
+		return false
+	}
+	toks := tokenizeSimpleCommand(segs[len(segs)-1])
+	for i := 0; i < len(toks); i++ {
+		v := toks[i].val
+		if v == "" {
+			continue
+		}
+		if strings.Contains(v, "=") && !strings.HasPrefix(v, "-") {
+			continue
+		}
+		base := strings.ToLower(path.Base(v))
+		switch base {
+		case "exec", "command", "nohup", "time", "env":
+			continue
+		case "sudo":
+			for i+1 < len(toks) {
+				nxt := toks[i+1].val
+				if nxt == "--" {
+					i++
+					break
+				}
+				if strings.HasPrefix(nxt, "-") {
+					i++
+					if (nxt == "-u" || nxt == "-g" || nxt == "-C" || nxt == "-p" || nxt == "-t" || nxt == "-h" || nxt == "-D" || nxt == "-r" ||
+						nxt == "--user" || nxt == "--group" || nxt == "--close-from" || nxt == "--prompt" ||
+						nxt == "--type" || nxt == "--host" || nxt == "--chdir" || nxt == "--role") && i+1 < len(toks) {
+						i++
+					}
+					continue
+				}
+				break
+			}
+			continue
+		case "tmux", "screen":
+			for _, arg := range toks[i+1:] {
+				switch arg.val {
+				case "-V", "-v", "--version", "-h", "--help", "ls", "list-sessions", "kill-session", "kill-server", "has-session", "-ls", "-list", "-wipe":
+					return false
+				}
+			}
+			return true
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 func parseOSC7Payload(payload string) (string, bool) {
@@ -130,7 +205,7 @@ func hasLeadingSpace(s string) bool {
 func (r *CommandRecorder) CurrentLine() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.dirtyHist || r.inAltScreen || r.awaitingSecret {
+	if r.dirtyHist || r.isTUISuppressedLocked() || r.awaitingSecret {
 		return ""
 	}
 	line := string(r.buf)
@@ -275,7 +350,7 @@ func (r *CommandRecorder) FeedOutput(data []byte) {
 		}
 	}
 
-	if !r.inAltScreen && !r.awaitingSecret && len(r.lastLine) > 0 {
+	if !r.isTUISuppressedLocked() && !r.awaitingSecret && len(r.lastLine) > 0 {
 		if looksLikeSecretPrompt(string(r.lastLine)) {
 			r.awaitingSecret = true
 		}
@@ -298,18 +373,43 @@ func (r *CommandRecorder) handleOutputCSILocked(params string, final byte) {
 				r.inBracketedPaste = false
 				r.lastPasteWasCR = false
 			}
+			if p == "1" {
+				if entering != r.inAppCursor {
+					wasSuppressed := r.isTUISuppressedLocked()
+					r.inAppCursor = entering
+					nowSuppressed := r.isTUISuppressedLocked()
+					if wasSuppressed != nowSuppressed {
+						r.buf = nil
+						r.cursor = 0
+						r.dirtyHist = false
+						r.inBracketedPaste = false
+						r.lastPasteWasCR = false
+						if nowSuppressed {
+							r.awaitingSecret = false
+							r.lastLine = r.lastLine[:0]
+						}
+					}
+				}
+			}
 			if p == "47" || p == "1047" || p == "1049" {
 				if entering != r.inAltScreen {
 					r.inAltScreen = entering
+					if entering {
+						r.multiplexerAlt = r.tmuxMode || r.pendingMuxAlt
+						r.tmuxMode = false
+						r.pendingMuxAlt = false
+						r.awaitingSecret = false
+						r.lastLine = r.lastLine[:0]
+					} else {
+						r.multiplexerAlt = false
+						r.pendingMuxAlt = false
+						r.inAppCursor = false
+					}
 					r.buf = nil
 					r.cursor = 0
 					r.dirtyHist = false
 					r.inBracketedPaste = false
 					r.lastPasteWasCR = false
-					if entering {
-						r.awaitingSecret = false
-						r.lastLine = r.lastLine[:0]
-					}
 				}
 			}
 		}
@@ -448,14 +548,21 @@ func (r *CommandRecorder) FeedInput(data []byte) []string {
 				continue
 			}
 			r.lastPasteWasCR = false
-			if !r.dirtyHist && !r.inAltScreen && !r.awaitingSecret {
+			if !r.dirtyHist && !r.isTUISuppressedLocked() && !r.awaitingSecret {
+				var lastSubmitted string
 				for _, rawLine := range strings.Split(string(r.buf), "\n") {
 					if !hasLeadingSpace(rawLine) {
 						cmd := strings.TrimSpace(rawLine)
 						if cmd != "" {
 							emitted = append(emitted, cmd)
+							lastSubmitted = cmd
 						}
+					} else if trimmed := strings.TrimSpace(rawLine); trimmed != "" {
+						lastSubmitted = trimmed
 					}
+				}
+				if !r.inAltScreen {
+					r.pendingMuxAlt = lastSubmitted != "" && isMultiplexerCommand(lastSubmitted)
 				}
 			}
 			r.buf = nil
@@ -465,7 +572,7 @@ func (r *CommandRecorder) FeedInput(data []byte) []string {
 
 		case 0x7f, 0x08: // Backspace / DEL
 			r.lastPasteWasCR = false
-			if !r.inAltScreen && r.cursor > 0 && len(r.buf) > 0 {
+			if !r.isTUISuppressedLocked() && r.cursor > 0 && len(r.buf) > 0 {
 				r.buf = append(r.buf[:r.cursor-1], r.buf[r.cursor:]...)
 				r.cursor--
 			}
@@ -477,6 +584,9 @@ func (r *CommandRecorder) FeedInput(data []byte) []string {
 			r.awaitingSecret = false
 			r.inBracketedPaste = false
 			r.lastPasteWasCR = false
+			if !r.inAltScreen {
+				r.pendingMuxAlt = false
+			}
 
 		case 0x15: // Ctrl+U (delete to start of line)
 			r.lastPasteWasCR = false
@@ -507,7 +617,7 @@ func (r *CommandRecorder) FeedInput(data []byte) []string {
 			r.lastPasteWasCR = false
 			// Preserve leading tab when part of a pasted line (HISTCONTROL=ignorespace),
 			// while ignoring standalone interactive Tab completion keystrokes.
-			if !r.inAltScreen && (r.inBracketedPaste || (len(r.buf) == 0 && i < len(data))) {
+			if !r.isTUISuppressedLocked() && (r.inBracketedPaste || (len(r.buf) == 0 && i < len(data))) {
 				r.insertRune('\t')
 			}
 			continue
@@ -549,7 +659,7 @@ func (r *CommandRecorder) deletePrevWord() {
 }
 
 func (r *CommandRecorder) insertRune(rn rune) {
-	if r.inAltScreen || r.dirtyHist {
+	if r.isTUISuppressedLocked() || r.dirtyHist {
 		return
 	}
 	if len(r.buf) >= maxRecorderBufRunes {
