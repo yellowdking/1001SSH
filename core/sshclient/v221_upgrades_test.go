@@ -125,13 +125,6 @@ func newInMemorySFTPClient(t *testing.T, fs *memRWFS) *sftp.Client {
 	return cli
 }
 
-// io alias needed for anonymous struct above
-type ioReaderWriteCloser interface {
-	Read([]byte) (int, error)
-	Write([]byte) (int, error)
-	Close() error
-}
-
 func TestOSC7ParsingAndAuthoritativeSessionCWD(t *testing.T) {
 	var got []string
 	rec := NewCommandRecorder(nil)
@@ -197,8 +190,9 @@ func TestAsyncStatValidationOnGuessedCDAndWaitCachedDirEntries(t *testing.T) {
 
 	// 3. Valid `cd /var/log` on non-OSC7 server passes async Stat -> updates currentDir & emits session:cwd!
 	mgr.updateCWDFromCommand(sess, "cd /var/log")
+	sess.bgWg.Wait()
 	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) && mgr.GetSessionCWD("s-cwd") != "/var/log" {
+	for time.Now().Before(deadline) && sink.lastMap("session:cwd") == nil {
 		time.Sleep(10 * time.Millisecond)
 	}
 	if got := mgr.GetSessionCWD("s-cwd"); got != "/var/log" {
@@ -210,6 +204,7 @@ func TestAsyncStatValidationOnGuessedCDAndWaitCachedDirEntries(t *testing.T) {
 
 	// 4. Authoritative OSC 7 updates CWD even for cd - / shell history / variables
 	mgr.handleOSC7CWD(sess, "/var")
+	sess.bgWg.Wait()
 	if got := mgr.GetSessionCWD("s-cwd"); got != "/var" {
 		t.Fatalf("expected OSC 7 to update CWD to /var, got %q", got)
 	}
@@ -279,7 +274,7 @@ func (s *slowReaderAt) ReadAt(p []byte, off int64) (int, error) {
 
 func TestPeerSFTPAtomicTempCleanupOnCancelAndPeerDoneEvent(t *testing.T) {
 	vp := filepath.Join(t.TempDir(), "vault.gsv")
-	st, err := vault.Open(vp, nil)
+	st, err := vault.Open(vp, testNoopProtector{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +338,13 @@ func TestPeerSFTPAtomicTempCleanupOnCancelAndPeerDoneEvent(t *testing.T) {
 	// Verify mid-stream CancelSFTPTransfer(sessionId) removes .gssh-tmp-* on destination!
 	started := make(chan struct{})
 	unblock := make(chan struct{})
-	defer close(unblock)
+	var closeUnblockOnce sync.Once
+	releaseUnblock := func() {
+		closeUnblockOnce.Do(func() {
+			close(unblock)
+		})
+	}
+	defer releaseUnblock()
 	slowSrc := &blockingReadFS{
 		memRWFS: &memRWFS{
 			nodes: map[string]*memRWNode{
@@ -354,25 +355,27 @@ func TestPeerSFTPAtomicTempCleanupOnCancelAndPeerDoneEvent(t *testing.T) {
 		started: started,
 		unblock: unblock,
 	}
-	c1, c2 := net.Pipe()
-	slowSrv := sftp.NewRequestServer(struct {
-		ioReaderWriteCloser
-	}{c1}, sftp.Handlers{
+	c2sR, c2sW := io.Pipe()
+	s2cR, s2cW := io.Pipe()
+	slowSrv := sftp.NewRequestServer(rwPipe{c2sR, s2cW}, sftp.Handlers{
 		FileGet:  slowSrc,
 		FilePut:  slowSrc.memRWFS,
 		FileCmd:  slowSrc.memRWFS,
 		FileList: slowSrc.memRWFS,
 	})
 	go func() { _ = slowSrv.Serve() }()
-	slowCli, err := sftp.NewClientPipe(c2, c2)
+	slowCli, err := sftp.NewClientPipe(s2cR, c2sW)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() {
-		_ = c1.Close()
-		_ = c2.Close()
+		releaseUnblock()
+		_ = c2sW.Close()
 		_ = slowSrv.Close()
+		_ = s2cW.Close()
 		_ = slowCli.Close()
+		_ = c2sR.Close()
+		_ = s2cR.Close()
 	}()
 	mgr.sessions["src-slow"] = &sessionState{
 		info:       models.SessionInfo{SessionID: "src-slow", ServerID: "srv-slow", Host: "10.0.0.9", Port: 22, Username: "root"},
@@ -396,7 +399,9 @@ func TestPeerSFTPAtomicTempCleanupOnCancelAndPeerDoneEvent(t *testing.T) {
 	if !mgr.CancelSFTPTransfer("src-slow") {
 		t.Fatal("expected CancelSFTPTransfer(src-slow) to return true")
 	}
-	if cancelErr := <-errCh; !errors.Is(cancelErr, errTransferCanceled) {
+	cancelErr := <-errCh
+	releaseUnblock()
+	if !errors.Is(cancelErr, errTransferCanceled) {
 		t.Fatalf("expected errTransferCanceled, got %v", cancelErr)
 	}
 	dstFS.mu.Lock()
@@ -565,7 +570,7 @@ func TestTunnelsRandomPortZeroFastSOCKS5TeardownKeepaliveAndReconcile(t *testing
 	var dropKA atomic.Bool
 	host, port := startKeepAliveTestSSHServer(t, &dropKA)
 	vp := filepath.Join(t.TempDir(), "vault.gsv")
-	st, err := vault.Open(vp, nil)
+	st, err := vault.Open(vp, testNoopProtector{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -642,8 +647,14 @@ func TestTunnelsRandomPortZeroFastSOCKS5TeardownKeepaliveAndReconcile(t *testing
 			t.Fatal(err)
 		}
 	}
-	time.Sleep(30 * time.Millisecond)
-	if leaked := runtime.NumGoroutine() - baseGoroutines; leaked > 5 {
+	leakDeadline := time.Now().Add(500 * time.Millisecond)
+	leaked := runtime.NumGoroutine() - baseGoroutines
+	for leaked > 5 && time.Now().Before(leakDeadline) {
+		runtime.GC()
+		time.Sleep(20 * time.Millisecond)
+		leaked = runtime.NumGoroutine() - baseGoroutines
+	}
+	if leaked > 5 {
 		t.Fatalf("watchTransport leaked %d goroutines across 15 borrowed tunnel cycles", leaked)
 	}
 
