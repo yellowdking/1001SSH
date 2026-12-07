@@ -45,6 +45,16 @@ func cloneSyncBundle(b models.SyncBundle) models.SyncBundle {
 		cp.Templates = make([]models.BuiltinTemplate, len(b.Templates))
 		copy(cp.Templates, b.Templates)
 	}
+	if b.Tunnels != nil {
+		cp.Tunnels = make([]models.TunnelRule, len(b.Tunnels))
+		copy(cp.Tunnels, b.Tunnels)
+	}
+	if b.Tombstones != nil {
+		cp.Tombstones = make(map[string]string, len(b.Tombstones))
+		for k, v := range b.Tombstones {
+			cp.Tombstones[k] = v
+		}
+	}
 	return cp
 }
 
