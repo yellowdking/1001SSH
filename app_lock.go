@@ -7,7 +7,6 @@ import (
 
 	"github.com/yellowdking/GravitySSH/core/diag"
 	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/sshclient"
 	"github.com/yellowdking/GravitySSH/core/vault"
 )
 
@@ -39,6 +38,7 @@ func (a *App) LockVault() error {
 		return err
 	}
 	a.cancelAllShortcutRuns()
+	a.resetComposeThrottle()
 	a.cancelAllSyncOnLock()
 	if sshMgr != nil {
 		sshMgr.CloseAll()
@@ -60,6 +60,7 @@ func (a *App) ResetVaultWithBackup() (string, error) {
 	vaultPath := store.LockState().VaultPath
 
 	a.cancelAllShortcutRuns()
+	a.resetComposeThrottle()
 	a.cancelAllSyncOnLock()
 
 	a.mu.Lock()
@@ -88,7 +89,10 @@ func (a *App) ResetVaultWithBackup() (string, error) {
 
 	restoreExisting := func() {
 		if reopened, rErr := vault.Open(vaultPath, nil); rErr == nil {
-			reSSH := sshclient.NewManager(reopened, &wailsEventSink{app: a})
+			a.mu.RLock()
+			sink := a.eventSink
+			a.mu.RUnlock()
+			reSSH := a.newSSHManager(reopened, sink)
 			a.mu.Lock()
 			if !a.closing {
 				a.store = reopened
@@ -126,7 +130,10 @@ func (a *App) ResetVaultWithBackup() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("重建配置文件失败: %w", err)
 	}
-	newSSH := sshclient.NewManager(newStore, &wailsEventSink{app: a})
+	a.mu.RLock()
+	sink := a.eventSink
+	a.mu.RUnlock()
+	newSSH := a.newSSHManager(newStore, sink)
 
 	a.mu.Lock()
 	if a.closing {
