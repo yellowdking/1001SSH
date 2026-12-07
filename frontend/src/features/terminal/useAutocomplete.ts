@@ -87,7 +87,7 @@ export function useAutocomplete({
         try {
           const list = await api.suggestCommandsForSession(line, serverId, sessionId)
           if (seq === reqSeqRef.current && inputLineRef.current === line) {
-            const next = (list || []).slice(0, 5)
+            const next = (list || []).slice(0, 8)
             suggestionsRef.current = next
             setSuggestions(next)
             setQueryLine(next.length > 0 ? line : '')
