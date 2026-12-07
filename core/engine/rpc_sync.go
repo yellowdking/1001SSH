@@ -49,6 +49,7 @@ func (e *Engine) buildSyncPreview(bundle models.SyncBundle) models.SyncReceivePr
 	kc := len(bundle.SSHKeys)
 	shc := len(bundle.Shortcuts)
 	tc := len(bundle.Templates)
+	tunc := len(bundle.Tunnels)
 	ver := bundle.SchemaVersion
 	exp := bundle.ExportedAt
 	plat := bundle.SourcePlatform
@@ -67,6 +68,7 @@ func (e *Engine) buildSyncPreview(bundle models.SyncBundle) models.SyncReceivePr
 		KeyCount:       kc,
 		ShortcutCount:  shc,
 		TemplateCount:  tc,
+		TunnelCount:    tunc,
 	}
 }
 
