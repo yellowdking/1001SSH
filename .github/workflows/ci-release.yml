@@ -1,4 +1,4 @@
-# GravitySSH CI & Release Workflow
+# GravitySSH CI & Release
 name: CI & Release
 
 on:
