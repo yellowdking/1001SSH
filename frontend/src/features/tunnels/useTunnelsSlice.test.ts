@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { TunnelView } from '../../types'
 import {
+  countRunningTunnels,
   createTunnelsActions,
   filterTunnelsByServer,
+  formatTunnelCopyAddr,
   formatTunnelModeLabel,
   formatTunnelRoute,
   formatTunnelStatusLabel,
@@ -34,7 +36,7 @@ function sampleTunnel(overrides: Partial<TunnelView> = {}): TunnelView {
 }
 
 describe('tunnels slice', () => {
-  it('formats labels and routes minimally', () => {
+  it('formats labels, routes, copy addresses, and running counts minimally', () => {
     expect(formatTunnelModeLabel('local')).toBe('本地')
     expect(formatTunnelModeLabel('remote')).toBe('远程')
     expect(formatTunnelModeLabel('dynamic')).toBe('动态')
@@ -46,15 +48,35 @@ describe('tunnels slice', () => {
     expect(formatTunnelRoute(sampleTunnel({ mode: 'dynamic', listenAddr: '127.0.0.1:1080' }))).toBe(
       'SOCKS5 127.0.0.1:1080'
     )
+    expect(formatTunnelCopyAddr(sampleTunnel({ mode: 'local', listenAddr: '127.0.0.1:8080' }))).toBe('127.0.0.1:8080')
+    expect(formatTunnelCopyAddr(sampleTunnel({ mode: 'dynamic', listenAddr: '127.0.0.1:1080' }))).toBe('socks5://127.0.0.1:1080')
+    expect(
+      countRunningTunnels([
+        sampleTunnel({ id: 't1', serverId: 's1', status: 'running' }),
+        sampleTunnel({ id: 't2', serverId: 's2', status: 'running' }),
+        sampleTunnel({ id: 't3', serverId: 's1', status: 'stopped' }),
+      ])
+    ).toBe(2)
+    expect(
+      countRunningTunnels(
+        [
+          sampleTunnel({ id: 't1', serverId: 's1', status: 'running' }),
+          sampleTunnel({ id: 't2', serverId: 's2', status: 'running' }),
+        ],
+        's1'
+      )
+    ).toBe(1)
   })
 
-  it('validates tunnel draft rules across modes', () => {
+  it('validates tunnel draft rules across modes including random port 0 for local/dynamic', () => {
     const base = makeDefaultTunnelRule('s1')
     expect(validateTunnelDraft(base)).toBeNull()
+    expect(validateTunnelDraft({ ...base, listenPort: 0 })).toBeNull()
     expect(validateTunnelDraft({ ...base, serverId: '' })).toBe('请选择服务器')
-    expect(validateTunnelDraft({ ...base, listenPort: 70000 })).toBe('监听端口需在 1-65535 之间')
+    expect(validateTunnelDraft({ ...base, listenPort: 70000 })).toBe('监听端口需在 0-65535 之间')
+    expect(validateTunnelDraft({ ...base, mode: 'remote', listenPort: 0 })).toBe('监听端口需在 1-65535 之间')
     expect(validateTunnelDraft({ ...base, targetHost: '  ' })).toBe('请输入目标地址')
-    expect(validateTunnelDraft({ ...base, mode: 'dynamic', targetHost: '', targetPort: 0 })).toBeNull()
+    expect(validateTunnelDraft({ ...base, mode: 'dynamic', listenPort: 0, targetHost: '', targetPort: 0 })).toBeNull()
   })
 
   it('upserts and filters tunnel views', () => {
