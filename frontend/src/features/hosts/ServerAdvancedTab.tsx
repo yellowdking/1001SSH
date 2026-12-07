@@ -52,7 +52,7 @@ export const ServerAdvancedTab: React.FC<Props> = ({ form, defaultKeepAliveSecon
         onChange={(e) => onChange({ ...form, startupCommand: e.target.value })}
       />
     </div>
-    <div className="rounded-xl bg-[#0d1017] border border-ag-border p-3 space-y-2.5">
+    <div className="rounded-xl bg-ag-input border border-ag-border p-3 space-y-2.5">
       <label className="flex items-center justify-between cursor-pointer">
         <span className="text-xs text-ag-text">tmux 自动续接</span>
         <input
