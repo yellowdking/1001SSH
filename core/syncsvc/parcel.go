@@ -41,6 +41,8 @@ func ZeroSyncBundle(b *models.SyncBundle) {
 	clear(b.SSHKeys)
 	clear(b.Shortcuts)
 	clear(b.Templates)
+	clear(b.Tunnels)
+	clear(b.Tombstones)
 	*b = models.SyncBundle{}
 }
 
