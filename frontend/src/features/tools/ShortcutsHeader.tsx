@@ -1,5 +1,5 @@
 import React from 'react'
-import { Bookmark, Plus, Search, Sparkles } from 'lucide-react'
+import { Bookmark, Plus, Search, Sparkles, TerminalSquare } from 'lucide-react'
 
 interface Props {
   search: string
@@ -8,11 +8,12 @@ interface Props {
   onSearchChange: (v: string) => void
   onSelectCat: (cat: string) => void
   onOpenTemplates: () => void
+  onOpenBatch?: () => void
   onNewShortcut: () => void
 }
 
 export const ShortcutsHeader: React.FC<Props> = ({
-  search, categories, selectedCat, onSearchChange, onSelectCat, onOpenTemplates, onNewShortcut,
+  search, categories, selectedCat, onSearchChange, onSelectCat, onOpenTemplates, onOpenBatch, onNewShortcut,
 }) => (
   <div className="px-4 py-3 border-b border-ag-border bg-[#0f1219] space-y-2.5">
     <div className="flex items-center justify-between gap-2">
@@ -21,6 +22,15 @@ export const ShortcutsHeader: React.FC<Props> = ({
         <span className="text-sm font-semibold text-ag-text truncate">快捷命令库</span>
       </div>
       <div className="flex items-center gap-1.5 shrink-0">
+        {onOpenBatch && (
+          <button
+            type="button"
+            onClick={onOpenBatch}
+            className="ag-btn-secondary text-xs py-1 px-2"
+          >
+            <TerminalSquare className="w-3.5 h-3.5 text-indigo-400" />批量执行
+          </button>
+        )}
         <button
           onClick={onOpenTemplates}
           title="开 BBR / 建 SWAP / 换源 / 装 Docker / 安全改 SSH 端口"
