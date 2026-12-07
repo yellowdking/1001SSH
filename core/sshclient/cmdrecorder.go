@@ -1,6 +1,7 @@
 package sshclient
 
 import (
+	"net/url"
 	"strings"
 	"sync"
 	"unicode"
@@ -11,6 +12,7 @@ const (
 	maxRecorderBufRunes    = 8 * 1024
 	maxRecorderEscLen      = 64
 	maxRecorderOutEscLen   = 64
+	maxRecorderOSCLen      = 2048
 	maxRecorderOutStrLen   = 4096
 	maxRecorderLastLineLen = 512
 )
@@ -44,13 +46,76 @@ type CommandRecorder struct {
 	awaitingSecret   bool // set when recent terminal output ended with a password/passphrase/OTP prompt
 	outState         outParseState
 	outEscBuf        []byte
+	oscBuf           []byte
+	oscOverflow      bool
 	outStrLen        int
 	lastLine         []byte
 	onCommand        func(cmd string)
+	onOSC7           func(cwd string)
 }
 
 func NewCommandRecorder(onCommand func(cmd string)) *CommandRecorder {
 	return &CommandRecorder{onCommand: onCommand}
+}
+
+// SetOSC7Handler registers an optional callback invoked whenever the remote shell
+// emits an authoritative OSC 7 working-directory escape sequence.
+func (r *CommandRecorder) SetOSC7Handler(fn func(cwd string)) {
+	r.mu.Lock()
+	r.onOSC7 = fn
+	r.mu.Unlock()
+}
+
+func parseOSC7Payload(payload string) (string, bool) {
+	if !strings.HasPrefix(payload, "7;") {
+		return "", false
+	}
+	raw := strings.TrimSpace(payload[2:])
+	if raw == "" {
+		return "", false
+	}
+	var unescaped string
+	if strings.HasPrefix(strings.ToLower(raw), "file://") {
+		u, err := url.Parse(raw)
+		if err != nil || !strings.EqualFold(u.Scheme, "file") {
+			rest := raw[len("file://"):]
+			slash := strings.IndexByte(rest, '/')
+			if slash < 0 {
+				return "", false
+			}
+			rawPath := rest[slash:]
+			if p, uErr := url.PathUnescape(rawPath); uErr == nil {
+				unescaped = p
+			} else {
+				unescaped = rawPath
+			}
+		} else {
+			escPath := u.EscapedPath()
+			if escPath == "" {
+				escPath = u.Path
+			}
+			if escPath == "" || !strings.HasPrefix(escPath, "/") {
+				return "", false
+			}
+			p, uErr := url.PathUnescape(escPath)
+			if uErr != nil || p == "" {
+				return "", false
+			}
+			unescaped = p
+		}
+	} else if strings.HasPrefix(raw, "/") {
+		if p, err := url.PathUnescape(raw); err == nil && p != "" {
+			unescaped = p
+		} else {
+			unescaped = raw
+		}
+	} else {
+		return "", false
+	}
+	if !strings.HasPrefix(unescaped, "/") || strings.ContainsAny(unescaped, "\x00\r\n") || !utf8.ValidString(unescaped) {
+		return "", false
+	}
+	return cleanAbsPath(unescaped), true
 }
 
 func hasLeadingSpace(s string) bool {
@@ -82,8 +147,8 @@ func (r *CommandRecorder) FeedOutput(data []byte) {
 	if len(data) == 0 {
 		return
 	}
+	var osc7Paths []string
 	r.mu.Lock()
-	defer r.mu.Unlock()
 
 	for _, b := range data {
 		switch r.outState {
@@ -116,6 +181,8 @@ func (r *CommandRecorder) FeedOutput(data []byte) {
 			case ']':
 				r.outState = outStateOSC
 				r.outStrLen = 0
+				r.oscBuf = r.oscBuf[:0]
+				r.oscOverflow = false
 			case 'P', 'X', '^', '_':
 				r.outState = outStateStr
 				r.outStrLen = 0
@@ -137,22 +204,53 @@ func (r *CommandRecorder) FeedOutput(data []byte) {
 
 		case outStateOSC:
 			if b == 0x07 {
+				if !r.oscOverflow && len(r.oscBuf) > 2 {
+					if cwd, ok := parseOSC7Payload(string(r.oscBuf)); ok {
+						osc7Paths = append(osc7Paths, cwd)
+					}
+				}
+				r.oscBuf = r.oscBuf[:0]
+				r.oscOverflow = false
 				r.outState = outStateNormal
 			} else if b == 0x1b {
 				r.outState = outStateOSCEsc
 			} else {
+				if !r.oscOverflow {
+					if len(r.oscBuf) < maxRecorderOSCLen {
+						r.oscBuf = append(r.oscBuf, b)
+					} else {
+						r.oscOverflow = true
+						r.oscBuf = r.oscBuf[:0]
+					}
+				}
 				r.outStrLen++
 				if r.outStrLen >= maxRecorderOutStrLen {
+					r.oscBuf = r.oscBuf[:0]
+					r.oscOverflow = false
 					r.outState = outStateNormal
 				}
 			}
 
 		case outStateOSCEsc:
 			if b == '\\' {
+				if !r.oscOverflow && len(r.oscBuf) > 2 {
+					if cwd, ok := parseOSC7Payload(string(r.oscBuf)); ok {
+						osc7Paths = append(osc7Paths, cwd)
+					}
+				}
+				r.oscBuf = r.oscBuf[:0]
+				r.oscOverflow = false
 				r.outState = outStateNormal
 			} else if b == 0x1b {
-				// stay in outStateOSCEsc
+				r.oscOverflow = true
+				r.oscBuf = r.oscBuf[:0]
+			} else if b == 0x07 {
+				r.oscBuf = r.oscBuf[:0]
+				r.oscOverflow = false
+				r.outState = outStateNormal
 			} else {
+				r.oscOverflow = true
+				r.oscBuf = r.oscBuf[:0]
 				r.outState = outStateOSC
 			}
 
@@ -180,6 +278,14 @@ func (r *CommandRecorder) FeedOutput(data []byte) {
 	if !r.inAltScreen && !r.awaitingSecret && len(r.lastLine) > 0 {
 		if looksLikeSecretPrompt(string(r.lastLine)) {
 			r.awaitingSecret = true
+		}
+	}
+	osc7Cb := r.onOSC7
+	r.mu.Unlock()
+
+	if osc7Cb != nil && len(osc7Paths) > 0 {
+		for _, p := range osc7Paths {
+			osc7Cb(p)
 		}
 	}
 }
