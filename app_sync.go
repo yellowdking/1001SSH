@@ -4,7 +4,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/yellowdking/GravitySSH/internal/models"
+	"github.com/yellowdking/GravitySSH/core/models"
 )
 
 func (a *App) cancelAllSyncOnLock() {
