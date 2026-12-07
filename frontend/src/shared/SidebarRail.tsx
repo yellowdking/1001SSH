@@ -9,6 +9,8 @@ import {
   Server,
   Settings,
   Terminal,
+  TerminalSquare,
+  Waypoints,
 } from 'lucide-react'
 import type { SidebarTab } from '../features/hosts/Sidebar'
 
@@ -17,6 +19,8 @@ interface Props {
   collapsed: boolean
   onSelectNav: (tab: SidebarTab) => void
   onToggleCollapse: () => void
+  onOpenTunnels: () => void
+  onOpenBatch: () => void
   onOpenSync: () => void
   onOpenSettings: () => void
 }
@@ -26,6 +30,8 @@ export const SidebarRail: React.FC<Props> = ({
   collapsed,
   onSelectNav,
   onToggleCollapse,
+  onOpenTunnels,
+  onOpenBatch,
   onOpenSync,
   onOpenSettings,
 }) => {
@@ -67,7 +73,21 @@ export const SidebarRail: React.FC<Props> = ({
         })}
       </div>
 
-      <div className="flex flex-col items-center gap-2">
+      <div className="flex flex-col items-center gap-1.5">
+        <button
+          onClick={onOpenTunnels}
+          title="隧道"
+          className="w-9 h-9 rounded-lg flex items-center justify-center text-ag-muted hover:text-indigo-300 hover:bg-indigo-500/15 transition"
+        >
+          <Waypoints className="w-[17px] h-[17px]" />
+        </button>
+        <button
+          onClick={onOpenBatch}
+          title="批量执行"
+          className="w-9 h-9 rounded-lg flex items-center justify-center text-ag-muted hover:text-violet-300 hover:bg-violet-500/15 transition"
+        >
+          <TerminalSquare className="w-[17px] h-[17px]" />
+        </button>
         <button
           onClick={onOpenSync}
           title="多端同步"
