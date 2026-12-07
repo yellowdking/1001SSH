@@ -1,7 +1,14 @@
 package main
 
 import (
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/yellowdking/GravitySSH/core/diag"
 	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/GravitySSH/core/sshclient"
+	"github.com/yellowdking/GravitySSH/core/vault"
 )
 
 func (a *App) GetVaultLockState() (models.VaultLockState, error) {
@@ -39,7 +46,99 @@ func (a *App) LockVault() error {
 	if a.syncCache != nil {
 		a.syncCache.clear("")
 	}
+	diag.DefaultRecorder().Clear()
 	return nil
+}
+
+// ResetVaultWithBackup backs up the existing encrypted vault file, resets in-memory sessions,
+// sync caches, and diagnostics, and initializes a fresh unlocked vault.
+func (a *App) ResetVaultWithBackup() (string, error) {
+	store, _, _, err := a.readyDeps()
+	if err != nil {
+		return "", err
+	}
+	vaultPath := store.LockState().VaultPath
+
+	a.cancelAllShortcutRuns()
+	a.cancelAllSyncOnLock()
+
+	a.mu.Lock()
+	if a.closing {
+		a.mu.Unlock()
+		return "", fmt.Errorf("应用正在关闭")
+	}
+	oldSSH := a.sshMgr
+	oldStore := a.store
+	oldCache := a.syncCache
+	a.sshMgr = nil
+	a.store = nil
+	a.syncCache = newSyncPreviewCache()
+	a.mu.Unlock()
+
+	if oldSSH != nil {
+		oldSSH.CloseAll()
+	}
+	if oldCache != nil {
+		oldCache.close()
+	}
+	if oldStore != nil {
+		_ = oldStore.Close()
+	}
+	diag.DefaultRecorder().Clear()
+
+	restoreExisting := func() {
+		if reopened, rErr := vault.Open(vaultPath, nil); rErr == nil {
+			reSSH := sshclient.NewManager(reopened, &wailsEventSink{app: a})
+			a.mu.Lock()
+			if !a.closing {
+				a.store = reopened
+				a.sshMgr = reSSH
+			} else {
+				_ = reopened.Close()
+			}
+			a.mu.Unlock()
+		}
+	}
+
+	backupPath := fmt.Sprintf("%s.bak.%d", vaultPath, time.Now().Unix())
+	for {
+		if _, statErr := os.Stat(backupPath); os.IsNotExist(statErr) {
+			break
+		}
+		backupPath = fmt.Sprintf("%s.bak.%d", vaultPath, time.Now().UnixNano())
+	}
+
+	if raw, readErr := os.ReadFile(vaultPath); readErr == nil {
+		writeErr := os.WriteFile(backupPath, raw, 0o600)
+		clear(raw)
+		if writeErr != nil {
+			restoreExisting()
+			return "", fmt.Errorf("备份配置文件失败: %w", writeErr)
+		}
+		_ = os.Remove(vaultPath)
+	} else if !os.IsNotExist(readErr) {
+		restoreExisting()
+		return "", fmt.Errorf("读取旧配置文件失败: %w", readErr)
+	}
+	_ = os.Remove(vaultPath + ".bak")
+
+	newStore, err := vault.Open(vaultPath, nil)
+	if err != nil {
+		return "", fmt.Errorf("重建配置文件失败: %w", err)
+	}
+	newSSH := sshclient.NewManager(newStore, &wailsEventSink{app: a})
+
+	a.mu.Lock()
+	if a.closing {
+		a.mu.Unlock()
+		_ = newStore.Close()
+		return "", fmt.Errorf("应用正在关闭")
+	}
+	a.store = newStore
+	a.sshMgr = newSSH
+	a.mu.Unlock()
+
+	return backupPath, nil
 }
 
 func (a *App) SetVaultPassword(currentPassword, newPassword string) error {
