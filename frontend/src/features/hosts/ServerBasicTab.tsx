@@ -98,7 +98,7 @@ export const ServerBasicTab: React.FC<Props> = ({
                   ...(opt.id === 'key' ? { password: '', keepExistingPassword: false } : {}),
                 })
               }
-              className={`py-2 px-3 rounded-lg text-xs font-medium border transition ${form.authType === opt.id ? 'bg-indigo-500/15 border-indigo-400/60 text-indigo-200' : 'bg-[#0d1017] border-ag-border text-ag-muted hover:text-ag-text'}`}
+              className={`py-2 px-3 rounded-lg text-xs font-medium border transition ${form.authType === opt.id ? 'bg-indigo-500/15 border-indigo-400/60 text-indigo-200' : 'bg-ag-input border-ag-border text-ag-muted hover:text-ag-text'}`}
             >
               {opt.label}
             </button>
@@ -196,7 +196,7 @@ export const ServerBasicTab: React.FC<Props> = ({
         <span className="text-xs text-ag-muted">节点标识色</span>
         <div className="flex items-center gap-2">
           {COLOR_PRESETS.map((c) => (
-            <button key={c} type="button" onClick={() => patch({ color: c })} className={`w-5 h-5 rounded-full transition ${form.color === c ? 'ring-2 ring-white ring-offset-2 ring-offset-ag-panel scale-110' : 'opacity-70 hover:opacity-100'}`} style={{ backgroundColor: c }} />
+            <button key={c} type="button" onClick={() => patch({ color: c })} className={`w-5 h-5 rounded-full transition ${form.color === c ? 'ring-2 ring-ag-text ring-offset-2 ring-offset-ag-panel scale-110' : 'opacity-70 hover:opacity-100'}`} style={{ backgroundColor: c }} />
           ))}
         </div>
       </div>
