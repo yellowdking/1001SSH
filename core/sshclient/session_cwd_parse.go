@@ -1,6 +1,7 @@
 package sshclient
 
 import (
+	"path"
 	"strings"
 
 	"github.com/pkg/sftp"
@@ -272,6 +273,26 @@ func parseCDTarget(seg string) (string, bool) {
 	return target.val, true
 }
 
+func isKnownDirInCacheLocked(s *sessionState, targetDir string) bool {
+	clean := cleanAbsPath(targetDir)
+	if clean == "/" {
+		return true
+	}
+	if _, ok := peekCacheLocked(s, clean); ok {
+		return true
+	}
+	parent := path.Dir(clean)
+	base := path.Base(clean)
+	if entries, ok := peekCacheLocked(s, parent); ok {
+		for _, e := range entries {
+			if e.Name == base {
+				return e.IsDir
+			}
+		}
+	}
+	return false
+}
+
 func (m *Manager) updateCWDFromCommand(s *sessionState, cmd string) {
 	segments := splitShellCommandSegments(cmd)
 	var cdArgs []string
@@ -308,7 +329,7 @@ func (m *Manager) updateCWDFromCommand(s *sessionState, cmd string) {
 		var asyncValidate bool
 		var expectedSeq uint64
 		if !closed && !osc7 && targetDir != s.currentDir {
-			if sc != nil {
+			if sc != nil && !isKnownDirInCacheLocked(s, targetDir) {
 				expectedSeq = s.cwdSeq
 				s.bgWg.Add(1)
 				asyncValidate = true
