@@ -40,13 +40,13 @@ var (
 		{HasCompose, parseSpecs("docker compose up -d:启动;docker compose down:停止;docker compose logs -f --tail 100:日志;docker compose pull:拉取")},
 		{HasDockerfile, parseSpecs("docker build -t :构建")},
 		{HasGit, parseSpecs("git status:状态;git pull --rebase:拉取;git diff:变更;git log --oneline -20:提交")},
-		{HasNode, parseSpecs("npm run :脚本;npm install:依赖;pm2 list:PM2")},
+		{HasNode, parseSpecs("npm run :脚本;npm install:依赖;pm2 list:PM2;pm2 logs --lines 100:PM2日志")},
 		{HasMake, parseSpecs("make :构建")},
 		{HasGo, parseSpecs("go test ./...:测试;go build ./...:编译")},
 		{HasNginx, parseSpecs("nginx -t:校验;nginx -s reload:重载")},
 	}
-	subBoost = map[string]int{"up -d": 90, "down": 80, "logs -f --tail 100": 75, "pull": 70, "status": 90, "pull --rebase": 85, "diff": 80, "log --oneline -20": 75, "-t": 95, "-s reload": 90}
-	pathSig  = map[string]FolderSignals{"docker compose": HasCompose, "git": HasGit, "nginx": HasNginx}
+	subBoost = map[string]int{"up -d": 90, "down": 80, "logs -f --tail 100": 75, "pull": 70, "status": 90, "pull --rebase": 85, "diff": 80, "log --oneline -20": 75, "-t": 95, "-s reload": 90, "list": 75, "logs --lines 100": 70}
+	pathSig  = map[string]FolderSignals{"docker compose": HasCompose, "git": HasGit, "nginx": HasNginx, "pm2": HasNode}
 )
 
 func ScanFolderSignals(entries []models.SFTPFileEntry, cwd string) FolderSignals {
@@ -58,6 +58,8 @@ func ScanFolderSignals(entries []models.SFTPFileEntry, cwd string) FolderSignals
 		} else if !e.IsDir {
 			if f := sigFiles[lo]; f != 0 {
 				sig |= f
+			} else if strings.HasPrefix(lo, "dockerfile.") {
+				sig |= HasDockerfile
 			}
 		}
 	}
