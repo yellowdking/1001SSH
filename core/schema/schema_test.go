@@ -33,9 +33,19 @@ func TestValidateServer(t *testing.T) {
 }
 
 func TestSanitizeSettings(t *testing.T) {
-	s := SanitizeSettings(models.AppSettings{TerminalFontSize: 99, MaxHistoryEntries: 1, ScrollbackLines: 10, DefaultKeepAliveSeconds: -1})
-	if s.TerminalFontSize != 36 || s.MaxHistoryEntries != 50 || s.ScrollbackLines != 500 || s.DefaultKeepAliveSeconds != 30 || s.TerminalFontFamily == "" {
+	s := SanitizeSettings(models.AppSettings{
+		TerminalFontSize:        99,
+		MaxHistoryEntries:       1,
+		ScrollbackLines:         250000,
+		AutoLockMinutes:         5000,
+		DefaultKeepAliveSeconds: -1,
+	})
+	if s.TerminalFontSize != 32 || s.MaxHistoryEntries != 50 || s.ScrollbackLines != 100000 || s.AutoLockMinutes != 1440 || s.DefaultKeepAliveSeconds != 30 || s.TerminalFontFamily == "" {
 		t.Fatalf("%+v", s)
+	}
+	sLow := SanitizeSettings(models.AppSettings{TerminalFontSize: 6, ScrollbackLines: 10, AutoLockMinutes: -5})
+	if sLow.TerminalFontSize != 10 || sLow.ScrollbackLines != 500 || sLow.AutoLockMinutes != 0 {
+		t.Fatalf("low clamp failed: %+v", sLow)
 	}
 	d := models.DefaultSettings()
 	if got := SanitizeSettings(d); got != d {
@@ -72,10 +82,21 @@ func TestValidateTunnelAndTmuxSanitize(t *testing.T) {
 		t.Fatalf("unexpected dynamic tunnel normalization: %+v", dyn)
 	}
 
+	// ListenPort == 0 allowed for local and dynamic (OS ephemeral port), rejected for remote
+	ephemLocal := models.TunnelRule{ServerID: "srv-1", Mode: "local", ListenPort: 0, TargetHost: "127.0.0.1", TargetPort: 80}
+	if err := NormalizeAndValidateTunnel(&ephemLocal); err != nil {
+		t.Fatalf("expected listenPort=0 allowed for local tunnel, got %v", err)
+	}
+	ephemDyn := models.TunnelRule{ServerID: "srv-1", Mode: "dynamic", ListenPort: 0}
+	if err := NormalizeAndValidateTunnel(&ephemDyn); err != nil {
+		t.Fatalf("expected listenPort=0 allowed for dynamic tunnel, got %v", err)
+	}
+
 	bad := []models.TunnelRule{
 		{Mode: "local", ListenPort: 8080, TargetHost: "127.0.0.1", TargetPort: 80},
 		{ServerID: "s1", Mode: "udp", ListenPort: 8080, TargetHost: "127.0.0.1", TargetPort: 80},
-		{ServerID: "s1", Mode: "local", ListenPort: 0, TargetHost: "127.0.0.1", TargetPort: 80},
+		{ServerID: "s1", Mode: "remote", ListenPort: 0, TargetHost: "127.0.0.1", TargetPort: 80},
+		{ServerID: "s1", Mode: "local", ListenPort: -1, TargetHost: "127.0.0.1", TargetPort: 80},
 		{ServerID: "s1", Mode: "local", ListenPort: 8080, TargetHost: "", TargetPort: 80},
 		{ServerID: "s1", Mode: "remote", ListenPort: 8080, TargetHost: "127.0.0.1", TargetPort: 70000},
 	}
