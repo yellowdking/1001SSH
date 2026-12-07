@@ -33,7 +33,7 @@ export const DiagnosticsSection: React.FC<{ onToast: (msg: string, type?: 'info'
         </div>
       </div>
       {items.length > 0 && (
-        <ul className="rounded-xl bg-[#0d1017] border border-ag-border p-2.5 max-h-32 overflow-y-auto space-y-0.5 font-mono text-[11px] text-ag-muted">
+        <ul className="rounded-xl bg-ag-input border border-ag-border p-2.5 max-h-32 overflow-y-auto space-y-0.5 font-mono text-[11px] text-ag-muted">
           {items.map((e) => (
             <li key={e.seq} className={e.level === 'error' ? 'text-rose-300' : undefined}>
               {formatDiagnosticLine(e)}
