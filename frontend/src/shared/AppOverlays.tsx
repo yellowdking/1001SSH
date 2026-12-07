@@ -1,17 +1,26 @@
 import React, { Suspense, lazy } from 'react'
 import { createPortal } from 'react-dom'
-import type { ServerView, SessionInfo, UpdateCheckResult } from '../types'
+import type { BatchExecResult, ServerView, SessionInfo, UpdateCheckResult } from '../types'
 import type { SidebarTab } from '../features/hosts/Sidebar'
 
 const ServerModal = lazy(() => import('../features/hosts/ServerModal').then((m) => ({ default: m.ServerModal })))
 const SettingsModal = lazy(() => import('../features/settings/SettingsModal').then((m) => ({ default: m.SettingsModal })))
 const SyncModal = lazy(() => import('../features/sync/SyncModal').then((m) => ({ default: m.SyncModal })))
+const TunnelModal = lazy(() => import('../features/tunnels/TunnelModal').then((m) => ({ default: m.TunnelModal })))
+const OpsDrawerModal = lazy(() => import('../features/ops/OpsDrawerModal').then((m) => ({ default: m.OpsDrawerModal })))
+const BatchExecModal = lazy(() => import('../features/batch/BatchExecModal').then((m) => ({ default: m.BatchExecModal })))
 
 interface Props {
   serverModalOpen: boolean
   editingServer: ServerView | null
   settingsOpen: boolean
   syncModalOpen: boolean
+  tunnelModalOpen: boolean
+  tunnelInitialServerId: string
+  opsSession: SessionInfo | null
+  batchModalOpen: boolean
+  batchRunning: boolean
+  batchResults: BatchExecResult[]
   toast: { text: string; type: 'info' | 'error' } | null
   data: {
     servers: ServerView[]
@@ -29,6 +38,10 @@ interface Props {
   onCloseSettings: () => void
   onOpenSync: () => void
   onCloseSync: () => void
+  onCloseTunnels: () => void
+  onCloseOps: () => void
+  onCloseBatch: () => void
+  onRunBatch: (serverIds: string[], command: string) => Promise<void>
   onSelectNav: (tab: SidebarTab) => void
   onServerSaved: () => void
   onKeyDeployed: () => void
@@ -37,8 +50,12 @@ interface Props {
 }
 
 export const AppOverlays: React.FC<Props> = ({
-  serverModalOpen, editingServer, settingsOpen, syncModalOpen, toast, data,
-  onCloseServerModal, onCloseSettings, onOpenSync, onCloseSync, onSelectNav, onServerSaved, onKeyDeployed, onReload, onToast,
+  serverModalOpen, editingServer, settingsOpen, syncModalOpen,
+  tunnelModalOpen, tunnelInitialServerId, opsSession, batchModalOpen, batchRunning, batchResults,
+  toast, data,
+  onCloseServerModal, onCloseSettings, onOpenSync, onCloseSync,
+  onCloseTunnels, onCloseOps, onCloseBatch, onRunBatch,
+  onSelectNav, onServerSaved, onKeyDeployed, onReload, onToast,
 }) => {
   const activeSessionCount = data.sessions.filter(
     (s) => s.status === 'connected' || s.status === 'connecting'
@@ -83,6 +100,33 @@ export const AppOverlays: React.FC<Props> = ({
             onClose={onCloseSync}
             onSynced={onReload}
             onToast={onToast}
+          />
+        )}
+        {tunnelModalOpen && (
+          <TunnelModal
+            open
+            servers={data.servers}
+            initialServerId={tunnelInitialServerId}
+            onClose={onCloseTunnels}
+            onToast={onToast}
+          />
+        )}
+        {opsSession && (
+          <OpsDrawerModal
+            open
+            session={opsSession}
+            onClose={onCloseOps}
+            onToast={onToast}
+          />
+        )}
+        {batchModalOpen && (
+          <BatchExecModal
+            open
+            servers={data.servers}
+            running={batchRunning}
+            results={batchResults}
+            onRun={onRunBatch}
+            onClose={onCloseBatch}
           />
         )}
       </Suspense>
