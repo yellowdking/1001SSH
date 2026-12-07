@@ -23,11 +23,24 @@ func (a *App) SaveServer(req models.ServerSaveRequest) (models.ServerView, error
 }
 
 func (a *App) DeleteServer(id string) error {
-	store, _, _, err := a.unlockedDeps()
+	store, sshMgr, _, err := a.unlockedDeps()
 	if err != nil {
 		return err
 	}
+	sshMgr.StopTunnelsForServer(id)
 	return store.DeleteServer(id)
+}
+
+func (a *App) ProbeServersLatency(serverIDs []string) ([]models.ServerLatencyResult, error) {
+	_, sshMgr, _, err := a.unlockedDeps()
+	if err != nil {
+		return nil, err
+	}
+	res, err := sshMgr.ProbeServersLatency(a.bgContext(), serverIDs)
+	if res == nil {
+		res = []models.ServerLatencyResult{}
+	}
+	return res, err
 }
 
 func (a *App) TestServerConnection(req models.ServerSaveRequest) (string, error) {
