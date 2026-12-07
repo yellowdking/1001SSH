@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef } from 'react'
-import type { AppSettings, SessionInfo } from '../../types'
+import type { AppSettings, ServerView, SessionInfo } from '../../types'
 import type { TerminalActions } from './terminalStream'
 import { api } from '../../wailsApi'
 import { TerminalPane } from './TerminalPane'
@@ -8,6 +8,8 @@ import { ResizeHandle } from '../../shared/ResizeHandle'
 
 interface SessionWorkspaceProps {
   session: SessionInfo
+  servers: ServerView[]
+  sessions: SessionInfo[]
   visible: boolean
   settings: AppSettings
   showSftp: boolean
@@ -19,13 +21,16 @@ interface SessionWorkspaceProps {
   onToggleRightDrawer: (mode: 'history' | 'shortcuts') => void
   onToggleAutocomplete: () => void
   onReconnect: (serverId: string) => void
+  onOpenTunnels: (serverId: string) => void
+  onOpenOps: (sessionId: string) => void
+  getBroadcastSessionIds?: () => string[]
   onRegisterTerminal?: (sessionId: string, actions: TerminalActions | null) => void
   onToast: (msg: string, type?: 'info' | 'error') => void
 }
 
 export const SessionWorkspace: React.FC<SessionWorkspaceProps> = React.memo(({
-  session, visible, settings, showSftp, sftpWidth, onSftpWidthChange, onSftpWidthCommit,
-  rightDrawer, onToggleSftp, onToggleRightDrawer, onToggleAutocomplete, onReconnect, onRegisterTerminal, onToast,
+  session, servers, sessions, visible, settings, showSftp, sftpWidth, onSftpWidthChange, onSftpWidthCommit,
+  rightDrawer, onToggleSftp, onToggleRightDrawer, onToggleAutocomplete, onReconnect, onOpenTunnels, onOpenOps, getBroadcastSessionIds, onRegisterTerminal, onToast,
 }) => {
   const rootRef = useRef<HTMLDivElement | null>(null)
   const localTerminalRef = useRef<TerminalActions | null>(null)
@@ -53,6 +58,7 @@ export const SessionWorkspace: React.FC<SessionWorkspaceProps> = React.memo(({
   )
 
   const handleToggleSftp = useCallback(() => onToggleSftp(session.sessionId), [onToggleSftp, session.sessionId])
+  const handleOpenOps = useCallback(() => onOpenOps(session.sessionId), [onOpenOps, session.sessionId])
   const handleCdInTerminal = useCallback(
     (d: string) => {
       localTerminalRef.current?.resetInputLine()
@@ -77,6 +83,9 @@ export const SessionWorkspace: React.FC<SessionWorkspaceProps> = React.memo(({
         onToggleRightDrawer={onToggleRightDrawer}
         onToggleAutocomplete={onToggleAutocomplete}
         onReconnect={onReconnect}
+        onOpenTunnels={onOpenTunnels}
+        onOpenOps={handleOpenOps}
+        getBroadcastSessionIds={getBroadcastSessionIds}
         onRegisterTerminal={handleRegisterTerminal}
       />
       {showSftp && (
@@ -92,6 +101,8 @@ export const SessionWorkspace: React.FC<SessionWorkspaceProps> = React.memo(({
           />
           <SftpPanel
             session={session}
+            servers={servers}
+            sessions={sessions}
             active={visible}
             width={sftpWidth}
             followTerminal={settings.sftpFollowTerminal}
