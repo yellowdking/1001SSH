@@ -1,15 +1,20 @@
-import React, { Suspense, lazy, useCallback, useRef } from 'react'
+import React, { Suspense, lazy, useCallback, useRef, useState } from 'react'
 import { Loader2 } from 'lucide-react'
-import type { SessionInfo } from '../../types'
+import type { ServerView, SessionInfo, SFTPFileEntry } from '../../types'
+import { api } from '../../wailsApi'
+import { errMsg } from '../../shared/utils/errors'
 import { useSftpState } from './useSftpState'
 import { SftpHeader } from './SftpHeader'
 import { SftpFileList } from './SftpFileList'
 import { SftpTransferBar } from './SftpTransferBar'
+import { buildPeerTransferRequest, SftpPeerTransferModal } from './SftpPeerTransferModal'
 
 const SftpEditorModal = lazy(() => import('./SftpEditorModal').then((m) => ({ default: m.SftpEditorModal })))
 
 interface SftpPanelProps {
   session: SessionInfo
+  servers?: ServerView[]
+  sessions?: SessionInfo[]
   active: boolean
   width: number
   followTerminal: boolean
@@ -17,14 +22,46 @@ interface SftpPanelProps {
   onToast: (msg: string, type?: 'info' | 'error') => void
 }
 
-export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, active, width, followTerminal, onCdInTerminal, onToast }) => {
+export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, servers = [], sessions = [], active, width, followTerminal, onCdInTerminal, onToast }) => {
   const sftp = useSftpState(session, active, followTerminal, onToast)
   const currentPathRef = useRef(sftp.currentPath)
   currentPathRef.current = sftp.currentPath
+  const [peerEntry, setPeerEntry] = useState<SFTPFileEntry | null>(null)
+  const [peerBusy, setPeerBusy] = useState(false)
 
   const handleCdInTerminal = useCallback(() => {
     onCdInTerminal(currentPathRef.current)
   }, [onCdInTerminal])
+
+  const handleSubmitPeerTransfer = useCallback(
+    async (dstServerId: string, dstDir: string) => {
+      if (!peerEntry) return
+      setPeerBusy(true)
+      try {
+        const req = buildPeerTransferRequest(
+          session.sessionId,
+          [peerEntry.path],
+          dstServerId,
+          dstDir,
+          sessions
+        )
+        const res = await api.sftpTransferToServer(req)
+        setPeerEntry(null)
+        onToast(`跨机传输完成 (${res.filesTransferred} 项)`)
+      } catch (err) {
+        const msg = errMsg(err)
+        if (msg.includes('传输已取消')) {
+          setPeerEntry(null)
+          onToast('已取消传输')
+        } else {
+          onToast(msg, 'error')
+        }
+      } finally {
+        setPeerBusy(false)
+      }
+    },
+    [peerEntry, session.sessionId, sessions, onToast]
+  )
 
   const panelWidth = width > 0 ? `var(--gssh-sftp-width, ${width}px)` : 'var(--gssh-sftp-width, 360px)'
 
@@ -74,6 +111,7 @@ export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, active
             onAlignPerms={sftp.handleAlignPerms}
             onRename={sftp.handleRename}
             onDelete={sftp.handleDelete}
+            onPeerTransfer={setPeerEntry}
           />
         )}
       </div>
@@ -102,6 +140,15 @@ export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, active
         </Suspense>
       )}
       {sftp.dialogNode}
+      <SftpPeerTransferModal
+        open={peerEntry !== null}
+        entry={peerEntry}
+        currentServerId={session.serverId}
+        servers={servers}
+        transferring={peerBusy}
+        onClose={() => setPeerEntry(null)}
+        onSubmit={handleSubmitPeerTransfer}
+      />
     </div>
   )
 })
