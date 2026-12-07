@@ -35,3 +35,6 @@ type LegacyAndroidImportRequest struct {
 	Settings  *AppSettings      `json:"settings,omitempty"`
 	Sync      *VaultSyncState   `json:"sync,omitempty"`
 }
+
+// LegacyImportPayload is an alias for LegacyAndroidImportRequest.
+type LegacyImportPayload = LegacyAndroidImportRequest
