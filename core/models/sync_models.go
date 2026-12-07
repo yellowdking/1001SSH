@@ -7,6 +7,8 @@ import "github.com/yellowdking/synctool/sdk/go/envelope"
 // inside the encrypted vault.gsv envelope (never exported in SyncBundle).
 type VaultSyncState struct {
 	MasterSeedB64U        string                           `json:"masterSeedB64u,omitempty"`
+	DeviceID              string                           `json:"deviceId,omitempty"`
+	DeviceName            string                           `json:"deviceName,omitempty"`
 	LocalLabel            string                           `json:"localLabel,omitempty"`
 	ReplayWatermarkTS     int64                            `json:"replayWatermarkTs,omitempty"`
 	OfficialRelayUnlocked bool                             `json:"officialRelayUnlocked,omitempty"`
@@ -53,12 +55,17 @@ type SyncPairedDevice struct {
 	PairedAt int64  `json:"pairedAt,omitempty"`
 }
 
-// SyncOverview returns local sync identity, active relay status, and paired devices.
+// SyncOverview returns local sync identity, active relay status, paired devices, and local vault item counts.
 type SyncOverview struct {
 	LocalDeviceID    string             `json:"localDeviceId"`
 	LocalDeviceLabel string             `json:"localDeviceLabel"`
 	Relay            SyncRelayStatus    `json:"relay"`
 	PairedDevices    []SyncPairedDevice `json:"pairedDevices"`
+	ServerCount      int                `json:"serverCount"`
+	KeyCount         int                `json:"keyCount"`
+	ShortcutCount    int                `json:"shortcutCount"`
+	TemplateCount    int                `json:"templateCount"`
+	TunnelCount      int                `json:"tunnelCount"`
 }
 
 // SyncPingInfo reports relay RTT, capability profile, spool backend, clock skew, and TLS cert health.
@@ -85,7 +92,7 @@ type SyncInboxItem struct {
 	KeyCount       int    `json:"keyCount"`
 	ShortcutCount  int    `json:"shortcutCount"`
 	TemplateCount  int    `json:"templateCount"`
-	TunnelCount    int    `json:"tunnelCount,omitempty"`
+	TunnelCount    int    `json:"tunnelCount"`
 	PairingBroken  bool   `json:"pairingBroken,omitempty"`
 	ErrorMessage   string `json:"errorMessage,omitempty"`
 }
@@ -118,6 +125,9 @@ type SyncFlowSession struct {
 	TunnelCount   int    `json:"tunnelCount,omitempty"`
 }
 
+// SyncSendPreview is an alias for SyncFlowSession used when previewing one-shot send counts.
+type SyncSendPreview = SyncFlowSession
+
 // SyncFlowStatus reports real-time state transitions for an interactive sync session.
 type SyncFlowStatus struct {
 	SessionID            string              `json:"sessionId"`
@@ -148,7 +158,7 @@ type SyncReceivePreview struct {
 	KeyCount       int    `json:"keyCount"`
 	ShortcutCount  int    `json:"shortcutCount"`
 	TemplateCount  int    `json:"templateCount"`
-	TunnelCount    int    `json:"tunnelCount,omitempty"`
+	TunnelCount    int    `json:"tunnelCount"`
 }
 
 // SyncImportSummary reports how many records were added or updated during import.
