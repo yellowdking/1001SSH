@@ -30,6 +30,12 @@ func TestRedactSynctoolURIAndFragmentSecrets(t *testing.T) {
 			leaks: []string{"UpperK999", "UpperTok888", "UpperSalt777"},
 			wants: []string{"#K=[REDACTED]", "&TOKEN=[REDACTED]", "&S=[REDACTED]"},
 		},
+		{
+			name:  "app_proxy_password_json_and_kv",
+			in:    `{"appProxyHost":"127.0.0.1","appProxyPassword":"MyProxySecret99","proxyPassword":"SrvProxySecret88"} appProxyPassword=PlainProxySecret77`,
+			leaks: []string{"MyProxySecret99", "SrvProxySecret88", "PlainProxySecret77"},
+			wants: []string{`"appProxyPassword":"[REDACTED]`, `"proxyPassword":"[REDACTED]`, `appProxyPassword=[REDACTED]`},
+		},
 	}
 
 	for _, tc := range cases {
