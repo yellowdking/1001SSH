@@ -244,6 +244,18 @@ func (e *Engine) Emit(eventName string, data ...any) {
 				})
 			}
 		}
+	case "autocomplete:dir-ready":
+		if m, ok := data[0].(map[string]string); ok {
+			sid := m["sessionId"]
+			p := m["path"]
+			if sid != "" && p != "" {
+				e.events.pushEnvelope(CoreEventEnvelope{
+					Type:      "autocomplete:dir-ready",
+					SessionID: sid,
+					Path:      p,
+				})
+			}
+		}
 	case "session:status":
 		if info, ok := data[0].(models.SessionInfo); ok {
 			cp := info
