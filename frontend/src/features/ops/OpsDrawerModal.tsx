@@ -1,6 +1,6 @@
-import React from 'react'
-import { Activity, Copy, FileText, Play, RefreshCw, RotateCw, Square, X } from 'lucide-react'
-import type { ProcessItem, SessionInfo } from '../../types'
+import React, { useEffect, useMemo, useState } from 'react'
+import { Activity, Copy, FileText, Play, RefreshCw, RotateCw, Search, Square, X } from 'lucide-react'
+import type { ListeningPortItem, ProcessItem, SessionInfo } from '../../types'
 import { ModalShell } from '../../shared/ModalShell'
 import { useActionDialogs } from '../../shared/hooks/useActionDialogs'
 import { formatPortProcess, isContainerRunning, useOpsSlice, type OpsTab } from './useOpsSlice'
@@ -26,19 +26,63 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, onClose, onToas
     killProcess,
     runDockerAction,
     openLogs,
+    refreshLogs,
     copyLogs,
   } = useOpsSlice(open, session?.sessionId || null, onToast)
   const { confirm, dialogNode } = useActionDialogs()
+  const [search, setSearch] = useState('')
 
-  const handleKill = async (p: ProcessItem) => {
+  useEffect(() => {
+    if (!open) setSearch('')
+  }, [open])
+
+  const handleKill = async (p: Pick<ProcessItem, 'pid' | 'command'>, force = false) => {
     const ok = await confirm({
-      title: '结束进程',
-      message: `确定结束进程 PID ${p.pid} (${p.command}) 吗？`,
-      confirmLabel: '结束',
+      title: force ? '强制结束' : '结束进程',
+      message: `确定${force ? '强制' : ''}结束进程 PID ${p.pid}${p.command ? ` (${p.command})` : ''} 吗？`,
+      confirmLabel: force ? '强制结束' : '结束',
       danger: true,
     })
-    if (ok) await killProcess(p.pid, false)
+    if (ok) await killProcess(p.pid, force)
   }
+
+  const handleKillPort = async (p: ListeningPortItem) => {
+    await handleKill({ pid: p.pid, command: p.process || `:${p.port}` }, false)
+  }
+
+  const q = search.trim().toLowerCase()
+  const filteredPorts = useMemo(() => {
+    if (!q) return snapshot.ports
+    return snapshot.ports.filter(
+      (p) =>
+        String(p.port).includes(q) ||
+        String(p.pid).includes(q) ||
+        (p.proto || '').toLowerCase().includes(q) ||
+        (p.localAddr || '').toLowerCase().includes(q) ||
+        (p.process || '').toLowerCase().includes(q)
+    )
+  }, [snapshot.ports, q])
+
+  const filteredProcesses = useMemo(() => {
+    if (!q) return snapshot.processes
+    return snapshot.processes.filter(
+      (p) =>
+        String(p.pid).includes(q) ||
+        (p.user || '').toLowerCase().includes(q) ||
+        (p.command || '').toLowerCase().includes(q)
+    )
+  }, [snapshot.processes, q])
+
+  const filteredContainers = useMemo(() => {
+    if (!q) return snapshot.containers
+    return snapshot.containers.filter(
+      (c) =>
+        (c.name || '').toLowerCase().includes(q) ||
+        (c.image || '').toLowerCase().includes(q) ||
+        (c.status || '').toLowerCase().includes(q) ||
+        (c.ports || '').toLowerCase().includes(q)
+    )
+  }, [snapshot.containers, q])
 
   const tabs: { id: OpsTab; label: string; count: number }[] = [
     { id: 'ports', label: '端口', count: snapshot.ports.length },
@@ -62,6 +106,16 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, onClose, onToas
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              <div className="relative w-36">
+                <Search className="w-3.5 h-3.5 text-ag-subtle absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="搜索"
+                  className="w-full rounded-lg bg-[#0d1017] border border-ag-border pl-7 pr-2 py-1 text-xs text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-indigo-500/60"
+                />
+              </div>
               <div className="flex items-center bg-[#0d1017] border border-ag-border rounded-lg p-0.5">
                 {tabs.map((t) => (
                   <button
@@ -100,7 +154,7 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, onClose, onToas
 
           <div className="flex-1 overflow-y-auto p-4">
             {tab === 'ports' && (
-              snapshot.ports.length === 0 ? (
+              filteredPorts.length === 0 ? (
                 <div className="py-12 text-center text-xs text-ag-subtle">暂无数据</div>
               ) : (
                 <table className="w-full text-xs text-left border-collapse">
@@ -110,55 +164,24 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, onClose, onToas
                       <th className="py-2 px-2 font-medium">地址</th>
                       <th className="py-2 px-2 font-medium">端口</th>
                       <th className="py-2 px-2 font-medium">进程</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-ag-border/50 font-mono">
-                    {snapshot.ports.map((p, idx) => (
-                      <tr key={`${p.proto}-${p.localAddr}-${p.port}-${idx}`} className="hover:bg-ag-elevated/60">
-                        <td className="py-2 px-2 uppercase text-indigo-300">{p.proto}</td>
-                        <td className="py-2 px-2 text-ag-muted">{p.localAddr}</td>
-                        <td className="py-2 px-2 text-ag-text font-semibold">{p.port}</td>
-                        <td className="py-2 px-2 text-ag-muted truncate max-w-[260px]">{formatPortProcess(p)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )
-            )}
-
-            {tab === 'processes' && (
-              snapshot.processes.length === 0 ? (
-                <div className="py-12 text-center text-xs text-ag-subtle">暂无数据</div>
-              ) : (
-                <table className="w-full text-xs text-left border-collapse">
-                  <thead>
-                    <tr className="text-ag-subtle border-b border-ag-border">
-                      <th className="py-2 px-2 font-medium">PID</th>
-                      <th className="py-2 px-2 font-medium">用户</th>
-                      <th className="py-2 px-2 font-medium text-right">CPU%</th>
-                      <th className="py-2 px-2 font-medium text-right">MEM%</th>
-                      <th className="py-2 px-2 font-medium">进程</th>
                       <th className="py-2 px-2 font-medium text-right" />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-ag-border/50 font-mono">
-                    {snapshot.processes.map((p) => {
-                      const isBusy = busyKey === `pid:${p.pid}`
+                    {filteredPorts.map((p, idx) => {
+                      const isBusy = p.pid > 1 && busyKey === `pid:${p.pid}`
                       return (
-                        <tr key={p.pid} className="hover:bg-ag-elevated/60">
-                          <td className="py-2 px-2 text-ag-text">{p.pid}</td>
-                          <td className="py-2 px-2 text-ag-muted">{p.user}</td>
-                          <td className="py-2 px-2 text-right text-sky-300">{p.cpuPercent.toFixed(1)}</td>
-                          <td className="py-2 px-2 text-right text-violet-300">{p.memPercent.toFixed(1)}</td>
-                          <td className="py-2 px-2 text-ag-text truncate max-w-[260px]" title={p.command}>
-                            {p.command}
-                          </td>
+                        <tr key={`${p.proto}-${p.localAddr}-${p.port}-${idx}`} className="hover:bg-ag-elevated/60">
+                          <td className="py-2 px-2 uppercase text-indigo-300">{p.proto}</td>
+                          <td className="py-2 px-2 text-ag-muted">{p.localAddr}</td>
+                          <td className="py-2 px-2 text-ag-text font-semibold">{p.port}</td>
+                          <td className="py-2 px-2 text-ag-muted truncate max-w-[240px]">{formatPortProcess(p)}</td>
                           <td className="py-2 px-2 text-right">
                             {p.pid > 1 && (
                               <button
                                 type="button"
                                 disabled={isBusy}
-                                onClick={() => void handleKill(p)}
+                                onClick={() => void handleKillPort(p)}
                                 className="px-2 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-[11px] font-sans transition disabled:opacity-40"
                               >
                                 结束
@@ -173,14 +196,71 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, onClose, onToas
               )
             )}
 
+            {tab === 'processes' && (
+              filteredProcesses.length === 0 ? (
+                <div className="py-12 text-center text-xs text-ag-subtle">暂无数据</div>
+              ) : (
+                <table className="w-full text-xs text-left border-collapse">
+                  <thead>
+                    <tr className="text-ag-subtle border-b border-ag-border">
+                      <th className="py-2 px-2 font-medium">PID</th>
+                      <th className="py-2 px-2 font-medium">用户</th>
+                      <th className="py-2 px-2 font-medium text-right">CPU%</th>
+                      <th className="py-2 px-2 font-medium text-right">MEM%</th>
+                      <th className="py-2 px-2 font-medium">进程</th>
+                      <th className="py-2 px-2 font-medium text-right" />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-ag-border/50 font-mono">
+                    {filteredProcesses.map((p) => {
+                      const isBusy = busyKey === `pid:${p.pid}`
+                      return (
+                        <tr key={p.pid} className="hover:bg-ag-elevated/60">
+                          <td className="py-2 px-2 text-ag-text">{p.pid}</td>
+                          <td className="py-2 px-2 text-ag-muted">{p.user}</td>
+                          <td className="py-2 px-2 text-right text-sky-300">{p.cpuPercent.toFixed(1)}</td>
+                          <td className="py-2 px-2 text-right text-violet-300">{p.memPercent.toFixed(1)}</td>
+                          <td className="py-2 px-2 text-ag-text truncate max-w-[230px]" title={p.command}>
+                            {p.command}
+                          </td>
+                          <td className="py-2 px-2 text-right">
+                            {p.pid > 1 && (
+                              <div className="inline-flex items-center gap-1 font-sans">
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => void handleKill(p, false)}
+                                  className="px-2 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-[11px] transition disabled:opacity-40"
+                                >
+                                  结束
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => void handleKill(p, true)}
+                                  className="px-2 py-0.5 rounded bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/45 text-rose-200 text-[11px] transition disabled:opacity-40"
+                                >
+                                  强制结束
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              )
+            )}
+
             {tab === 'containers' && (
               !snapshot.dockerAvailable ? (
                 <div className="py-12 text-center text-xs text-ag-subtle">未检测到容器服务</div>
-              ) : snapshot.containers.length === 0 ? (
+              ) : filteredContainers.length === 0 ? (
                 <div className="py-12 text-center text-xs text-ag-subtle">暂无容器</div>
               ) : (
                 <div className="space-y-2">
-                  {snapshot.containers.map((c) => {
+                  {filteredContainers.map((c) => {
                     const running = isContainerRunning(c)
                     const isBusy = busyKey === `docker:${c.id}`
                     return (
@@ -265,6 +345,15 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, onClose, onToas
                 日志 · {logModal.name}
               </span>
               <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={logsLoading}
+                  onClick={() => void refreshLogs()}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md hover:bg-ag-hover text-ag-muted hover:text-ag-text text-xs disabled:opacity-40"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${logsLoading ? 'animate-spin' : ''}`} />
+                  刷新
+                </button>
                 <button
                   type="button"
                   disabled={!logModal.logs}
