@@ -35,8 +35,9 @@ type sftpInitFlight struct {
 }
 
 type transferEntry struct {
-	sessionID string
-	cancel    context.CancelFunc
+	sessionID    string
+	dstSessionID string
+	cancel       context.CancelFunc
 }
 
 type cpuSample struct {
@@ -69,6 +70,8 @@ type sessionState struct {
 	lastCols              int
 	lastRows              int
 	currentDir            string
+	osc7Active            bool
+	cwdSeq                uint64
 	dirCache              map[string]dirCacheEntry
 	dirCacheGen           uint64
 	dirCacheSeq           uint64
@@ -115,6 +118,10 @@ func NewManager(store *vault.Store, events EventSink) *Manager {
 }
 
 func (m *Manager) registerTransfer(transferID, sessionID string, cancel context.CancelFunc) {
+	m.registerPeerTransfer(transferID, sessionID, "", cancel)
+}
+
+func (m *Manager) registerPeerTransfer(transferID, srcSessionID, dstSessionID string, cancel context.CancelFunc) {
 	if m == nil || transferID == "" || cancel == nil {
 		return
 	}
@@ -122,7 +129,11 @@ func (m *Manager) registerTransfer(transferID, sessionID string, cancel context.
 	if m.transferCancel == nil {
 		m.transferCancel = make(map[string]transferEntry)
 	}
-	m.transferCancel[transferID] = transferEntry{sessionID: sessionID, cancel: cancel}
+	m.transferCancel[transferID] = transferEntry{
+		sessionID:    strings.TrimSpace(srcSessionID),
+		dstSessionID: strings.TrimSpace(dstSessionID),
+		cancel:       cancel,
+	}
 	m.transferMu.Unlock()
 }
 
@@ -139,10 +150,11 @@ func (m *Manager) cancelSessionTransfers(sessionID string) {
 	if m == nil {
 		return
 	}
+	sid := strings.TrimSpace(sessionID)
 	m.transferMu.Lock()
 	var cancels []context.CancelFunc
 	for id, entry := range m.transferCancel {
-		if sessionID == "" || entry.sessionID == sessionID {
+		if sid == "" || entry.sessionID == sid || (entry.dstSessionID != "" && entry.dstSessionID == sid) {
 			if entry.cancel != nil {
 				cancels = append(cancels, entry.cancel)
 			}
@@ -155,20 +167,33 @@ func (m *Manager) cancelSessionTransfers(sessionID string) {
 	}
 }
 
-// CancelSFTPTransfer cancels an active SFTP upload, download, or packed folder download by transferID.
+// CancelSFTPTransfer cancels an active SFTP transfer by exact transferID, or cancels
+// all active transfers belonging to sessionID when id matches a session ID.
 func (m *Manager) CancelSFTPTransfer(transferID string) bool {
 	id := strings.TrimSpace(transferID)
 	if m == nil || id == "" {
 		return false
 	}
 	m.transferMu.Lock()
-	entry, ok := m.transferCancel[id]
-	m.transferMu.Unlock()
-	if !ok || entry.cancel == nil {
-		return false
+	var cancels []context.CancelFunc
+	if entry, ok := m.transferCancel[id]; ok {
+		if entry.cancel != nil {
+			cancels = append(cancels, entry.cancel)
+		}
+	} else {
+		for _, entry := range m.transferCancel {
+			if entry.sessionID == id || (entry.dstSessionID != "" && entry.dstSessionID == id) {
+				if entry.cancel != nil {
+					cancels = append(cancels, entry.cancel)
+				}
+			}
+		}
 	}
-	entry.cancel()
-	return true
+	m.transferMu.Unlock()
+	for _, fn := range cancels {
+		fn()
+	}
+	return len(cancels) > 0
 }
 
 func (m *Manager) emit(event string, payload any) {
@@ -285,6 +310,9 @@ func (m *Manager) Connect(ctx context.Context, serverID string, cols, rows int) 
 		if recErr == nil && rec != nil {
 			m.emit("command:recorded", rec)
 		}
+	})
+	sess.recorder.SetOSC7Handler(func(cwd string) {
+		m.handleOSC7CWD(sess, cwd)
 	})
 
 	infoSnap := sess.info
