@@ -88,15 +88,21 @@ type sessionState struct {
 	sshSameFSChecked      bool
 	sshSameFS             bool
 	cachedContainerNames  []string
+	autoEnv               models.SessionAutocompleteEnv
+	envProbedAt           time.Time
+	envProbeInFlight      atomic.Bool
+	cwdProbeDir           string
 	bgWg                  sync.WaitGroup
 }
 
 type Manager struct {
-	mu                sync.RWMutex
-	store             *vault.Store
-	events            EventSink
-	sessions          map[string]*sessionState
-	dirWarmupInFlight sync.Map
+	mu                 sync.RWMutex
+	store              *vault.Store
+	events             EventSink
+	sessions           map[string]*sessionState
+	onSessionConnected func(sessionID, serverID string)
+	onCWDDiscovered    func(sessionID, serverID, dir string, entries []models.SFTPFileEntry)
+	dirWarmupInFlight  sync.Map
 	sftpDial          func(sessionID string) (*sftp.Client, error)
 	knownHostsPathFn  func() string
 	transferMu        sync.Mutex
@@ -116,6 +122,21 @@ func NewManager(store *vault.Store, events EventSink) *Manager {
 		transferCancel: make(map[string]transferEntry),
 		tunnels:        make(map[string]*activeTunnel),
 	}
+}
+
+// SetLifecycleHooks registers optional callbacks invoked asynchronously when an SSH
+// session connects or when the session's active CWD entries are discovered/switched.
+func (m *Manager) SetLifecycleHooks(
+	onConnect func(sessionID, serverID string),
+	onCWD func(sessionID, serverID, dir string, entries []models.SFTPFileEntry),
+) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.onSessionConnected = onConnect
+	m.onCWDDiscovered = onCWD
+	m.mu.Unlock()
 }
 
 func (m *Manager) registerTransfer(transferID, sessionID string, cancel context.CancelFunc) {
