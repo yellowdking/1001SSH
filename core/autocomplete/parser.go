@@ -264,11 +264,15 @@ func ParseLine(input, cwd, homeDir string) ParsedLine {
 		pf := len(pre) >= 2 && (isFileFlagForCmd(pre[:len(pre)-1], pre[len(pre)-1]) || isTarCombinedFileFlag(cmd, pre[len(pre)-1]))
 		sf := isSubcmdFilePath(pre)
 		isBareTilde := !endSp && cur == "~" && p.CurTok.Raw == "~"
-		if (SubcmdRoots[cmd] || (!FileCentricCommands[cmd] && cur == "")) && !strings.Contains(cur, "/") && !isBareTilde && !pf && !sf {
-			return p
-		}
-		if cmd == "grep" && !pf && !strings.Contains(cur, "/") && !isBareTilde && !hasPositionalArg(pre) {
-			return p
+		if !strings.Contains(cur, "/") && !isBareTilde && !pf && !sf {
+			cmdPath := NormalizedCmdPath(eff, endSp)
+			hasMatchingSubcmd := SubcmdRoots[cmd] && len(matchSubcommandsForPath(cmdPath, eff, endSp)) > 0
+			if hasMatchingSubcmd || hasDedicatedNonFileSlot(pre, cur) {
+				return p
+			}
+			if cmd == "grep" && !hasPositionalArg(pre) {
+				return p
+			}
 		}
 		p.DirsOnly = DirOnlyCommands[cmd] && !pf
 	}
