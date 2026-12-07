@@ -11,6 +11,7 @@ interface SidebarProps {
   activeNav: SidebarTab
   collapsed: boolean
   width: number
+  runningTunnelCount?: number
   onToggleCollapse: () => void
   onWidthCommit: (finalWidth: number) => void
   onSelectNav: (tab: SidebarTab) => void
@@ -18,6 +19,7 @@ interface SidebarProps {
   sessions: SessionInfo[]
   latencies: Record<string, ServerLatencyResult>
   probingLatency: boolean
+  probingServerIds?: Set<string>
   keyCount: number
   shortcutCount: number
   onAddServer: () => void
@@ -25,17 +27,19 @@ interface SidebarProps {
   onDeleteServer: (srv: ServerView) => void
   onConnectServer: (srv: ServerView) => void
   onProbeLatency: () => void
+  onProbeSingleServer?: (serverId: string) => void
   onOpenTunnels: () => void
+  onOpenServerTunnels?: (serverId: string) => void
   onOpenBatch: () => void
   onOpenSync: () => void
   onOpenSettings: () => void
 }
 
 export const Sidebar: React.FC<SidebarProps> = React.memo(({
-  activeNav, collapsed, width, onToggleCollapse, onWidthCommit,
-  onSelectNav, servers, sessions, latencies, probingLatency, keyCount, shortcutCount,
-  onAddServer, onEditServer, onDeleteServer, onConnectServer, onProbeLatency,
-  onOpenTunnels, onOpenBatch, onOpenSync, onOpenSettings,
+  activeNav, collapsed, width, runningTunnelCount = 0, onToggleCollapse, onWidthCommit,
+  onSelectNav, servers, sessions, latencies, probingLatency, probingServerIds, keyCount, shortcutCount,
+  onAddServer, onEditServer, onDeleteServer, onConnectServer, onProbeLatency, onProbeSingleServer,
+  onOpenTunnels, onOpenServerTunnels, onOpenBatch, onOpenSync, onOpenSettings,
 }) => {
   const [search, setSearch] = useState('')
   const panelRef = useRef<HTMLDivElement | null>(null)
@@ -75,7 +79,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
   return (
     <div className="flex h-full select-none shrink-0">
-      <SidebarRail activeNav={activeNav} collapsed={collapsed} onSelectNav={onSelectNav} onToggleCollapse={onToggleCollapse} onOpenTunnels={onOpenTunnels} onOpenBatch={onOpenBatch} onOpenSync={onOpenSync} onOpenSettings={onOpenSettings} />
+      <SidebarRail activeNav={activeNav} collapsed={collapsed} runningTunnelCount={runningTunnelCount} onSelectNav={onSelectNav} onToggleCollapse={onToggleCollapse} onOpenTunnels={onOpenTunnels} onOpenBatch={onOpenBatch} onOpenSync={onOpenSync} onOpenSettings={onOpenSettings} />
 
       {!collapsed && (
         <>
@@ -115,7 +119,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
             </div>
 
             <div className="flex-1 overflow-y-auto px-2 py-2 space-y-2">
-              <SidebarServerList totalServers={servers.length} groupedServers={groupedServers} hasSearch={search.trim().length > 0} connectedServerIds={connectedServerIds} latencies={latencies} onAddServer={onAddServer} onConnectServer={onConnectServer} onEditServer={onEditServer} onDeleteServer={onDeleteServer} />
+              <SidebarServerList totalServers={servers.length} groupedServers={groupedServers} hasSearch={search.trim().length > 0} connectedServerIds={connectedServerIds} latencies={latencies} probingServerIds={probingServerIds} onAddServer={onAddServer} onConnectServer={onConnectServer} onEditServer={onEditServer} onDeleteServer={onDeleteServer} onOpenServerTunnels={onOpenServerTunnels} onProbeSingleServer={onProbeSingleServer} />
             </div>
 
             <div className="p-2 border-t border-ag-border/80 bg-[#0d1017]/80 grid grid-cols-2 gap-1.5">
