@@ -40,10 +40,11 @@ func (e *Engine) dispatchHostsRPC(method, payloadJSON string) (any, bool, error)
 		if err := decodePayload(payloadJSON, &req); err != nil {
 			return nil, true, err
 		}
-		store, _, err := e.unlockedDeps()
+		store, sshMgr, err := e.unlockedDeps()
 		if err != nil {
 			return nil, true, err
 		}
+		sshMgr.StopTunnelsForServer(req.ID)
 		if err := store.DeleteServer(req.ID); err != nil {
 			return nil, true, err
 		}
