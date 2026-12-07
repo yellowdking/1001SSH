@@ -41,6 +41,8 @@ export function makeInitialServerForm(editing: ServerView | null, defaultKeepAli
       keepAliveSeconds: keepAliveDefault,
       defaultRemotePath: '',
       startupCommand: '',
+      tmuxAutoAttach: false,
+      tmuxSessionName: '',
       notes: '',
     }
   }
@@ -84,6 +86,8 @@ export function makeInitialServerForm(editing: ServerView | null, defaultKeepAli
     keepAliveSeconds: editing.keepAliveSeconds ?? keepAliveDefault,
     defaultRemotePath: editing.defaultRemotePath || '',
     startupCommand: editing.startupCommand || '',
+    tmuxAutoAttach: Boolean(editing.tmuxAutoAttach),
+    tmuxSessionName: editing.tmuxSessionName || '',
     notes: editing.notes || '',
   }
 }
@@ -191,6 +195,8 @@ export function isServerFormDirty(
     form.keepAliveSeconds !== init.keepAliveSeconds ||
     form.defaultRemotePath !== init.defaultRemotePath ||
     form.startupCommand !== init.startupCommand ||
+    form.tmuxAutoAttach !== init.tmuxAutoAttach ||
+    form.tmuxSessionName !== init.tmuxSessionName ||
     form.notes !== init.notes
   ) {
     return true
