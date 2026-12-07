@@ -57,8 +57,22 @@ type ghRelease struct {
 	Assets      []ghAsset `json:"assets"`
 }
 
+func defaultRepoSlugForGOOS(goos string) string {
+	switch goos {
+	case "ios":
+		return "yellowdking/GravitySSH-iOS"
+	case "android":
+		return "yellowdking/GravitySSH-Android"
+	default:
+		return ""
+	}
+}
+
 // CheckLatestRelease queries GitHub Releases API to see if a newer GravitySSH version exists.
 func CheckLatestRelease(ctx context.Context, currentVersion string) (models.UpdateCheckResult, error) {
+	if repo := defaultRepoSlugForGOOS(runtime.GOOS); repo != "" {
+		return CheckLatestReleaseForRepo(ctx, repo, currentVersion)
+	}
 	return checkReleaseAtURL(ctx, latestReleaseAPI, currentVersion)
 }
 
@@ -67,7 +81,10 @@ func CheckLatestRelease(ctx context.Context, currentVersion string) (models.Upda
 func CheckLatestReleaseForRepo(ctx context.Context, repoSlug, currentVersion string) (models.UpdateCheckResult, error) {
 	repoSlug = strings.Trim(strings.TrimSpace(repoSlug), "/")
 	if repoSlug == "" {
-		return CheckLatestRelease(ctx, currentVersion)
+		repoSlug = defaultRepoSlugForGOOS(runtime.GOOS)
+	}
+	if repoSlug == "" {
+		return checkReleaseAtURL(ctx, latestReleaseAPI, currentVersion)
 	}
 	parts := strings.Split(repoSlug, "/")
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" || strings.ContainsAny(repoSlug, " \\?#%") || strings.Contains(repoSlug, "..") {
