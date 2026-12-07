@@ -372,12 +372,14 @@ func (a *App) SuggestCommandsForSession(input, serverID, sessionID string) ([]mo
 	var cwd, homeDir string
 	var cwdEntries, targetEntries []models.SFTPFileEntry
 	var containerNames []string
+	var env models.SessionAutocompleteEnv
 	var parsed autocomplete.ParsedLine
 	if sessionID != "" {
 		cwd = sshMgr.GetSessionCWD(sessionID)
 		homeDir = sshMgr.GetSessionHomeDir(sessionID)
 		cwdEntries = sshMgr.PeekCachedDirEntries(sessionID, cwd)
 		containerNames = sshMgr.PeekCachedContainerNames(sessionID)
+		env = sshMgr.GetSessionAutocompleteEnv(sessionID)
 	}
 	parsed = autocomplete.ParseLine(input, cwd, homeDir)
 	if sessionID != "" && parsed.PathActive {
@@ -407,11 +409,43 @@ func (a *App) SuggestCommandsForSession(input, serverID, sessionID string) ([]mo
 		}
 	}
 
+	servers := store.ListServers()
+	serverHosts := make([]string, 0, len(servers)*2)
+	seenHosts := make(map[string]bool, len(servers)*2)
+	addHost := func(raw string) {
+		val := strings.TrimSpace(raw)
+		if val == "" {
+			return
+		}
+		key := strings.ToLower(val)
+		if !seenHosts[key] {
+			seenHosts[key] = true
+			serverHosts = append(serverHosts, val)
+		}
+	}
+	for _, srv := range servers {
+		addHost(srv.Host)
+		name := strings.TrimSpace(srv.Name)
+		if name != "" && !strings.ContainsAny(name, " \t\r\n") {
+			addHost(name)
+		}
+	}
+
 	items := autocomplete.SuggestWithContext(autocomplete.SuggestRequest{
-		Input: input, CWD: cwd, HomeDir: homeDir, ServerID: serverID,
-		Parsed: &parsed, CWDEntries: cwdEntries, TargetEntries: targetEntries,
+		Input:          input,
+		CWD:            cwd,
+		HomeDir:        homeDir,
+		ServerID:       serverID,
+		Parsed:         &parsed,
+		CWDEntries:     cwdEntries,
+		TargetEntries:  targetEntries,
 		ContainerNames: containerNames,
-		History:        history, IncludeHistory: settings.AutocompleteFromHistory, Limit: 5,
+		Env:            env,
+		Shortcuts:      store.ListShortcuts(),
+		ServerHosts:    serverHosts,
+		History:        history,
+		IncludeHistory: settings.AutocompleteFromHistory,
+		Limit:          8,
 	})
 	if items == nil {
 		return []models.CompletionItem{}, nil
