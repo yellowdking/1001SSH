@@ -22,6 +22,7 @@ export const SyncPreviewCard: React.FC<Props> = ({ preview, mode, applying, onMo
     ['密钥', preview.keyCount],
     ['快捷', preview.shortcutCount],
     ['模板', preview.templateCount],
+    ['隧道', preview.tunnelCount ?? 0],
   ]
 
   return (
@@ -43,7 +44,7 @@ export const SyncPreviewCard: React.FC<Props> = ({ preview, mode, applying, onMo
           </div>
         </div>
 
-        <div className="grid grid-cols-4 gap-2 text-center">
+        <div className="grid grid-cols-5 gap-2 text-center">
           {stats.map(([label, count]) => (
             <div key={String(label)} className="rounded-lg bg-ag-panel border border-ag-border py-2">
               <div className="text-base font-bold text-ag-text font-mono">{count}</div>
@@ -112,11 +113,12 @@ export const SyncSummaryCard: React.FC<{
         <CheckCircle2 className="w-4 h-4" />
         <span>同步导入完成（{summary.mode === 'merge' ? '安全合并' : '覆盖本地'}）</span>
       </div>
-      <div className="grid grid-cols-2 gap-2 text-xs text-ag-text pt-1">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs text-ag-text pt-1">
         <div>主机：+{summary.serversAdded} 新增 / {summary.serversUpdated} 更新</div>
         <div>密钥：+{summary.keysAdded} 新增 / {summary.keysUpdated} 更新</div>
         <div>快捷：+{summary.shortcutsAdded} 新增 / {summary.shortcutsUpdated} 更新</div>
         <div>模板：+{summary.templatesAdded} 新增 / {summary.templatesUpdated} 更新</div>
+        <div>隧道：+{summary.tunnelsAdded ?? 0} 新增 / {summary.tunnelsUpdated ?? 0} 更新</div>
       </div>
     </div>
     <button
