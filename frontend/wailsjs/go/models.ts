@@ -19,6 +19,12 @@ export namespace models {
 	    autoSwitchEnglishIme: boolean;
 	    checkUpdatesOnStartup: boolean;
 	    syncRelayUrl?: string;
+	    appProxyEnabled?: boolean;
+	    appProxyType?: string;
+	    appProxyHost?: string;
+	    appProxyPort?: number;
+	    appProxyUsername?: string;
+	    appProxyPassword?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new AppSettings(source);
@@ -44,6 +50,12 @@ export namespace models {
 	        this.autoSwitchEnglishIme = source["autoSwitchEnglishIme"];
 	        this.checkUpdatesOnStartup = source["checkUpdatesOnStartup"];
 	        this.syncRelayUrl = source["syncRelayUrl"];
+	        this.appProxyEnabled = source["appProxyEnabled"];
+	        this.appProxyType = source["appProxyType"];
+	        this.appProxyHost = source["appProxyHost"];
+	        this.appProxyPort = source["appProxyPort"];
+	        this.appProxyUsername = source["appProxyUsername"];
+	        this.appProxyPassword = source["appProxyPassword"];
 	    }
 	}
 	export class BuiltinTemplate {
@@ -1249,6 +1261,102 @@ export namespace models {
 	        this.keyCount = source["keyCount"];
 	        this.shortcutCount = source["shortcutCount"];
 	    }
+	}
+	export interface ProxyConfig {
+	    type: string;
+	    host: string;
+	    port: number;
+	    username: string;
+	    password?: string;
+	}
+	export interface ProxyTestResult {
+	    ok: boolean;
+	    latencyMs: number;
+	    message: string;
+	}
+	export interface SetipProvinceInfo {
+	    index: number;
+	    code: string;
+	    name: string;
+	    short: string;
+	}
+	export interface SetipComboPreset {
+	    id: string;
+	    name: string;
+	    regions: string[];
+	    comboKey: string;
+	    updatedAt?: string;
+	}
+	export interface SetipRuleSpec {
+	    ports: string;
+	    regions: string;
+	    enabled: boolean;
+	    label?: string;
+	}
+	export interface SetipPortForwardSpec {
+	    listenPort: string;
+	    targetHost: string;
+	    targetPort: string;
+	    proto: string;
+	    geoip?: string;
+	    label?: string;
+	    enabled: boolean;
+	}
+	export interface SetipServerConfig {
+	    serverId: string;
+	    mode: string;
+	    rules: SetipRuleSpec[];
+	    forwards?: SetipPortForwardSpec[];
+	    whitelistV4?: string;
+	    whitelistV6?: string;
+	    enableNpm: boolean;
+	    npmGroups?: string[];
+	    npmCfRealIp: boolean;
+	    lastPushedListAt?: string;
+	    lastAppliedAt?: string;
+	}
+	export interface SetipListCacheStatus {
+	    ready: boolean;
+	    updatedAt?: string;
+	    fileCount: number;
+	    comboCount: number;
+	    totalBytes: number;
+	    combos: SetipComboPreset[];
+	    provinces: SetipProvinceInfo[];
+	}
+	export interface SetipInspectResult {
+	    serverId: string;
+	    installed: boolean;
+	    version?: string;
+	    mode: string;
+	    paused: boolean;
+	    enableCron: boolean;
+	    rules: SetipRuleSpec[];
+	    forwards?: SetipPortForwardSpec[];
+	    whitelistV4?: string;
+	    whitelistV6?: string;
+	    enableNpm: boolean;
+	    npmGroups?: string[];
+	    npmCfRealIp: boolean;
+	    cacheFileCount: number;
+	    serverListUpdatedAt?: string;
+	    localListUpdatedAt?: string;
+	    needsListPush: boolean;
+	}
+	export interface ComposeImageUpdateItem {
+	    service: string;
+	    image: string;
+	    localDigest?: string;
+	    remoteDigest?: string;
+	    hasUpdate: boolean;
+	}
+	export interface ComposeUpdatePrompt {
+	    sessionId: string;
+	    serverId: string;
+	    dir: string;
+	    composeFile: string;
+	    images: ComposeImageUpdateItem[];
+	    checkedAt: string;
 	}
 
 }
