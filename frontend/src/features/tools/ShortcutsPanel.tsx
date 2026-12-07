@@ -14,7 +14,7 @@ interface ShortcutsPanelProps {
   compact?: boolean
   onRunShortcut: (sc: CommandShortcut, execute: boolean) => void
   onRunCommand?: (cmd: string, execute: boolean) => boolean | void | Promise<boolean | void>
-  onOpenBatch?: () => void
+  onOpenBatch?: (prefillCommand?: string) => void
   onChanged: () => void
   onToast: (msg: string, type?: 'info' | 'error') => void
 }
@@ -135,7 +135,7 @@ export const ShortcutsPanel: React.FC<ShortcutsPanelProps> = React.memo(({
         onSearchChange={setSearch}
         onSelectCat={setSelectedCat}
         onOpenTemplates={() => setTemplatesOpen(true)}
-        onOpenBatch={onOpenBatch}
+        onOpenBatch={onOpenBatch ? () => onOpenBatch() : undefined}
         onNewShortcut={() => setEditing({ id: '', name: '', command: '', description: '', category: '常用', autoExecute: true, pinned: false })}
       />
 
@@ -154,6 +154,7 @@ export const ShortcutsPanel: React.FC<ShortcutsPanelProps> = React.memo(({
               onEdit={handleEditShortcut}
               onDelete={handleDeleteCb}
               onRun={onRunShortcut}
+              onBatch={onOpenBatch}
             />
           ))
         )}
