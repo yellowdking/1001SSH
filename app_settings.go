@@ -51,7 +51,7 @@ func (a *App) SaveSettings(settings models.AppSettings) (models.AppSettings, err
 }
 
 func (a *App) GetSSHCacheInfo() (sshclient.SSHCacheInfo, error) {
-	_, sshMgr, _, err := a.readyDeps()
+	_, sshMgr, _, err := a.unlockedDeps()
 	if err != nil {
 		return sshclient.SSHCacheInfo{}, err
 	}
