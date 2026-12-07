@@ -2,11 +2,14 @@ package main
 
 import (
 	"errors"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/GravitySSH/core/sshclient"
 )
 
 func (a *App) SFTPList(sessionID, remotePath string) (models.SFTPListResult, error) {
@@ -124,19 +127,104 @@ func (a *App) SFTPUploadDialog(sessionID, remoteDir string) (int, error) {
 }
 
 func (a *App) SFTPUploadFiles(sessionID string, localPaths []string, remoteDir string) (int, error) {
+	return a.SFTPUploadPaths(sessionID, localPaths, remoteDir)
+}
+
+func (a *App) SFTPUploadPaths(sessionID string, localPaths []string, remoteDir string) (int, error) {
 	_, sshMgr, _, err := a.unlockedDeps()
 	if err != nil {
 		return 0, err
 	}
+	cleanDir := path.Clean(strings.TrimSpace(remoteDir))
+	if cleanDir == "" || cleanDir == "." || strings.ContainsRune(remoteDir, 0) {
+		return 0, errors.New("无效的远程目录路径")
+	}
 	uploaded := 0
-	for _, localPath := range localPaths {
-		if strings.TrimSpace(localPath) == "" {
+	var firstNonRegularErr error
+	for _, rawPath := range localPaths {
+		localPath := strings.TrimSpace(rawPath)
+		if localPath == "" {
 			continue
 		}
 		if err := a.ensureUnlocked(); err != nil {
 			return uploaded, err
 		}
-		if err := sshMgr.SFTPUpload(sessionID, localPath, remoteDir); err != nil {
+		info, statErr := os.Lstat(localPath)
+		if statErr != nil {
+			return uploaded, statErr
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			if firstNonRegularErr == nil {
+				firstNonRegularErr = errors.New("已跳过符号链接")
+			}
+			continue
+		}
+		if info.IsDir() {
+			n, dirErr := a.uploadLocalDirectoryRecursive(sshMgr, sessionID, localPath, cleanDir)
+			uploaded += n
+			if dirErr != nil {
+				return uploaded, dirErr
+			}
+			continue
+		}
+		if !info.Mode().IsRegular() {
+			if firstNonRegularErr == nil {
+				firstNonRegularErr = errors.New("仅支持上传普通文件或文件夹")
+			}
+			continue
+		}
+		if err := sshMgr.SFTPUpload(sessionID, localPath, cleanDir); err != nil {
+			return uploaded, err
+		}
+		uploaded++
+	}
+	if uploaded == 0 && firstNonRegularErr != nil {
+		return 0, firstNonRegularErr
+	}
+	return uploaded, nil
+}
+
+func (a *App) uploadLocalDirectoryRecursive(sshMgr *sshclient.Manager, sessionID, localDir, remoteParentDir string) (int, error) {
+	if err := a.ensureUnlocked(); err != nil {
+		return 0, err
+	}
+	baseName := filepath.Base(filepath.Clean(localDir))
+	if baseName == "" || baseName == "." || baseName == ".." || baseName == string(filepath.Separator) {
+		return 0, errors.New("无效的本地文件夹路径")
+	}
+	targetRemoteDir := path.Join(remoteParentDir, baseName)
+	if err := sshMgr.SFTPMkdir(sessionID, targetRemoteDir); err != nil {
+		return 0, err
+	}
+	entries, err := os.ReadDir(localDir)
+	if err != nil {
+		return 0, err
+	}
+	uploaded := 0
+	for _, entry := range entries {
+		if err := a.ensureUnlocked(); err != nil {
+			return uploaded, err
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			continue
+		}
+		childLocal := filepath.Join(localDir, entry.Name())
+		if entry.IsDir() {
+			n, subErr := a.uploadLocalDirectoryRecursive(sshMgr, sessionID, childLocal, targetRemoteDir)
+			uploaded += n
+			if subErr != nil {
+				return uploaded, subErr
+			}
+			continue
+		}
+		info, infoErr := entry.Info()
+		if infoErr != nil {
+			return uploaded, infoErr
+		}
+		if !info.Mode().IsRegular() {
+			continue
+		}
+		if err := sshMgr.SFTPUpload(sessionID, childLocal, targetRemoteDir); err != nil {
 			return uploaded, err
 		}
 		uploaded++
