@@ -115,6 +115,10 @@ func (m *Manager) OpsInspect(ctx context.Context, sessionID, section string) (mo
 	}
 
 	parseOpsInspectOutput(string(out), &snap)
+	secNorm := strings.ToLower(strings.TrimSpace(section))
+	if (secNorm == "" || secNorm == "all" || secNorm == "docker") && snap.DockerAvailable {
+		m.cacheSessionContainers(sessionID, snap.Containers)
+	}
 	snap.CollectedAt = time.Now().UTC().Format(time.RFC3339)
 	diagInfo(diagDomainOps, "inspect.ok", start, diagDetailf("section=%s ports=%d procs=%d containers=%d", section, len(snap.Ports), len(snap.Processes), len(snap.Containers)))
 	return snap, nil
@@ -493,4 +497,44 @@ func (m *Manager) OpsDockerLogs(ctx context.Context, sessionID, containerID stri
 	logs := tailUTF8Safe(string(out), maxDockerLogBytes)
 	diagInfo(diagDomainOps, "docker.logs", start, diagDetailf("id=%s tail=%d bytes=%d", cid, tail, len(logs)))
 	return logs, nil
+}
+
+func (m *Manager) cacheSessionContainers(sessionID string, containers []models.DockerContainerItem) {
+	sess := m.getSession(strings.TrimSpace(sessionID))
+	if sess == nil {
+		return
+	}
+	seen := make(map[string]bool, len(containers))
+	names := make([]string, 0, len(containers))
+	for _, c := range containers {
+		for _, part := range strings.Split(c.Name, ",") {
+			n := strings.TrimPrefix(strings.TrimSpace(part), "/")
+			if n != "" && dockerContainerIDPattern.MatchString(n) && !seen[n] {
+				seen[n] = true
+				names = append(names, n)
+			}
+		}
+	}
+	sess.mu.Lock()
+	if !sess.closed && !sess.userClosed {
+		sess.cachedContainerNames = names
+	}
+	sess.mu.Unlock()
+}
+
+// PeekCachedContainerNames returns a copy of the latest Docker container names
+// observed by OpsInspect on sessionID without issuing any extra SSH command.
+func (m *Manager) PeekCachedContainerNames(sessionID string) []string {
+	sess := m.getSession(strings.TrimSpace(sessionID))
+	if sess == nil {
+		return nil
+	}
+	sess.mu.Lock()
+	defer sess.mu.Unlock()
+	if len(sess.cachedContainerNames) == 0 {
+		return nil
+	}
+	out := make([]string, len(sess.cachedContainerNames))
+	copy(out, sess.cachedContainerNames)
+	return out
 }
