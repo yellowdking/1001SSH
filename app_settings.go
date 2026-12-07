@@ -15,7 +15,11 @@ func (a *App) GetAppVersion() string {
 }
 
 func (a *App) CheckForUpdates() (models.UpdateCheckResult, error) {
-	return updater.CheckLatestRelease(a.bgContext(), AppVersion)
+	proxyCfg := models.ProxyConfig{Type: models.ProxyNone}
+	if store, _, _, err := a.readyDeps(); err == nil && store != nil && !store.IsLocked() {
+		proxyCfg = store.GetSettings().EffectiveAppProxy()
+	}
+	return updater.CheckLatestReleaseWithProxy(a.bgContext(), AppVersion, proxyCfg)
 }
 
 func (a *App) OpenExternalURL(rawURL string) {
