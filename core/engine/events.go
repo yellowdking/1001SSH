@@ -28,6 +28,7 @@ type CoreEventEnvelope struct {
 	Items     *[]models.SyncInboxItem  `json:"items,omitempty"`
 	Status    *models.SyncFlowStatus   `json:"status,omitempty"`
 	ServerID  *string                  `json:"serverId,omitempty"`
+	Tunnel    *models.TunnelView       `json:"tunnel,omitempty"`
 }
 
 type queuedEvent struct {
@@ -263,6 +264,14 @@ func (e *Engine) Emit(eventName string, data ...any) {
 			e.events.pushEnvelope(CoreEventEnvelope{
 				Type:     "history:updated",
 				ServerID: &srvID,
+			})
+		}
+	case "tunnel:status":
+		if tv, ok := data[0].(models.TunnelView); ok {
+			cp := tv
+			e.events.pushEnvelope(CoreEventEnvelope{
+				Type:   "tunnel:status",
+				Tunnel: &cp,
 			})
 		}
 	}
