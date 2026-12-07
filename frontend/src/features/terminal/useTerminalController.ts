@@ -27,6 +27,7 @@ interface Params {
   notify: Toast
   estimateInitialPty: (el: HTMLDivElement | null, fontSize: number, autoOpenSftp: boolean, drawerOpen: boolean) => { cols: number; rows: number }
   wsRef: MutableRefObject<HTMLDivElement | null>
+  getBroadcastSessionIds?: () => string[]
 }
 
 /** Terminal-slice controller: session actions plus the refs they close over. */
@@ -52,6 +53,8 @@ export function useTerminalController(p: Params) {
   if (autocompleteToggleStateRef.current.inFlight === 0) {
     autocompleteToggleStateRef.current.confirmedEnabled = p.settings.autocompleteEnabled
   }
+  const broadcastFnRef = useRef(p.getBroadcastSessionIds)
+  broadcastFnRef.current = p.getBroadcastSessionIds
   const terminalActionsRef = useRef<Map<string, TerminalActions>>(new Map())
 
   const registerTerminalActions = useCallback((sessionId: string, actions: TerminalActions | null) => {
@@ -95,6 +98,7 @@ export function useTerminalController(p: Params) {
         confirm,
         showToast: notify,
         estimatePty,
+        getBroadcastSessionIds: () => broadcastFnRef.current?.() || [],
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [setActiveSessionId, closedSessionIdsRef, setSessions, setSftpOpenBySession, setShortcuts, setSettings, reloadServers, confirm, notify, estimatePty]
