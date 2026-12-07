@@ -34,6 +34,8 @@ export const sftpApi = {
     callGo<string>('SFTPDownloadDialog', sessionId, remotePath),
   cancelSftpTransfer: (transferId: string) =>
     callGo<void>('CancelSFTPTransfer', transferId),
+  sftpCancelTransfer: (transferOrSessionId: string) =>
+    callGo<void>('CancelSFTPTransfer', transferOrSessionId),
   sftpTransferToServer: (req: SFTPPeerTransferRequest) =>
     callGo<SFTPPeerTransferResult>('SFTPTransferToServer', req),
 }
