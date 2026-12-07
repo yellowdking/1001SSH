@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, CheckCircle2, Download, Upload, X } from 'lucide-react'
+import { AlertCircle, ArrowRightLeft, CheckCircle2, Download, Upload, X } from 'lucide-react'
 import type { SessionInfo, TransferProgress } from '../../types'
 import { api } from '../../wailsApi'
 import { markRunningTransfersInterrupted, pruneTransferMap } from './useSftpState'
@@ -52,7 +52,7 @@ export const SftpTransferBar: React.FC<Props> = React.memo(({ sessionId, session
       let changed = false
       const next: Record<string, TransferProgress> = {}
       for (const [id, tr] of Object.entries(prev)) {
-        if (tr.status === 'done' || tr.status === 'error') {
+        if (tr.status === 'done' || tr.status === 'completed' || tr.status === 'error') {
           changed = true
           const existing = dismissTimersRef.current.get(id)
           if (existing !== undefined) {
@@ -97,7 +97,7 @@ export const SftpTransferBar: React.FC<Props> = React.memo(({ sessionId, session
         }
         return next
       })
-      if (prog.status === 'done') {
+      if (prog.status === 'done' || prog.status === 'completed') {
         if (prog.direction === 'upload') onUploadDoneRef.current()
         const existing = dismissTimersRef.current.get(prog.transferId)
         if (existing !== undefined) clearTimeout(existing)
@@ -123,7 +123,7 @@ export const SftpTransferBar: React.FC<Props> = React.memo(({ sessionId, session
 
   const transferList = useMemo(() => Object.values(transfers), [transfers])
   if (transferList.length === 0) return null
-  const finishedCount = transferList.filter((tr) => tr.status === 'done' || tr.status === 'error').length
+  const finishedCount = transferList.filter((tr) => tr.status === 'done' || tr.status === 'completed' || tr.status === 'error').length
 
   return (
     <div className="shrink-0 max-h-40 overflow-y-auto p-2.5 border-t border-ag-border bg-[#0d1017] space-y-2">
@@ -143,10 +143,12 @@ export const SftpTransferBar: React.FC<Props> = React.memo(({ sessionId, session
         <div key={tr.transferId} className="rounded-lg bg-ag-panel border border-ag-border p-2 text-[11px]">
           <div className="flex items-center justify-between gap-2 mb-1">
             <span className="truncate font-medium text-ag-text flex items-center gap-1 min-w-0">
-              {tr.status === 'done' ? (
+              {tr.status === 'done' || tr.status === 'completed' ? (
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               ) : tr.status === 'error' ? (
                 <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+              ) : tr.direction === 'peer' ? (
+                <ArrowRightLeft className="w-3 h-3 text-cyan-400 shrink-0" />
               ) : tr.direction === 'upload' ? (
                 <Upload className="w-3 h-3 text-sky-400 shrink-0" />
               ) : (
@@ -185,7 +187,7 @@ export const SftpTransferBar: React.FC<Props> = React.memo(({ sessionId, session
               className={`h-full transition-all ${
                 tr.status === 'error'
                   ? 'bg-rose-500'
-                  : tr.status === 'done'
+                  : tr.status === 'done' || tr.status === 'completed'
                   ? 'bg-emerald-400'
                   : 'bg-gradient-to-r from-indigo-500 to-sky-400'
               }`}
