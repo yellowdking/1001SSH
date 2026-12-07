@@ -1,5 +1,5 @@
 import type {
-  AppSettings, BuiltinTemplate, CommandRecord, CommandShortcut, CompletionItem, HostMetrics,
+  AppSettings, BuiltinTemplate, DiagnosticSummary, CommandRecord, CommandShortcut, CompletionItem, HostMetrics,
   KeyDeployResult, PresetLoadResult, ServerSaveRequest, ServerView, SessionInfo,
   SSHCacheClearResult, SSHCacheInfo, SSHKeyMeta, UpdateCheckResult, VaultLockState, VaultSecurityInfo,
 } from './types'
@@ -71,6 +71,9 @@ export const api = {
     callGo<void>('RunShortcut', sessionId, shortcutId, execute),
   suggestCommandsForSession: (input: string, serverId: string, sessionId: string) =>
     callGo<CompletionItem[]>('SuggestCommandsForSession', input, serverId, sessionId),
+  getDiagnostics: (limit: number) => callGo<DiagnosticSummary>('GetDiagnostics', limit),
+  exportDiagnostics: (limit: number) => callGo<string>('ExportDiagnostics', limit),
+  clearDiagnostics: () => callGo<void>('ClearDiagnostics'),
   getSettings: () => callGo<AppSettings>('GetSettings'),
   saveSettings: (settings: AppSettings) => callGo<AppSettings>('SaveSettings', settings),
   getSshCacheInfo: () => callGo<SSHCacheInfo>('GetSSHCacheInfo'),
