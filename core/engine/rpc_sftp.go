@@ -6,6 +6,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/yellowdking/GravitySSH/core/models"
 )
 
 func (e *Engine) dispatchSFTPRPC(method, payloadJSON string) (any, bool, error) {
@@ -224,6 +226,18 @@ func (e *Engine) dispatchSFTPRPC(method, payloadJSON string) (any, bool, error) 
 		}
 		msg, err := sshMgr.SFTPExtractArchive(req.SessionID, req.RemotePath)
 		return msg, true, err
+
+	case "sftpTransferToServer":
+		var req models.SFTPPeerTransferRequest
+		if err := decodePayload(payloadJSON, &req); err != nil {
+			return nil, true, err
+		}
+		_, sshMgr, err := e.unlockedDeps()
+		if err != nil {
+			return nil, true, err
+		}
+		res, err := sshMgr.SFTPTransferBetweenServers(e.bgContext(), req)
+		return res, true, err
 
 	default:
 		return nil, false, nil
