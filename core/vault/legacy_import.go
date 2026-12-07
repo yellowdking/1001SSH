@@ -10,17 +10,18 @@ import (
 	"github.com/yellowdking/GravitySSH/core/models"
 	"github.com/yellowdking/GravitySSH/core/schema"
 	"github.com/yellowdking/GravitySSH/core/sshkey"
+	"github.com/yellowdking/synctool/sdk/go/envelope"
 )
 
 // legacyImportCounts is a secret-free summary used for diagnostics.
 type legacyImportCounts struct {
-	servers, keys, shortcuts, templates, history int
-	settings, sync                               bool
+	servers, keys, shortcuts, templates, tunnels, history int
+	settings, sync                                        bool
 }
 
 func (c legacyImportCounts) String() string {
-	return fmt.Sprintf("servers=%d keys=%d shortcuts=%d templates=%d history=%d settings=%t sync=%t",
-		c.servers, c.keys, c.shortcuts, c.templates, c.history, c.settings, c.sync)
+	return fmt.Sprintf("servers=%d keys=%d shortcuts=%d templates=%d tunnels=%d history=%d settings=%t sync=%t",
+		c.servers, c.keys, c.shortcuts, c.templates, c.tunnels, c.history, c.settings, c.sync)
 }
 
 // ImportLegacyData merges decrypted legacy Android data into the unlocked vault.
@@ -41,23 +42,45 @@ func (s *Store) ImportLegacyData(req models.LegacyAndroidImportRequest) error {
 	prev := cloneVaultData(s.data)
 	var cnt legacyImportCounts
 
+	isFreshStore := len(prev.Servers) == 0 && len(prev.SSHKeys) == 0
+
 	keyMap := s.legacyImportKeys(req.SSHKeys, &cnt)
-	s.legacyImportServers(req.Servers, keyMap, &cnt)
+	srvMap := s.legacyImportServers(req.Servers, keyMap, &cnt)
 	s.legacyImportShortcuts(req.Shortcuts, &cnt)
 	s.legacyImportTemplates(req.Templates, &cnt)
+	s.legacyImportTunnels(req.Tunnels, srvMap, &cnt)
 	s.legacyImportHistory(req.History, &cnt)
 
+	var importedRelayURI string
 	if req.Settings != nil {
+		importedRelayURI = strings.TrimSpace(req.Settings.SyncRelayURL)
 		st := schema.SanitizeSettings(*req.Settings)
-		st.SyncRelayURL = ""
+		if importedRelayURI != "" {
+			st.SyncRelayURL = importedRelayURI
+		} else if prev.Settings.SyncRelayURL != "" {
+			st.SyncRelayURL = prev.Settings.SyncRelayURL
+		}
 		s.data.Settings = st
 		cnt.settings = true
 	}
-	if req.Sync != nil && syncStateEmpty(s.data.Sync) {
+	eligibleSyncAdopt := syncStateEmpty(prev.Sync) ||
+		(isFreshStore && len(prev.Sync.Devices) == 0 && !prev.Sync.OfficialRelayUnlocked && prev.Sync.CustomRelay == nil && len(prev.Sync.PendingTokenDeletes) == 0)
+	if req.Sync != nil && eligibleSyncAdopt {
 		st := cloneVaultSyncState(*req.Sync)
+		if st.ReplayWatermarkTS < prev.Sync.ReplayWatermarkTS {
+			st.ReplayWatermarkTS = prev.Sync.ReplayWatermarkTS
+		}
+		if st.MasterSeedB64U == "" && prev.Sync.MasterSeedB64U != "" {
+			st.MasterSeedB64U = prev.Sync.MasterSeedB64U
+		}
 		normalizeSyncState(&st)
 		s.data.Sync = st
 		cnt.sync = true
+	}
+	if importedRelayURI != "" && s.data.Sync.CustomRelay == nil {
+		if prof, pErr := envelope.ParseRelayURI(importedRelayURI); pErr == nil && prof != nil {
+			s.data.Sync.CustomRelay = prof
+		}
 	}
 
 	if err := s.saveLocked(); err != nil {
@@ -75,7 +98,8 @@ func (s *Store) ImportLegacyData(req models.LegacyAndroidImportRequest) error {
 }
 
 func syncStateEmpty(st models.VaultSyncState) bool {
-	return st.MasterSeedB64U == "" && st.LocalLabel == "" && !st.OfficialRelayUnlocked &&
+	return st.MasterSeedB64U == "" && st.DeviceID == "" && st.DeviceName == "" &&
+		st.LocalLabel == "" && !st.OfficialRelayUnlocked &&
 		st.CustomRelay == nil && len(st.Devices) == 0 && len(st.PendingTokenDeletes) == 0 &&
 		len(st.SeenMsgs) == 0 && st.ReplayWatermarkTS == 0
 }
@@ -160,7 +184,8 @@ func (s *Store) legacyImportKeys(in []models.SSHKeyRecord, cnt *legacyImportCoun
 	return keyMap
 }
 
-func (s *Store) legacyImportServers(in []models.ServerConfig, keyMap map[string]string, cnt *legacyImportCounts) {
+func (s *Store) legacyImportServers(in []models.ServerConfig, keyMap map[string]string, cnt *legacyImportCounts) map[string]string {
+	srvMap := make(map[string]string, len(in))
 	validKeys := make(map[string]bool, len(s.data.SSHKeys))
 	for _, k := range s.data.SSHKeys {
 		validKeys[k.ID] = true
@@ -174,6 +199,7 @@ func (s *Store) legacyImportServers(in []models.ServerConfig, keyMap map[string]
 		srv := raw
 		origID := strings.TrimSpace(srv.ID)
 		if origID != "" && usedID[origID] {
+			srvMap[origID] = origID
 			continue
 		}
 		if origID == "" {
@@ -206,6 +232,9 @@ func (s *Store) legacyImportServers(in []models.ServerConfig, keyMap map[string]
 			srv.UpdatedAt = srv.CreatedAt
 		}
 		usedID[srv.ID] = true
+		if origID != "" {
+			srvMap[origID] = srv.ID
+		}
 		s.data.Servers = append(s.data.Servers, srv)
 		addedIdx = append(addedIdx, len(s.data.Servers)-1)
 		cnt.servers++
@@ -219,6 +248,50 @@ func (s *Store) legacyImportServers(in []models.ServerConfig, keyMap map[string]
 		}
 	}
 	breakJumpCycles(s.data.Servers, addedIdx)
+	return srvMap
+}
+
+func (s *Store) legacyImportTunnels(in []models.TunnelRule, srvMap map[string]string, cnt *legacyImportCounts) {
+	if len(in) == 0 {
+		return
+	}
+	validServers := make(map[string]bool, len(s.data.Servers))
+	for _, srv := range s.data.Servers {
+		validServers[srv.ID] = true
+	}
+	usedID := make(map[string]bool, len(s.data.Tunnels)+len(in))
+	for _, t := range s.data.Tunnels {
+		usedID[t.ID] = true
+	}
+	nowStr := formatTunnelNow()
+	for _, raw := range in {
+		r := raw
+		origID := strings.TrimSpace(r.ID)
+		if origID != "" && usedID[origID] {
+			continue
+		}
+		r.ServerID = remapID(srvMap, strings.TrimSpace(r.ServerID))
+		if err := schema.NormalizeAndValidateTunnel(&r); err != nil {
+			continue
+		}
+		if !validServers[r.ServerID] {
+			continue
+		}
+		if origID == "" {
+			r.ID = uuid.NewString()
+		} else {
+			r.ID = origID
+		}
+		if r.CreatedAt == "" {
+			r.CreatedAt = nowStr
+		}
+		if r.UpdatedAt == "" {
+			r.UpdatedAt = r.CreatedAt
+		}
+		usedID[r.ID] = true
+		s.data.Tunnels = append(s.data.Tunnels, r)
+		cnt.tunnels++
+	}
 }
 
 func (s *Store) legacyImportShortcuts(in []models.CommandShortcut, cnt *legacyImportCounts) {
