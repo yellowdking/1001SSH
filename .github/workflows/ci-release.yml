@@ -216,9 +216,16 @@ jobs:
 
       - name: Core Go Vet & Unit Tests (macOS)
         working-directory: core
+        shell: bash
         run: |
+          set -o pipefail
           go vet ./...
-          go test -count=1 ./...
+          if ! go test -count=1 ./... 2>&1 | tee /tmp/core-test.log; then
+            grep -E '(--- FAIL:|FAIL[[:space:]]+github|WARNING: DATA RACE|\.go:[0-9]+:)' /tmp/core-test.log | head -n 40 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            exit 1
+          fi
 
       - name: Cache Wails CLI
         uses: actions/cache@v4
@@ -279,10 +286,24 @@ jobs:
           cache: true
 
       - name: Go Vet & Race Detector Tests (internal + core)
+        shell: bash
         run: |
+          set -o pipefail
           go vet ./internal/...
-          go test -race -count=1 ./internal/...
-          cd core && go vet ./... && go test -race -count=1 ./...
+          if ! go test -race -count=1 ./internal/... 2>&1 | tee /tmp/internal-test.log; then
+            grep -E '(--- FAIL:|FAIL[[:space:]]+github|WARNING: DATA RACE|\.go:[0-9]+:)' /tmp/internal-test.log | head -n 40 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            exit 1
+          fi
+          cd core
+          go vet ./...
+          if ! go test -race -count=1 ./... 2>&1 | tee /tmp/core-test.log; then
+            grep -E '(--- FAIL:|FAIL[[:space:]]+github|WARNING: DATA RACE|\.go:[0-9]+:)' /tmp/core-test.log | head -n 40 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            exit 1
+          fi
 
   release:
     needs: [test-and-build, build-macos, test-race]
