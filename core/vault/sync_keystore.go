@@ -26,6 +26,8 @@ func cloneRelayProfilePtr(p *envelope.RelayProfile) *envelope.RelayProfile {
 func cloneVaultSyncControlState(src models.VaultSyncState) models.VaultSyncState {
 	out := models.VaultSyncState{
 		MasterSeedB64U:        src.MasterSeedB64U,
+		DeviceID:              src.DeviceID,
+		DeviceName:            src.DeviceName,
 		LocalLabel:            src.LocalLabel,
 		ReplayWatermarkTS:     src.ReplayWatermarkTS,
 		OfficialRelayUnlocked: src.OfficialRelayUnlocked,
@@ -43,6 +45,8 @@ func cloneVaultSyncControlState(src models.VaultSyncState) models.VaultSyncState
 func cloneVaultSyncState(src models.VaultSyncState) models.VaultSyncState {
 	out := models.VaultSyncState{
 		MasterSeedB64U:        src.MasterSeedB64U,
+		DeviceID:              src.DeviceID,
+		DeviceName:            src.DeviceName,
 		LocalLabel:            src.LocalLabel,
 		ReplayWatermarkTS:     src.ReplayWatermarkTS,
 		OfficialRelayUnlocked: src.OfficialRelayUnlocked,
@@ -64,7 +68,12 @@ func normalizeSyncState(st *models.VaultSyncState) {
 	if st == nil {
 		return
 	}
+	st.DeviceID = strings.TrimSpace(st.DeviceID)
+	st.DeviceName = strings.TrimSpace(st.DeviceName)
 	st.LocalLabel = strings.TrimSpace(st.LocalLabel)
+	if st.LocalLabel == "" && st.DeviceName != "" {
+		st.LocalLabel = st.DeviceName
+	}
 	if st.CustomRelay != nil {
 		_ = st.CustomRelay.SyncPins()
 	}
