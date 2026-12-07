@@ -240,6 +240,9 @@ func (m *Manager) establishSession(ctx context.Context, sess *sessionState, srv 
 		_ = sh.sshSess.Wait()
 		m.markDisconnected(sess, "远程会话已结束")
 	}()
+
+	m.ProbeSessionEnvAsync(sessionID)
+	m.fireOnSessionConnected(sessionID, srv.ID)
 }
 
 func (m *Manager) initSessionSFTP(sess *sessionState, client *ssh.Client, defaultRemotePath string, stopCh <-chan struct{}) {
@@ -342,6 +345,9 @@ func clearSessionRuntimeLocked(sess *sessionState) {
 	sess.prevNet = nil
 	sess.prevSampleAt = time.Time{}
 	sess.cachedContainerNames = nil
+	sess.autoEnv = models.SessionAutocompleteEnv{}
+	sess.envProbedAt = time.Time{}
+	sess.cwdProbeDir = ""
 }
 
 func (m *Manager) deleteSessionEntry(sessionID string, sess *sessionState) {
