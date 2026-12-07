@@ -143,10 +143,15 @@ export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, server
       <SftpPeerTransferModal
         open={peerEntry !== null}
         entry={peerEntry}
+        srcSessionId={session.sessionId}
         currentServerId={session.serverId}
         servers={servers}
+        sessions={sessions}
         transferring={peerBusy}
         onClose={() => setPeerEntry(null)}
+        onCancelTransfer={() => {
+          void api.sftpCancelTransfer(session.sessionId).catch(() => {})
+        }}
         onSubmit={handleSubmitPeerTransfer}
       />
     </div>
