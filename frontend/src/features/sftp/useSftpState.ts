@@ -3,6 +3,7 @@ import type { SessionInfo, SFTPFileEntry, TransferProgress } from '../../types'
 import { api } from '../../wailsApi'
 import { errMsg } from '../../shared/utils/errors'
 import { useActionDialogs } from '../../shared/hooks/useActionDialogs'
+import { subscribeOsc7Cwd } from '../terminal/terminalStream'
 import { createSftpActions } from './sftpActions'
 
 export const MAX_ERROR_TRANSFERS = 8
@@ -284,19 +285,73 @@ export function useSftpState(
   }, [])
 
   useEffect(() => {
-    if (session.sftpReady) void loadDir(session.homeDir || '', true, true, false)
-  }, [session.sftpReady, session.homeDir, loadDir])
+    if (!session.sftpReady) return
+    let cancelled = false
+    void (async () => {
+      let startDir = session.homeDir || ''
+      try {
+        const liveCwd = await api.getSessionCwd(session.sessionId)
+        if (liveCwd && liveCwd.trim()) {
+          startDir = liveCwd.trim()
+        }
+      } catch {
+        /**/
+      }
+      if (!cancelled) {
+        void loadDir(startDir, false, true, false)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [session.sftpReady, session.sessionId, session.homeDir, loadDir])
 
   useEffect(() => {
     if (!followTerminal || !session.sftpReady) return
-    return api.onEvent<{ sessionId: string; path: string }>('session:cwd', (ev) => {
-      if (ev.sessionId !== session.sessionId || !ev.path) return
-      if (shouldIgnoreCwdSync(ev.path, currentPathRef.current, pendingPathRef.current, homeDirRef.current)) {
+    const handleCwd = (nextPath: string) => {
+      if (!nextPath) return
+      if (shouldIgnoreCwdSync(nextPath, currentPathRef.current, pendingPathRef.current, homeDirRef.current)) {
         return
       }
-      void loadDir(ev.path, false, false, false)
+      void loadDir(nextPath, false, false, false)
+    }
+    const unsubBackend = api.onEvent<{ sessionId: string; cwd?: string; path?: string }>('session:cwd', (ev) => {
+      if (ev?.sessionId !== session.sessionId) return
+      const nextPath = (ev.cwd || ev.path || '').trim()
+      if (nextPath) handleCwd(nextPath)
     })
+    const unsubOsc7 = subscribeOsc7Cwd((ev) => {
+      if (ev.sessionId !== session.sessionId) return
+      handleCwd(ev.path)
+    })
+    return () => {
+      unsubBackend()
+      unsubOsc7()
+    }
   }, [followTerminal, session.sftpReady, session.sessionId, loadDir])
+
+  useEffect(() => {
+    if (!session.sftpReady) return
+    return api.onEvent<{
+      dstSessionId?: string
+      dstServerId?: string
+      dstDir?: string
+    }>('sftp:peer-done', (ev) => {
+      if (!ev) return
+      const matchesSession = Boolean(ev.dstSessionId && ev.dstSessionId === session.sessionId)
+      const matchesServer = Boolean(!ev.dstSessionId && ev.dstServerId && ev.dstServerId === session.serverId)
+      if (!matchesSession && !matchesServer) return
+      const cur = currentPathRef.current
+      if (ev.dstDir) {
+        const normDst = normalizeSftpPath(ev.dstDir, homeDirRef.current)
+        const normCur = normalizeSftpPath(cur, homeDirRef.current)
+        if (normCur !== normDst && !normDst.startsWith(normCur === '/' ? '/' : normCur + '/')) {
+          return
+        }
+      }
+      scheduleUploadRefresh(cur)
+    })
+  }, [session.sftpReady, session.sessionId, session.serverId, scheduleUploadRefresh])
 
   useEffect(() => {
     if (!active || !session.sftpReady) return
