@@ -252,11 +252,16 @@ func (d *darwinKeychainStore) Load() ([]byte, error) {
 	return key, parseErr
 }
 
-func (d *darwinKeychainStore) Store(key []byte) error {
+func (d *darwinKeychainStore) runAddPassword(key []byte, update bool) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), keyringCmdTimeout)
 	defer cancel()
 	hexKey := hex.EncodeToString(key)
-	stdinCmd := fmt.Sprintf("add-generic-password -U -s %s -a %s -w %s\n", keyringServiceName, keyringAccountName, hexKey)
+	var stdinCmd string
+	if update {
+		stdinCmd = fmt.Sprintf("add-generic-password -U -s %s -a %s -w %s\n", keyringServiceName, keyringAccountName, hexKey)
+	} else {
+		stdinCmd = fmt.Sprintf("add-generic-password -s %s -a %s -w %s\n", keyringServiceName, keyringAccountName, hexKey)
+	}
 	stdinBuf := []byte(stdinCmd)
 	defer clear(stdinBuf)
 
@@ -264,8 +269,31 @@ func (d *darwinKeychainStore) Store(key []byte) error {
 	cmd.Stdin = bytes.NewReader(stdinBuf)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("macOS keychain store failed: %w (%s)", err, strings.TrimSpace(stderr.String()))
+	err := cmd.Run()
+	return strings.TrimSpace(stderr.String()), err
+}
+
+func (d *darwinKeychainStore) Store(key []byte) error {
+	// First try create-if-not-exists (without -U) so a sibling process that concurrently
+	// initialized the Keychain item is never overwritten.
+	stderrStr, err := d.runAddPassword(key, false)
+	if err == nil {
+		return nil
+	}
+	if persisted, lErr := d.Load(); lErr == nil && len(persisted) == deviceKeySize {
+		clear(persisted)
+		return nil
+	}
+	errLower := strings.ToLower(stderrStr)
+	if strings.Contains(errLower, "already exists") {
+		if persisted, lErr := d.Load(); lErr == nil && len(persisted) == deviceKeySize {
+			clear(persisted)
+			return nil
+		}
+	}
+	// Only fall back to -U if the existing item could not be loaded as a valid 32-byte key.
+	if stderrU, errU := d.runAddPassword(key, true); errU != nil {
+		return fmt.Errorf("macOS keychain store failed: %w (%s; initial: %s)", errU, stderrU, stderrStr)
 	}
 	return nil
 }
