@@ -128,6 +128,7 @@ export interface AppSettings {
   autoOpenSftp: boolean
   terminalFontFamily: string
   terminalFontSize: number
+  scrollbackLines?: number
   defaultKeepAliveSeconds: number
   maxHistoryEntries: number
   recordCommands: boolean
@@ -149,6 +150,8 @@ export interface VaultSecurityInfo {
   keyCount: number
   shortcutCount: number
   serverCount: number
+  templateCount?: number
+  tunnelCount?: number
 }
 
 export interface VaultLockState {
@@ -413,4 +416,6 @@ export interface VaultSnapshotInfo {
   serverCount: number
   keyCount: number
   shortcutCount: number
+  templateCount?: number
+  tunnelCount?: number
 }
