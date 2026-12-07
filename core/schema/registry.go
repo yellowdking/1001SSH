@@ -36,6 +36,7 @@ func serverSchema() EntitySchema {
 func settingsSchema() EntitySchema {
 	d := DefaultFontFamily()
 	return EntitySchema{Entity: "AppSettings", Version: 1, Fields: []FieldSpec{
+		enumField("theme", "theme", "dark", "dark", "minimal_light", "apple_glass", "celadon_jade"),
 		boolField("autocompleteEnabled", "autocompleteEnabled", true),
 		boolField("autocompleteFromHistory", "autocompleteFromHistory", true),
 		boolField("autoOpenSftp", "autoOpenSftp", true),
