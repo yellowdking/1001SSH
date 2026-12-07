@@ -47,23 +47,40 @@ func ZeroSyncBundle(b *models.SyncBundle) {
 }
 
 func syncPlatformForGOOS(goos string) string {
-	switch goos {
+	switch strings.ToLower(strings.TrimSpace(goos)) {
 	case "darwin":
 		return "macos"
 	case "ios":
 		return "ios"
+	case "android":
+		return "android"
+	case "linux":
+		return "linux"
+	case "windows":
+		return "windows"
+	default:
+		if goos != "" {
+			return strings.ToLower(strings.TrimSpace(goos))
+		}
+		return "windows"
 	}
-	return "windows"
 }
 
 func defaultDeviceLabelForGOOS(goos string) string {
-	switch goos {
+	switch strings.ToLower(strings.TrimSpace(goos)) {
 	case "darwin":
 		return "Mac"
 	case "ios":
 		return "iPhone"
+	case "android":
+		return "Android"
+	case "linux":
+		return "Linux"
+	case "windows":
+		return "Windows"
+	default:
+		return "Windows"
 	}
-	return "Windows-PC"
 }
 
 func currentSyncPlatform() string {
@@ -115,6 +132,9 @@ func BuildVaultParcel(bundle models.SyncBundle) (envelope.ParcelInput, func(), e
 	if bundle.Templates == nil {
 		bundle.Templates = []models.BuiltinTemplate{}
 	}
+	if bundle.Tunnels == nil {
+		bundle.Tunnels = []models.TunnelRule{}
+	}
 
 	inline := map[string]any{
 		"bundleSchemaVersion": bundle.SchemaVersion,
@@ -125,6 +145,7 @@ func BuildVaultParcel(bundle models.SyncBundle) (envelope.ParcelInput, func(), e
 		"keyCount":            len(bundle.SSHKeys),
 		"shortcutCount":       len(bundle.Shortcuts),
 		"templateCount":       len(bundle.Templates),
+		"tunnelCount":         len(bundle.Tunnels),
 	}
 	inlineRaw, err := json.Marshal(inline)
 	if err != nil {
@@ -205,23 +226,45 @@ func extractSummaryString(m map[string]any, key string) string {
 	return ""
 }
 
-// ParseManifestSummary extracts preview counts and sender metadata from part_id=0 Manifest.
-func ParseManifestSummary(m envelope.Manifest) (serverCount, keyCount, shortcutCount, templateCount int, exportedAt, sourcePlatform, sourceDevice string) {
+// ParcelSummary holds the metadata-only item counts and sender attributes stored in part_id=0 Manifest.
+type ParcelSummary struct {
+	ServerCount    int    `json:"serverCount"`
+	KeyCount       int    `json:"keyCount"`
+	ShortcutCount  int    `json:"shortcutCount"`
+	TemplateCount  int    `json:"templateCount"`
+	TunnelCount    int    `json:"tunnelCount"`
+	ExportedAt     string `json:"exportedAt"`
+	SourcePlatform string `json:"sourcePlatform"`
+	SourceDevice   string `json:"sourceDevice"`
+}
+
+// ParseManifestParcelSummary extracts full preview counts (including tunnelCount) and sender metadata from part_id=0 Manifest.
+func ParseManifestParcelSummary(m envelope.Manifest) ParcelSummary {
 	in := m.InlinePayload
-	serverCount = extractSummaryInt(in, "serverCount")
-	keyCount = extractSummaryInt(in, "keyCount")
-	shortcutCount = extractSummaryInt(in, "shortcutCount")
-	templateCount = extractSummaryInt(in, "templateCount")
-	exportedAt = extractSummaryString(in, "exportedAt")
-	sourcePlatform = extractSummaryString(in, "sourcePlatform")
+	sourcePlatform := extractSummaryString(in, "sourcePlatform")
 	if sourcePlatform == "" {
 		sourcePlatform = strings.TrimSpace(m.Sender.Platform)
 	}
-	sourceDevice = extractSummaryString(in, "sourceDevice")
+	sourceDevice := extractSummaryString(in, "sourceDevice")
 	if sourceDevice == "" {
 		sourceDevice = strings.TrimSpace(m.Sender.Label)
 	}
-	return
+	return ParcelSummary{
+		ServerCount:    extractSummaryInt(in, "serverCount"),
+		KeyCount:       extractSummaryInt(in, "keyCount"),
+		ShortcutCount:  extractSummaryInt(in, "shortcutCount"),
+		TemplateCount:  extractSummaryInt(in, "templateCount"),
+		TunnelCount:    extractSummaryInt(in, "tunnelCount"),
+		ExportedAt:     extractSummaryString(in, "exportedAt"),
+		SourcePlatform: sourcePlatform,
+		SourceDevice:   sourceDevice,
+	}
+}
+
+// ParseManifestSummary extracts preview counts and sender metadata from part_id=0 Manifest.
+func ParseManifestSummary(m envelope.Manifest) (serverCount, keyCount, shortcutCount, templateCount int, exportedAt, sourcePlatform, sourceDevice string) {
+	ps := ParseManifestParcelSummary(m)
+	return ps.ServerCount, ps.KeyCount, ps.ShortcutCount, ps.TemplateCount, ps.ExportedAt, ps.SourcePlatform, ps.SourceDevice
 }
 
 func wipeAndRemoveStagingFile(path string) {
