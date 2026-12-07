@@ -68,6 +68,7 @@ func (s *Store) SaveShortcut(sc models.CommandShortcut) (models.CommandShortcut,
 				s.data.Shortcuts = prevShortcuts
 				return models.CommandShortcut{}, err
 			}
+			s.resetAutoSnapshotThrottleLocked()
 			return sc, nil
 		}
 	}
@@ -79,6 +80,7 @@ func (s *Store) SaveShortcut(sc models.CommandShortcut) (models.CommandShortcut,
 		s.data.Shortcuts = prevShortcuts
 		return models.CommandShortcut{}, err
 	}
+	s.resetAutoSnapshotThrottleLocked()
 	return sc, nil
 }
 
@@ -93,6 +95,7 @@ func (s *Store) DeleteShortcut(id string) error {
 	}
 	for i, sc := range s.data.Shortcuts {
 		if sc.ID == id {
+			s.autoSnapshotBeforeMutationLocked("删除快捷命令前备份")
 			prevShortcuts := cloneShortcuts(s.data.Shortcuts)
 			s.data.Shortcuts = append(s.data.Shortcuts[:i], s.data.Shortcuts[i+1:]...)
 			if err := s.saveLocked(); err != nil {
