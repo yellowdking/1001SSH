@@ -66,6 +66,19 @@ func (e *Engine) dispatchTerminalRPC(method, payloadJSON string) (any, bool, err
 		sshMgr.SetSessionCWD(req.SessionID, req.RemotePath)
 		return true, true, nil
 
+	case "getSessionCWD":
+		var req struct {
+			SessionID string `json:"sessionId"`
+		}
+		if err := decodePayload(payloadJSON, &req); err != nil {
+			return nil, true, err
+		}
+		_, sshMgr, err := e.unlockedDeps()
+		if err != nil {
+			return nil, true, err
+		}
+		return map[string]string{"cwd": sshMgr.GetSessionCWD(req.SessionID)}, true, nil
+
 	case "getSessionMetrics":
 		var req struct {
 			SessionID string `json:"sessionId"`
