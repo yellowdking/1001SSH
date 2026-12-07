@@ -169,6 +169,22 @@ export function useOpsSlice(
     [sessionId, onToast]
   )
 
+  const refreshLogs = useCallback(async () => {
+    if (!sessionId || !logModal?.id) return
+    const cid = logModal.id
+    setLogsLoading(true)
+    try {
+      const logs = await actionsRef.current.fetchLogs(sessionId, cid, 120)
+      if (mountedRef.current) {
+        setLogModal((prev) => (prev && prev.id === cid ? { ...prev, logs } : prev))
+      }
+    } catch (err) {
+      if (mountedRef.current) onToast(errMsg(err), 'error')
+    } finally {
+      if (mountedRef.current) setLogsLoading(false)
+    }
+  }, [sessionId, logModal?.id, onToast])
+
   const copyLogs = useCallback(async () => {
     if (!logModal?.logs) return
     await copyToClipboard(logModal.logs)
@@ -188,6 +204,7 @@ export function useOpsSlice(
     killProcess,
     runDockerAction,
     openLogs,
+    refreshLogs,
     copyLogs,
   }
 }
