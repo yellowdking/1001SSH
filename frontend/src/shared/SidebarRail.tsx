@@ -17,6 +17,7 @@ import type { SidebarTab } from '../features/hosts/Sidebar'
 interface Props {
   activeNav: SidebarTab
   collapsed: boolean
+  runningTunnelCount?: number
   onSelectNav: (tab: SidebarTab) => void
   onToggleCollapse: () => void
   onOpenTunnels: () => void
@@ -28,6 +29,7 @@ interface Props {
 export const SidebarRail: React.FC<Props> = ({
   activeNav,
   collapsed,
+  runningTunnelCount = 0,
   onSelectNav,
   onToggleCollapse,
   onOpenTunnels,
@@ -76,10 +78,19 @@ export const SidebarRail: React.FC<Props> = ({
       <div className="flex flex-col items-center gap-1.5">
         <button
           onClick={onOpenTunnels}
-          title="隧道"
-          className="w-9 h-9 rounded-lg flex items-center justify-center text-ag-muted hover:text-indigo-300 hover:bg-indigo-500/15 transition"
+          title={runningTunnelCount > 0 ? `隧道 (${runningTunnelCount})` : '隧道'}
+          className={`relative w-9 h-9 rounded-lg flex items-center justify-center transition ${
+            runningTunnelCount > 0
+              ? 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+              : 'text-ag-muted hover:text-indigo-300 hover:bg-indigo-500/15'
+          }`}
         >
           <Waypoints className="w-[17px] h-[17px]" />
+          {runningTunnelCount > 0 && (
+            <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-emerald-500 text-[#081018] text-[9px] font-bold flex items-center justify-center leading-none">
+              {runningTunnelCount}
+            </span>
+          )}
         </button>
         <button
           onClick={onOpenBatch}
