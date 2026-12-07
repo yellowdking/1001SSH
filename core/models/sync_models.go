@@ -26,6 +26,8 @@ type SyncBundle struct {
 	SSHKeys        []SSHKeyRecord    `json:"sshKeys"`
 	Shortcuts      []CommandShortcut `json:"shortcuts"`
 	Templates      []BuiltinTemplate `json:"templates"`
+	Tunnels        []TunnelRule      `json:"tunnels,omitempty"`
+	Tombstones     map[string]string `json:"tombstones,omitempty"`
 }
 
 // SyncRelayStatus is the secret-redacted relay status DTO exposed to the frontend (never includes #k=).
@@ -83,6 +85,7 @@ type SyncInboxItem struct {
 	KeyCount       int    `json:"keyCount"`
 	ShortcutCount  int    `json:"shortcutCount"`
 	TemplateCount  int    `json:"templateCount"`
+	TunnelCount    int    `json:"tunnelCount,omitempty"`
 	PairingBroken  bool   `json:"pairingBroken,omitempty"`
 	ErrorMessage   string `json:"errorMessage,omitempty"`
 }
@@ -112,6 +115,7 @@ type SyncFlowSession struct {
 	KeyCount      int    `json:"keyCount,omitempty"`
 	ShortcutCount int    `json:"shortcutCount,omitempty"`
 	TemplateCount int    `json:"templateCount,omitempty"`
+	TunnelCount   int    `json:"tunnelCount,omitempty"`
 }
 
 // SyncFlowStatus reports real-time state transitions for an interactive sync session.
@@ -144,6 +148,7 @@ type SyncReceivePreview struct {
 	KeyCount       int    `json:"keyCount"`
 	ShortcutCount  int    `json:"shortcutCount"`
 	TemplateCount  int    `json:"templateCount"`
+	TunnelCount    int    `json:"tunnelCount,omitempty"`
 }
 
 // SyncImportSummary reports how many records were added or updated during import.
@@ -157,4 +162,6 @@ type SyncImportSummary struct {
 	ShortcutsUpdated int    `json:"shortcutsUpdated"`
 	TemplatesAdded   int    `json:"templatesAdded"`
 	TemplatesUpdated int    `json:"templatesUpdated"`
+	TunnelsAdded     int    `json:"tunnelsAdded,omitempty"`
+	TunnelsUpdated   int    `json:"tunnelsUpdated,omitempty"`
 }
