@@ -63,10 +63,25 @@ export function filterTunnelsByServer(list: TunnelView[], serverId: string): Tun
   return list.filter((t) => t.serverId === serverId)
 }
 
+export function formatTunnelCopyAddr(t: Pick<TunnelView, 'mode' | 'listenAddr'>): string {
+  const addr = (t.listenAddr || '').trim()
+  if (!addr) return ''
+  return t.mode === 'dynamic' ? `socks5://${addr}` : addr
+}
+
+export function countRunningTunnels(list: TunnelView[], serverId = ''): number {
+  let n = 0
+  for (const t of list || []) {
+    if (t.status === 'running' && (!serverId || t.serverId === serverId)) n++
+  }
+  return n
+}
+
 export function validateTunnelDraft(rule: TunnelRule): string | null {
   if (!rule.serverId.trim()) return '请选择服务器'
-  if (!Number.isInteger(rule.listenPort) || rule.listenPort < 1 || rule.listenPort > 65535) {
-    return '监听端口需在 1-65535 之间'
+  const minListenPort = rule.mode === 'remote' ? 1 : 0
+  if (!Number.isInteger(rule.listenPort) || rule.listenPort < minListenPort || rule.listenPort > 65535) {
+    return minListenPort === 0 ? '监听端口需在 0-65535 之间' : '监听端口需在 1-65535 之间'
   }
   if (rule.mode !== 'dynamic') {
     if (!rule.targetHost.trim()) return '请输入目标地址'
@@ -122,9 +137,13 @@ const defaultDeps: TunnelsDeps = {
 export function useTunnelsSlice(
   open: boolean,
   initialServerId: string,
-  onToast: (msg: string, type?: 'info' | 'error') => void
+  onToast: (msg: string, type?: 'info' | 'error') => void,
+  externalTunnels?: TunnelView[],
+  onExternalTunnelsChange?: (updater: TunnelView[] | ((prev: TunnelView[]) => TunnelView[])) => void
 ) {
-  const [tunnels, setTunnels] = useState<TunnelView[]>([])
+  const [localTunnels, setLocalTunnels] = useState<TunnelView[]>([])
+  const tunnels = externalTunnels ?? localTunnels
+  const setTunnels = onExternalTunnelsChange ?? setLocalTunnels
   const [filterServerId, setFilterServerId] = useState(initialServerId)
   const [loading, setLoading] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -152,16 +171,17 @@ export function useTunnelsSlice(
     } finally {
       if (mountedRef.current) setLoading(false)
     }
-  }, [onToast])
+  }, [onToast, setTunnels])
 
   useEffect(() => {
     if (!open) return
     void refresh()
+    if (onExternalTunnelsChange) return
     return api.onEvent<TunnelView>('tunnel:status', (incoming) => {
       if (!mountedRef.current || !incoming?.id) return
       setTunnels((prev) => upsertTunnelView(prev, incoming))
     })
-  }, [open, refresh])
+  }, [open, refresh, onExternalTunnelsChange, setTunnels])
 
   const visibleTunnels = useMemo(
     () => filterTunnelsByServer(tunnels, filterServerId),
@@ -189,7 +209,7 @@ export function useTunnelsSlice(
         if (mountedRef.current) setBusyId(null)
       }
     },
-    [onToast]
+    [onToast, setTunnels]
   )
 
   const deleteRule = useCallback(
@@ -206,7 +226,7 @@ export function useTunnelsSlice(
         if (mountedRef.current) setBusyId(null)
       }
     },
-    [onToast]
+    [onToast, setTunnels]
   )
 
   const toggleRun = useCallback(
@@ -226,7 +246,7 @@ export function useTunnelsSlice(
         if (mountedRef.current) setBusyId(null)
       }
     },
-    [onToast, refresh]
+    [onToast, refresh, setTunnels]
   )
 
   const toggleAutoStart = useCallback(
@@ -243,7 +263,7 @@ export function useTunnelsSlice(
         if (mountedRef.current) setBusyId(null)
       }
     },
-    [onToast]
+    [onToast, setTunnels]
   )
 
   return {
