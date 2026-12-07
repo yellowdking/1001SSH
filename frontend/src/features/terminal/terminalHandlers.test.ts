@@ -227,6 +227,28 @@ describe('terminalHandlers & wailsApi file-drop multiplexing', () => {
       expect(onMoveSelection).toHaveBeenCalledTimes(2)
       expect(onApplySelected).toHaveBeenCalledTimes(1)
       h.detach()
+
+      // When inside tmux alternate screen (isTuiSuppressed() === false), autocomplete keys stay active!
+      let tuiSuppressed = false
+      const hTmux = attachTerminalInputHandlers({
+        term: mock.term,
+        enqueueWrite: vi.fn(),
+        pasteText: vi.fn(),
+        suggestionsRef,
+        isTuiSuppressed: () => tuiSuppressed,
+        onOpenSearch,
+        onMoveSelection,
+        onApplySelected,
+        onClearSuggestions,
+        isMac: false,
+      })
+      expect(mock.dispatchKey({ key: 'Tab' }).res).toBe(false)
+      expect(onApplySelected).toHaveBeenCalledTimes(2)
+      // Entering inner vim/htop inside tmux (DECCKM ?1h -> tuiSuppressed = true) passes Tab through!
+      tuiSuppressed = true
+      expect(mock.dispatchKey({ key: 'Tab' }).res).toBe(true)
+      expect(onApplySelected).toHaveBeenCalledTimes(2)
+      hTmux.detach()
     } finally {
       Object.defineProperty(globalThis, 'navigator', { configurable: true, value: origNav })
     }
