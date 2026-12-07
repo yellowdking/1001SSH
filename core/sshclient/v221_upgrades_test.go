@@ -148,9 +148,9 @@ func TestOSC7ParsingAndAuthoritativeSessionCWD(t *testing.T) {
 func TestAsyncStatValidationOnGuessedCDAndWaitCachedDirEntries(t *testing.T) {
 	fs := &memRWFS{
 		nodes: map[string]*memRWNode{
-			"/":              {name: "/", mode: os.ModeDir | 0o755},
-			"/var":           {name: "var", mode: os.ModeDir | 0o755},
-			"/var/log":       {name: "log", mode: os.ModeDir | 0o755},
+			"/":               {name: "/", mode: os.ModeDir | 0o755},
+			"/var":            {name: "var", mode: os.ModeDir | 0o755},
+			"/var/log":        {name: "log", mode: os.ModeDir | 0o755},
 			"/var/log/syslog": {name: "syslog", mode: 0o644, data: []byte("ok")},
 		},
 	}
@@ -207,6 +207,69 @@ func TestAsyncStatValidationOnGuessedCDAndWaitCachedDirEntries(t *testing.T) {
 	sess.bgWg.Wait()
 	if got := mgr.GetSessionCWD("s-cwd"); got != "/var" {
 		t.Fatalf("expected OSC 7 to update CWD to /var, got %q", got)
+	}
+}
+
+func TestV222DirReadyReactiveEventZeroMsCachedCDAndContainerCache(t *testing.T) {
+	fs := &memRWFS{
+		nodes: map[string]*memRWNode{
+			"/":               {name: "/", mode: os.ModeDir | 0o755},
+			"/var":            {name: "var", mode: os.ModeDir | 0o755},
+			"/var/log":        {name: "log", mode: os.ModeDir | 0o755},
+			"/var/log/nginx":  {name: "nginx", mode: os.ModeDir | 0o755},
+			"/var/log/syslog": {name: "syslog", mode: 0o644, data: []byte("ok")},
+		},
+	}
+	sc := newInMemorySFTPClient(t, fs)
+	sink := &v221EventSink{}
+	mgr := NewManager(nil, sink)
+
+	sess := &sessionState{
+		info:       models.SessionInfo{SessionID: "s-v222", HomeDir: "/"},
+		sftpClient: sc,
+		stopCh:     make(chan struct{}),
+		currentDir: "/var",
+		dirCache:   make(map[string]dirCacheEntry),
+	}
+	mgr.sessions["s-v222"] = sess
+
+	// 1. Background warmup of /var emits autocomplete:dir-ready with {sessionId, path}
+	if entries := mgr.PeekCachedDirEntries("s-v222", "/var"); entries != nil {
+		t.Fatalf("expected nil on cold cache miss, got %+v", entries)
+	}
+	sess.bgWg.Wait()
+	if sink.count("autocomplete:dir-ready") != 1 {
+		t.Fatalf("expected 1 autocomplete:dir-ready event, got %d", sink.count("autocomplete:dir-ready"))
+	}
+	if readyMap := sink.lastMap("autocomplete:dir-ready"); readyMap["sessionId"] != "s-v222" || readyMap["path"] != "/var" {
+		t.Fatalf("unexpected autocomplete:dir-ready payload: %+v", readyMap)
+	}
+
+	// 2. Zero-ms synchronous CWD update when target directory (/var/log) is already known IsDir=true in parent /var dirCache!
+	// Delete /var/log from backing SFTP FS BEFORE running `cd log` to prove updateCWDFromCommand trusts parent dirCache immediately (0ms) without SFTP Stat!
+	fs.mu.Lock()
+	delete(fs.nodes, "/var/log")
+	fs.mu.Unlock()
+	mgr.updateCWDFromCommand(sess, "cd log")
+	if got := mgr.GetSessionCWD("s-v222"); got != "/var/log" {
+		t.Fatalf("expected immediate 0ms CWD update to /var/log from parent dirCache without SFTP Stat, got %q", got)
+	}
+	if cwdMap := sink.lastMap("session:cwd"); cwdMap["sessionId"] != "s-v222" || cwdMap["path"] != "/var/log" {
+		t.Fatalf("expected immediate session:cwd for /var/log, got %+v", cwdMap)
+	}
+	sess.bgWg.Wait()
+
+	// 3. PeekCachedContainerNames returns sanitized container names cached from OpsInspect
+	mgr.cacheSessionContainers("s-v222", []models.DockerContainerItem{
+		{ID: "111111111111", Name: "/web-nginx"},
+		{ID: "222222222222", Name: "redis-cache,redis-alias"},
+		{ID: "333333333333", Name: "web-nginx"},
+		{ID: "444444444444", Name: "bad;inject"},
+	})
+	gotContainers := mgr.PeekCachedContainerNames("s-v222")
+	wantContainers := []string{"web-nginx", "redis-cache", "redis-alias"}
+	if !reflect.DeepEqual(gotContainers, wantContainers) {
+		t.Fatalf("PeekCachedContainerNames = %#v, want %#v", gotContainers, wantContainers)
 	}
 }
 
