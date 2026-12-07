@@ -1,6 +1,6 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Bookmark, KeyRound, PanelLeftClose, Plus, Search } from 'lucide-react'
-import type { ServerView, SessionInfo } from '../../types'
+import { Activity, Bookmark, KeyRound, PanelLeftClose, Plus, Search } from 'lucide-react'
+import type { ServerLatencyResult, ServerView, SessionInfo } from '../../types'
 import { SidebarRail } from '../../shared/SidebarRail'
 import { SidebarServerList } from './SidebarServerList'
 import { ResizeHandle } from '../../shared/ResizeHandle'
@@ -16,20 +16,26 @@ interface SidebarProps {
   onSelectNav: (tab: SidebarTab) => void
   servers: ServerView[]
   sessions: SessionInfo[]
+  latencies: Record<string, ServerLatencyResult>
+  probingLatency: boolean
   keyCount: number
   shortcutCount: number
   onAddServer: () => void
   onEditServer: (srv: ServerView) => void
   onDeleteServer: (srv: ServerView) => void
   onConnectServer: (srv: ServerView) => void
+  onProbeLatency: () => void
+  onOpenTunnels: () => void
+  onOpenBatch: () => void
   onOpenSync: () => void
   onOpenSettings: () => void
 }
 
 export const Sidebar: React.FC<SidebarProps> = React.memo(({
   activeNav, collapsed, width, onToggleCollapse, onWidthCommit,
-  onSelectNav, servers, sessions, keyCount, shortcutCount,
-  onAddServer, onEditServer, onDeleteServer, onConnectServer, onOpenSync, onOpenSettings,
+  onSelectNav, servers, sessions, latencies, probingLatency, keyCount, shortcutCount,
+  onAddServer, onEditServer, onDeleteServer, onConnectServer, onProbeLatency,
+  onOpenTunnels, onOpenBatch, onOpenSync, onOpenSettings,
 }) => {
   const [search, setSearch] = useState('')
   const panelRef = useRef<HTMLDivElement | null>(null)
@@ -69,7 +75,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
   return (
     <div className="flex h-full select-none shrink-0">
-      <SidebarRail activeNav={activeNav} collapsed={collapsed} onSelectNav={onSelectNav} onToggleCollapse={onToggleCollapse} onOpenSync={onOpenSync} onOpenSettings={onOpenSettings} />
+      <SidebarRail activeNav={activeNav} collapsed={collapsed} onSelectNav={onSelectNav} onToggleCollapse={onToggleCollapse} onOpenTunnels={onOpenTunnels} onOpenBatch={onOpenBatch} onOpenSync={onOpenSync} onOpenSettings={onOpenSettings} />
 
       {!collapsed && (
         <>
@@ -78,6 +84,16 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
               <div className="flex items-center justify-between gap-1.5 mb-2.5">
                 <span className="text-[13px] font-semibold tracking-wide text-ag-text truncate">GravitySSH</span>
                 <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    disabled={probingLatency || servers.length === 0}
+                    onClick={onProbeLatency}
+                    title="测速"
+                    className="inline-flex items-center gap-1 rounded-md bg-ag-panel hover:bg-ag-elevated border border-ag-border text-ag-muted hover:text-emerald-300 text-xs px-1.5 py-1 transition disabled:opacity-40"
+                  >
+                    <Activity className={`w-3 h-3 ${probingLatency ? 'animate-pulse text-emerald-400' : ''}`} />
+                    测速
+                  </button>
                   <button onClick={onAddServer} className="inline-flex items-center gap-1 rounded-md bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-medium px-2 py-1 transition shadow-glow">
                     <Plus className="w-3.5 h-3.5" />添加
                   </button>
@@ -99,7 +115,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
             </div>
 
             <div className="flex-1 overflow-y-auto px-2 py-2 space-y-2">
-              <SidebarServerList totalServers={servers.length} groupedServers={groupedServers} hasSearch={search.trim().length > 0} connectedServerIds={connectedServerIds} onAddServer={onAddServer} onConnectServer={onConnectServer} onEditServer={onEditServer} onDeleteServer={onDeleteServer} />
+              <SidebarServerList totalServers={servers.length} groupedServers={groupedServers} hasSearch={search.trim().length > 0} connectedServerIds={connectedServerIds} latencies={latencies} onAddServer={onAddServer} onConnectServer={onConnectServer} onEditServer={onEditServer} onDeleteServer={onDeleteServer} />
             </div>
 
             <div className="p-2 border-t border-ag-border/80 bg-[#0d1017]/80 grid grid-cols-2 gap-1.5">
