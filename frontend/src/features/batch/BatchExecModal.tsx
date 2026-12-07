@@ -88,7 +88,7 @@ export const BatchExecModal: React.FC<Props> = ({
   return (
     <ModalShell open={open} onClose={() => { if (!running) onClose() }}>
       <div className="w-full max-w-2xl bg-ag-panel border border-ag-borderStrong rounded-2xl shadow-ag overflow-hidden flex flex-col max-h-[86vh]">
-        <div className="px-5 py-3.5 border-b border-ag-border flex items-center justify-between bg-[#11151f]">
+        <div className="px-5 py-3.5 border-b border-ag-border flex items-center justify-between bg-ag-sidebar">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-violet-500/15 border border-violet-500/30 flex items-center justify-center text-violet-300">
               <TerminalSquare className="w-4 h-4" />
@@ -117,7 +117,7 @@ export const BatchExecModal: React.FC<Props> = ({
                   className={`px-2 py-0.5 rounded-md text-xs border transition ${
                     allSelected
                       ? 'bg-indigo-500/20 border-indigo-500/40 text-indigo-200'
-                      : 'bg-[#0d1017] border-ag-border text-ag-muted hover:text-ag-text'
+                      : 'bg-ag-input border-ag-border text-ag-muted hover:text-ag-text'
                   }`}
                 >
                   全选
@@ -128,7 +128,7 @@ export const BatchExecModal: React.FC<Props> = ({
                     type="button"
                     disabled={running}
                     onClick={() => handleSelectGroup(g)}
-                    className="px-2 py-0.5 rounded-md text-xs bg-[#0d1017] border border-ag-border text-ag-muted hover:text-ag-text transition"
+                    className="px-2 py-0.5 rounded-md text-xs bg-ag-input border border-ag-border text-ag-muted hover:text-ag-text transition"
                   >
                     {g}
                   </button>
@@ -142,7 +142,7 @@ export const BatchExecModal: React.FC<Props> = ({
             {servers.length === 0 ? (
               <div className="py-6 text-center text-xs text-ag-subtle">暂无服务器</div>
             ) : (
-              <div className="grid grid-cols-2 gap-1.5 max-h-36 overflow-y-auto rounded-xl bg-[#0d1017] border border-ag-border p-2">
+              <div className="grid grid-cols-2 gap-1.5 max-h-36 overflow-y-auto rounded-xl bg-ag-input border border-ag-border p-2">
                 {servers.map((s) => {
                   const checked = selectedIds.includes(s.id)
                   return (
@@ -188,7 +188,7 @@ export const BatchExecModal: React.FC<Props> = ({
                       if (tpl) setCommand(tpl.command)
                     }
                   }}
-                  className="rounded-lg bg-[#0d1017] border border-ag-border px-2.5 py-1 text-xs text-ag-muted hover:text-ag-text focus:outline-none focus:border-indigo-500/60 max-w-[240px]"
+                  className="rounded-lg bg-ag-input border border-ag-border px-2.5 py-1 text-xs text-ag-muted hover:text-ag-text focus:outline-none focus:border-indigo-500/60 max-w-[240px]"
                 >
                   <option value="">选择快捷 / 模板</option>
                   {shortcuts.length > 0 && (
@@ -254,7 +254,7 @@ export const BatchExecModal: React.FC<Props> = ({
                 return (
                   <div
                     key={r.serverId}
-                    className="rounded-xl bg-[#0d1017] border border-ag-border overflow-hidden"
+                    className="rounded-xl bg-ag-input border border-ag-border overflow-hidden"
                   >
                     <button
                       type="button"
@@ -281,7 +281,7 @@ export const BatchExecModal: React.FC<Props> = ({
                       </span>
                     </button>
                     {isExp && (
-                      <pre className="px-3 py-2 border-t border-ag-border/60 bg-[#0b0d12] text-[11px] font-mono text-ag-muted whitespace-pre-wrap break-all max-h-44 overflow-y-auto">
+                      <pre className="px-3 py-2 border-t border-ag-border/60 bg-ag-bg text-[11px] font-mono text-ag-muted whitespace-pre-wrap break-all max-h-44 overflow-y-auto">
                         {text || '(无输出)'}
                       </pre>
                     )}
