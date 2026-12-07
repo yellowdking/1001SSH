@@ -10,6 +10,10 @@ export function ApplyInboxSync(arg1:string,arg2:string):Promise<models.SyncImpor
 
 export function ApplySyncReceive(arg1:string,arg2:string):Promise<models.SyncImportSummary>;
 
+export function BatchExecServers(arg1:models.BatchExecRequest):Promise<Array<models.BatchExecResult>>;
+
+export function BroadcastTerminalInput(arg1:Array<string>,arg2:string):Promise<number>;
+
 export function CancelSyncFlow(arg1:string):Promise<void>;
 
 export function CheckForUpdates():Promise<models.UpdateCheckResult>;
@@ -28,6 +32,8 @@ export function ConfirmSyncSAS(arg1:string,arg2:boolean):Promise<void>;
 
 export function ConnectServer(arg1:string,arg2:number,arg3:number):Promise<models.SessionInfo>;
 
+export function CreateVaultSnapshot(arg1:string):Promise<models.VaultSnapshotInfo>;
+
 export function DeleteHistoryEntry(arg1:string):Promise<void>;
 
 export function DeleteOpsTemplate(arg1:string):Promise<void>;
@@ -37,6 +43,10 @@ export function DeleteSSHKey(arg1:string):Promise<void>;
 export function DeleteServer(arg1:string):Promise<void>;
 
 export function DeleteShortcut(arg1:string):Promise<void>;
+
+export function DeleteTunnel(arg1:string):Promise<void>;
+
+export function DeleteVaultSnapshot(arg1:string):Promise<void>;
 
 export function DeploySSHKeyToServers(arg1:string,arg2:Array<string>,arg3:number,arg4:boolean):Promise<Array<models.KeyDeployResult>>;
 
@@ -88,17 +98,33 @@ export function ListShortcuts():Promise<Array<models.CommandShortcut>>;
 
 export function ListSyncInbox():Promise<Array<any>>;
 
+export function ListTunnels(arg1:string):Promise<Array<models.TunnelView>>;
+
+export function ListVaultSnapshots():Promise<Array<models.VaultSnapshotInfo>>;
+
 export function LoadPresetTemplates():Promise<models.PresetLoadResult>;
 
 export function LockVault():Promise<void>;
 
 export function OpenExternalURL(arg1:string):Promise<void>;
 
+export function OpsDockerAction(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function OpsDockerLogs(arg1:string,arg2:string,arg3:number):Promise<string>;
+
+export function OpsInspect(arg1:string,arg2:string):Promise<models.OpsSnapshot>;
+
+export function OpsKillProcess(arg1:string,arg2:number,arg3:boolean):Promise<void>;
+
 export function PickAndReadSSHKeyFile():Promise<Record<string, string>>;
+
+export function ProbeServersLatency(arg1:Array<string>):Promise<Array<models.ServerLatencyResult>>;
 
 export function RenameSSHKey(arg1:string,arg2:string):Promise<models.SSHKeyMeta>;
 
 export function ResizeTerminal(arg1:string,arg2:number,arg3:number):Promise<void>;
+
+export function RestoreVaultSnapshot(arg1:string):Promise<models.VaultSnapshotInfo>;
 
 export function RevokeSyncDevice(arg1:string):Promise<void>;
 
@@ -130,6 +156,8 @@ export function SFTPUploadFiles(arg1:string,arg2:Array<string>,arg3:string):Prom
 
 export function SFTPWriteTextFile(arg1:string,arg2:string,arg3:string):Promise<void>;
 
+export function SFTPTransferToServer(arg1:models.SFTPPeerTransferRequest):Promise<models.SFTPPeerTransferResult>;
+
 export function SaveOpsTemplate(arg1:models.BuiltinTemplate):Promise<models.BuiltinTemplate>;
 
 export function SaveServer(arg1:models.ServerSaveRequest):Promise<models.ServerView>;
@@ -137,6 +165,8 @@ export function SaveServer(arg1:models.ServerSaveRequest):Promise<models.ServerV
 export function SaveSettings(arg1:models.AppSettings):Promise<models.AppSettings>;
 
 export function SaveShortcut(arg1:models.CommandShortcut):Promise<models.CommandShortcut>;
+
+export function SaveTunnel(arg1:models.TunnelRule):Promise<models.TunnelView>;
 
 export function SendSyncToDevice(arg1:string,arg2:string):Promise<any>;
 
@@ -155,6 +185,10 @@ export function StartSyncOneShotSend(arg1:number,arg2:boolean):Promise<any>;
 export function StartSyncReceive(arg1:string):Promise<any>;
 
 export function StartWatchSyncInbox():Promise<void>;
+
+export function StartTunnel(arg1:string):Promise<models.TunnelView>;
+
+export function StopTunnel(arg1:string):Promise<void>;
 
 export function StopWatchSyncInbox():Promise<void>;
 
