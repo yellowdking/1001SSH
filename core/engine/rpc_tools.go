@@ -196,20 +196,22 @@ func (e *Engine) suggestCommands(input, serverID, sessionID string) ([]models.Co
 
 	var cwd, homeDir string
 	var cwdEntries, targetEntries []models.SFTPFileEntry
+	var containerNames []string
 	if sessionID != "" {
 		cwd = sshMgr.GetSessionCWD(sessionID)
 		homeDir = sshMgr.GetSessionHomeDir(sessionID)
 		cwdEntries = sshMgr.PeekCachedDirEntries(sessionID, cwd)
+		containerNames = sshMgr.PeekCachedContainerNames(sessionID)
 	}
 	parsed := autocomplete.ParseLine(input, cwd, homeDir)
 	if sessionID != "" && parsed.PathActive {
 		if parsed.TargetDir == cwd {
 			if len(cwdEntries) == 0 {
-				cwdEntries = sshMgr.WaitCachedDirEntries(sessionID, cwd, 120*time.Millisecond)
+				cwdEntries = sshMgr.WaitCachedDirEntries(sessionID, cwd, 180*time.Millisecond)
 			}
 			targetEntries = cwdEntries
 		} else {
-			targetEntries = sshMgr.WaitCachedDirEntries(sessionID, parsed.TargetDir, 120*time.Millisecond)
+			targetEntries = sshMgr.WaitCachedDirEntries(sessionID, parsed.TargetDir, 180*time.Millisecond)
 		}
 	}
 
@@ -232,7 +234,8 @@ func (e *Engine) suggestCommands(input, serverID, sessionID string) ([]models.Co
 	items := autocomplete.SuggestWithContext(autocomplete.SuggestRequest{
 		Input: input, CWD: cwd, HomeDir: homeDir, ServerID: serverID,
 		Parsed: &parsed, CWDEntries: cwdEntries, TargetEntries: targetEntries,
-		History: history, IncludeHistory: settings.AutocompleteFromHistory, Limit: 5,
+		ContainerNames: containerNames,
+		History:        history, IncludeHistory: settings.AutocompleteFromHistory, Limit: 5,
 	})
 	if items == nil {
 		return []models.CompletionItem{}, nil
