@@ -14,6 +14,14 @@ export function ApplySyncReceive(arg1, arg2) {
   return window['go']['main']['App']['ApplySyncReceive'](arg1, arg2);
 }
 
+export function BatchExecServers(arg1) {
+  return window['go']['main']['App']['BatchExecServers'](arg1);
+}
+
+export function BroadcastTerminalInput(arg1, arg2) {
+  return window['go']['main']['App']['BroadcastTerminalInput'](arg1, arg2);
+}
+
 export function CancelSyncFlow(arg1) {
   return window['go']['main']['App']['CancelSyncFlow'](arg1);
 }
@@ -50,6 +58,10 @@ export function ConnectServer(arg1, arg2, arg3) {
   return window['go']['main']['App']['ConnectServer'](arg1, arg2, arg3);
 }
 
+export function CreateVaultSnapshot(arg1) {
+  return window['go']['main']['App']['CreateVaultSnapshot'](arg1);
+}
+
 export function DeleteHistoryEntry(arg1) {
   return window['go']['main']['App']['DeleteHistoryEntry'](arg1);
 }
@@ -68,6 +80,14 @@ export function DeleteServer(arg1) {
 
 export function DeleteShortcut(arg1) {
   return window['go']['main']['App']['DeleteShortcut'](arg1);
+}
+
+export function DeleteTunnel(arg1) {
+  return window['go']['main']['App']['DeleteTunnel'](arg1);
+}
+
+export function DeleteVaultSnapshot(arg1) {
+  return window['go']['main']['App']['DeleteVaultSnapshot'](arg1);
 }
 
 export function DeploySSHKeyToServers(arg1, arg2, arg3, arg4) {
@@ -170,6 +190,14 @@ export function ListSyncInbox() {
   return window['go']['main']['App']['ListSyncInbox']();
 }
 
+export function ListTunnels(arg1) {
+  return window['go']['main']['App']['ListTunnels'](arg1);
+}
+
+export function ListVaultSnapshots() {
+  return window['go']['main']['App']['ListVaultSnapshots']();
+}
+
 export function LoadPresetTemplates() {
   return window['go']['main']['App']['LoadPresetTemplates']();
 }
@@ -182,8 +210,28 @@ export function OpenExternalURL(arg1) {
   return window['go']['main']['App']['OpenExternalURL'](arg1);
 }
 
+export function OpsDockerAction(arg1, arg2, arg3) {
+  return window['go']['main']['App']['OpsDockerAction'](arg1, arg2, arg3);
+}
+
+export function OpsDockerLogs(arg1, arg2, arg3) {
+  return window['go']['main']['App']['OpsDockerLogs'](arg1, arg2, arg3);
+}
+
+export function OpsInspect(arg1, arg2) {
+  return window['go']['main']['App']['OpsInspect'](arg1, arg2);
+}
+
+export function OpsKillProcess(arg1, arg2, arg3) {
+  return window['go']['main']['App']['OpsKillProcess'](arg1, arg2, arg3);
+}
+
 export function PickAndReadSSHKeyFile() {
   return window['go']['main']['App']['PickAndReadSSHKeyFile']();
+}
+
+export function ProbeServersLatency(arg1) {
+  return window['go']['main']['App']['ProbeServersLatency'](arg1);
 }
 
 export function RenameSSHKey(arg1, arg2) {
@@ -192,6 +240,10 @@ export function RenameSSHKey(arg1, arg2) {
 
 export function ResizeTerminal(arg1, arg2, arg3) {
   return window['go']['main']['App']['ResizeTerminal'](arg1, arg2, arg3);
+}
+
+export function RestoreVaultSnapshot(arg1) {
+  return window['go']['main']['App']['RestoreVaultSnapshot'](arg1);
 }
 
 export function RevokeSyncDevice(arg1) {
@@ -254,6 +306,10 @@ export function SFTPWriteTextFile(arg1, arg2, arg3) {
   return window['go']['main']['App']['SFTPWriteTextFile'](arg1, arg2, arg3);
 }
 
+export function SFTPTransferToServer(arg1) {
+  return window['go']['main']['App']['SFTPTransferToServer'](arg1);
+}
+
 export function SaveOpsTemplate(arg1) {
   return window['go']['main']['App']['SaveOpsTemplate'](arg1);
 }
@@ -268,6 +324,10 @@ export function SaveSettings(arg1) {
 
 export function SaveShortcut(arg1) {
   return window['go']['main']['App']['SaveShortcut'](arg1);
+}
+
+export function SaveTunnel(arg1) {
+  return window['go']['main']['App']['SaveTunnel'](arg1);
 }
 
 export function SendSyncToDevice(arg1, arg2) {
@@ -304,6 +364,14 @@ export function StartSyncReceive(arg1) {
 
 export function StartWatchSyncInbox() {
   return window['go']['main']['App']['StartWatchSyncInbox']();
+}
+
+export function StartTunnel(arg1) {
+  return window['go']['main']['App']['StartTunnel'](arg1);
+}
+
+export function StopTunnel(arg1) {
+  return window['go']['main']['App']['StopTunnel'](arg1);
 }
 
 export function StopWatchSyncInbox() {
