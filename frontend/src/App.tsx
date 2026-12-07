@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import type { ServerView } from './types'
 import { useAppData } from './shared/hooks/useAppData'
 import { useLayoutState } from './shared/hooks/useLayoutState'
@@ -6,6 +6,7 @@ import { useActionDialogs } from './shared/hooks/useActionDialogs'
 import { useSettingsShortcut, useWorkspaceLayout } from './shared/hooks/useWorkspaceLayout'
 import { useTerminalController } from './features/terminal/useTerminalController'
 import { useSyncSlice } from './features/sync/useSyncSlice'
+import { getBroadcastTargetIds, useBatchSlice } from './features/batch/useBatchSlice'
 import { Sidebar, type SidebarTab } from './features/hosts/Sidebar'
 import { HistoryPanel } from './features/tools/HistoryPanel'
 import { ShortcutsPanel } from './features/tools/ShortcutsPanel'
@@ -24,6 +25,9 @@ export default function App() {
   const [srvM, setSrvM] = useState(false)
   const [editS, setEditS] = useState<ServerView | null>(null)
   const [cfgM, setCfgM] = useState(false)
+  const [tunM, setTunM] = useState(false)
+  const [tunSrvId, setTunSrvId] = useState('')
+  const [opsSid, setOpsSid] = useState<string | null>(null)
   const { syncOpen: syncM, openSync: handleOpenSync, closeSync: handleCloseSync } = useSyncSlice()
   const [toast, setToast] = useState<{ text: string; type: 'info' | 'error' } | null>(null)
 
@@ -34,21 +38,47 @@ export default function App() {
   const data = useAppData(notify)
   const { confirm, dialogNode } = useActionDialogs()
   const {
-    sessions, activeSessionId: sid, servers, sshKeys, shortcuts, history, settings,
+    sessions, activeSessionId: sid, servers, latencies, probingLatency, probeServersLatency,
+    sshKeys, shortcuts, history, settings,
     loadAll, reloadServers, reloadKeys, reloadShortcuts, reloadHistory,
     setActiveSessionId, setSessions, setSftpOpenBySession, setShortcuts, setSettings,
     closedSessionIdsRef, lockState,
   } = data
   const locked = Boolean(lockState?.locked)
 
-  useSettingsShortcut(locked, () => setCfgM(true), () => { setCfgM(false); setSrvM(false); handleCloseSync() })
+  const batch = useBatchSlice(sessions, locked, notify)
+  const sessionsRef = useRef(sessions)
+  sessionsRef.current = sessions
+  const broadcastRef = useRef(batch.broadcastEnabled)
+  broadcastRef.current = batch.broadcastEnabled
+
+  const getBroadcastSessionIds = useCallback(
+    () => getBroadcastTargetIds(sessionsRef.current, broadcastRef.current),
+    []
+  )
+
+  useEffect(() => {
+    if (locked) {
+      setTunM(false)
+      setOpsSid(null)
+    }
+  }, [locked])
+
+  useSettingsShortcut(locked, () => setCfgM(true), () => {
+    setCfgM(false)
+    setSrvM(false)
+    setTunM(false)
+    setOpsSid(null)
+    batch.closeBatch()
+    handleCloseSync()
+  })
   const { wsRef, drawerRef, previewSftpWidth, commitSftpWidth, previewDrawerWidth, commitDrawerWidth } =
     useWorkspaceLayout(lay, [drw, nav, sessions.length], locked)
 
   const { act, registerTerminalActions, handleToggleAutocomplete, reconnect: reconn } = useTerminalController({
     nav, setNav, activeSessionId: sid, setActiveSessionId, drawer: drw, sessions, servers, settings, setSettings,
     setSessions, setSftpOpenBySession, setShortcuts, closedSessionIdsRef, reloadServers, confirm, notify,
-    estimateInitialPty: lay.estimateInitialPty, wsRef,
+    estimateInitialPty: lay.estimateInitialPty, wsRef, getBroadcastSessionIds,
   })
 
   const reload = useCallback(() => { void loadAll() }, [loadAll])
@@ -59,6 +89,7 @@ export default function App() {
     void reloadKeys()
     void reloadServers()
   }, [reloadKeys, reloadServers])
+  const handleProbeLatency = useCallback(() => { void probeServersLatency() }, [probeServersLatency])
   const toggleSftp = useCallback((id: string) => setSftpOpenBySession((p) => ({ ...p, [id]: !p[id] })), [setSftpOpenBySession])
   const toggleRightDrawer = useCallback((m: 'history' | 'shortcuts') => setDrw((p) => (p === m ? 'none' : m)), [])
   const addSrv = useCallback(() => { setEditS(null); setSrvM(true) }, [])
@@ -66,14 +97,23 @@ export default function App() {
   const handleOpenSettings = useCallback(() => setCfgM(true), [])
   const handleCloseSettings = useCallback(() => setCfgM(false), [])
   const handleCloseServerModal = useCallback(() => setSrvM(false), [])
+  const handleOpenAllTunnels = useCallback(() => { setTunSrvId(''); setTunM(true) }, [])
+  const handleOpenServerTunnels = useCallback((serverId: string) => { setTunSrvId(serverId); setTunM(true) }, [])
+  const handleCloseTunnels = useCallback(() => setTunM(false), [])
+  const handleOpenOps = useCallback((sessionId: string) => setOpsSid(sessionId), [])
+  const handleCloseOps = useCallback(() => setOpsSid(null), [])
   const handleSelectSession = useCallback((id: string) => { setNav('servers'); setActiveSessionId(id) }, [setActiveSessionId])
-  const handleCloseSession = useCallback((id: string) => { void act.handleCloseSession(id) }, [act])
+  const handleCloseSession = useCallback((id: string) => {
+    setOpsSid((prev) => (prev === id ? null : prev))
+    void act.handleCloseSession(id)
+  }, [act])
   const handleOpenKeys = useCallback(() => setNav('keys'), [])
   const handleOpenShortcuts = useCallback(() => setNav('shortcuts'), [])
 
   if (lockState?.locked) return <VaultLockScreen vaultPath={lockState.vaultPath} onUnlocked={reload} />
 
   const cur = sessions.find((s) => s.sessionId === sid) || null
+  const opsSession = opsSid ? sessions.find((s) => s.sessionId === opsSid) || null : null
   const ov = 'absolute inset-0 z-20 bg-ag-bg'
 
   return (
@@ -87,12 +127,17 @@ export default function App() {
         onSelectNav={setNav}
         servers={servers}
         sessions={sessions}
+        latencies={latencies}
+        probingLatency={probingLatency}
         keyCount={sshKeys.length}
         shortcutCount={shortcuts.length}
         onAddServer={addSrv}
         onEditServer={handleEditServer}
         onDeleteServer={act.handleDeleteServer}
         onConnectServer={act.handleConnectServer}
+        onProbeLatency={handleProbeLatency}
+        onOpenTunnels={handleOpenAllTunnels}
+        onOpenBatch={batch.openBatch}
         onOpenSync={handleOpenSync}
         onOpenSettings={handleOpenSettings}
       />
@@ -101,9 +146,11 @@ export default function App() {
           sessions={sessions}
           activeSessionId={sid}
           isServersView={nav === 'servers'}
+          broadcastEnabled={batch.broadcastEnabled}
           updateInfo={data.updateInfo}
           onSelectSession={handleSelectSession}
           onCloseSession={handleCloseSession}
+          onToggleBroadcast={batch.toggleBroadcast}
         />
         <div ref={wsRef} className="flex-1 min-h-0 flex relative overflow-hidden">
           <div className="flex-1 min-w-0 h-full relative overflow-hidden">
@@ -114,6 +161,8 @@ export default function App() {
                 <SessionWorkspace
                   key={s.sessionId}
                   session={s}
+                  servers={servers}
+                  sessions={sessions}
                   visible={isVisible}
                   settings={settings}
                   showSftp={isSftpOpen}
@@ -125,6 +174,9 @@ export default function App() {
                   onToggleRightDrawer={toggleRightDrawer}
                   onToggleAutocomplete={handleToggleAutocomplete}
                   onReconnect={reconn}
+                  onOpenTunnels={handleOpenServerTunnels}
+                  onOpenOps={handleOpenOps}
+                  getBroadcastSessionIds={getBroadcastSessionIds}
                   onRegisterTerminal={registerTerminalActions}
                   onToast={notify}
                 />
@@ -147,7 +199,7 @@ export default function App() {
               />
               <div ref={drawerRef} className="shrink-0 h-full min-w-0 flex overflow-hidden [&>*]:!w-full [&>*]:min-w-0">
                 {drw === 'shortcuts' && (
-                  <ShortcutsPanel compact shortcuts={shortcuts} activeSessionId={cur?.sessionId} onRunShortcut={act.handleRunShortcut} onRunCommand={act.handleRunCommand} onChanged={handleShortcutsReload} onToast={notify} />
+                  <ShortcutsPanel compact shortcuts={shortcuts} activeSessionId={cur?.sessionId} onRunShortcut={act.handleRunShortcut} onRunCommand={act.handleRunCommand} onOpenBatch={batch.openBatch} onChanged={handleShortcutsReload} onToast={notify} />
                 )}
                 {drw === 'history' && (
                   <HistoryPanel compact history={history} activeServerId={cur?.serverId} activeSessionId={cur?.sessionId} onRunCommand={act.handleRunCommand} onShortcutSaved={handleShortcutsReload} onHistoryChanged={handleHistoryReload} onToast={notify} />
@@ -162,7 +214,7 @@ export default function App() {
               </Suspense>
             </div>
           )}
-          {nav === 'shortcuts' && <div className={`${ov} flex`}><ShortcutsPanel shortcuts={shortcuts} activeSessionId={cur?.sessionId} onRunShortcut={act.handleRunShortcut} onRunCommand={act.handleRunCommand} onChanged={handleShortcutsReload} onToast={notify} /></div>}
+          {nav === 'shortcuts' && <div className={`${ov} flex`}><ShortcutsPanel shortcuts={shortcuts} activeSessionId={cur?.sessionId} onRunShortcut={act.handleRunShortcut} onRunCommand={act.handleRunCommand} onOpenBatch={batch.openBatch} onChanged={handleShortcutsReload} onToast={notify} /></div>}
           {nav === 'history' && <div className={`${ov} flex`}><HistoryPanel history={history} activeServerId={cur?.serverId} activeSessionId={cur?.sessionId} onRunCommand={act.handleRunCommand} onShortcutSaved={handleShortcutsReload} onHistoryChanged={handleHistoryReload} onToast={notify} /></div>}
         </div>
       </div>
@@ -171,12 +223,22 @@ export default function App() {
         editingServer={editS}
         settingsOpen={cfgM}
         syncModalOpen={syncM}
+        tunnelModalOpen={tunM}
+        tunnelInitialServerId={tunSrvId}
+        opsSession={opsSession}
+        batchModalOpen={batch.batchOpen}
+        batchRunning={batch.running}
+        batchResults={batch.results}
         toast={toast}
         data={data}
         onCloseServerModal={handleCloseServerModal}
         onCloseSettings={handleCloseSettings}
         onOpenSync={handleOpenSync}
         onCloseSync={handleCloseSync}
+        onCloseTunnels={handleCloseTunnels}
+        onCloseOps={handleCloseOps}
+        onCloseBatch={batch.closeBatch}
+        onRunBatch={batch.runBatch}
         onSelectNav={setNav}
         onServerSaved={handleServersReload}
         onKeyDeployed={handleKeysReload}
