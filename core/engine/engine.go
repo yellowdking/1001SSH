@@ -32,7 +32,18 @@ var (
 		cancel()
 		return ctx
 	}()
+
+	tmpEnvMu         sync.Mutex
+	origTmpDir       string
+	hadOrigTmpDir    bool
+	origTmpCaptured  bool
+	tmpOverrideStack []tmpOverrideEntry
 )
+
+type tmpOverrideEntry struct {
+	owner *Engine
+	dir   string
+}
 
 type rpcResponse struct {
 	OK        bool   `json:"ok"`
@@ -75,8 +86,6 @@ type Engine struct {
 	initialized       bool
 	dataDir           string
 	tempDir           string
-	prevTmpDir        string
-	hadPrevTmpDir     bool
 	overrodeTmpDir    bool
 	deviceName        string
 	vaultPath         string
@@ -195,12 +204,10 @@ func (e *Engine) initInternal(cfg InitConfig) string {
 	e.teardownExistingLocked()
 
 	cleanTemp := strings.TrimSpace(tempDir)
-	var prevTmp string
-	var hadPrevTmp, setTmp bool
+	var setTmp bool
 	if cleanTemp != "" {
 		if mkErr := os.MkdirAll(cleanTemp, 0o700); mkErr == nil {
-			prevTmp, hadPrevTmp = os.LookupEnv("TMPDIR")
-			_ = os.Setenv("TMPDIR", cleanTemp)
+			pushTmpDirOverride(e, cleanTemp)
 			setTmp = true
 		}
 	}
@@ -208,7 +215,7 @@ func (e *Engine) initInternal(cfg InitConfig) string {
 	khPath := filepath.Join(cleanDataDir, "ssh", "known_hosts")
 	if err := os.MkdirAll(filepath.Dir(khPath), 0o700); err != nil {
 		if setTmp {
-			restoreTmpDirEnv(prevTmp, hadPrevTmp)
+			popTmpDirOverride(e)
 		}
 		return errJSON(fmt.Errorf("初始化主机指纹目录失败: %w", err))
 	}
@@ -221,7 +228,7 @@ func (e *Engine) initInternal(cfg InitConfig) string {
 	store, err := vault.Open(vaultPath, protector)
 	if err != nil {
 		if setTmp {
-			restoreTmpDirEnv(prevTmp, hadPrevTmp)
+			popTmpDirOverride(e)
 		}
 		return errJSON(fmt.Errorf("初始化保险库失败: %w", err))
 	}
@@ -244,8 +251,6 @@ func (e *Engine) initInternal(cfg InitConfig) string {
 	e.initialized = true
 	e.dataDir = cleanDataDir
 	e.tempDir = cleanTemp
-	e.prevTmpDir = prevTmp
-	e.hadPrevTmpDir = hadPrevTmp
 	e.overrodeTmpDir = setTmp
 	e.deviceName = devName
 	e.appVersion = ver
@@ -266,12 +271,47 @@ func (e *Engine) initInternal(cfg InitConfig) string {
 	return okJSON(store.LockState())
 }
 
-func restoreTmpDirEnv(prev string, hadPrev bool) {
-	if hadPrev {
-		_ = os.Setenv("TMPDIR", prev)
-	} else {
-		_ = os.Unsetenv("TMPDIR")
+func pushTmpDirOverride(owner *Engine, dir string) {
+	tmpEnvMu.Lock()
+	defer tmpEnvMu.Unlock()
+	if !origTmpCaptured {
+		origTmpDir, hadOrigTmpDir = os.LookupEnv("TMPDIR")
+		origTmpCaptured = true
 	}
+	dst := tmpOverrideStack[:0]
+	for _, entry := range tmpOverrideStack {
+		if entry.owner != owner {
+			dst = append(dst, entry)
+		}
+	}
+	tmpOverrideStack = append(dst, tmpOverrideEntry{owner: owner, dir: dir})
+	_ = os.Setenv("TMPDIR", dir)
+}
+
+func popTmpDirOverride(owner *Engine) {
+	tmpEnvMu.Lock()
+	defer tmpEnvMu.Unlock()
+	dst := tmpOverrideStack[:0]
+	for _, entry := range tmpOverrideStack {
+		if entry.owner != owner {
+			dst = append(dst, entry)
+		}
+	}
+	tmpOverrideStack = dst
+	for i := len(tmpOverrideStack) - 1; i >= 0; i-- {
+		e := tmpOverrideStack[i]
+		if fi, err := os.Stat(e.dir); err == nil && fi.IsDir() {
+			_ = os.Setenv("TMPDIR", e.dir)
+			return
+		}
+	}
+	if hadOrigTmpDir && origTmpDir != "" {
+		if fi, err := os.Stat(origTmpDir); err == nil && fi.IsDir() {
+			_ = os.Setenv("TMPDIR", origTmpDir)
+			return
+		}
+	}
+	_ = os.Unsetenv("TMPDIR")
 }
 
 // Shutdown stops all sessions, background work and closes the vault. The Engine
@@ -299,22 +339,18 @@ func (e *Engine) teardownExistingLocked() {
 	oldSSH := e.sshMgr
 	oldStore := e.store
 	oldCache := e.syncCache
-	oldPrevTmp := e.prevTmpDir
-	oldHadPrevTmp := e.hadPrevTmpDir
 	oldOverrodeTmp := e.overrodeTmpDir
 	e.bgCancel = nil
 	e.bgCtx = nil
 	e.sshMgr = nil
 	e.store = nil
 	e.overrodeTmpDir = false
-	e.prevTmpDir = ""
-	e.hadPrevTmpDir = false
 	e.syncCache = newSyncPreviewCache()
 	e.initialized = false
 	e.mu.Unlock()
 
 	if oldOverrodeTmp {
-		restoreTmpDirEnv(oldPrevTmp, oldHadPrevTmp)
+		popTmpDirOverride(e)
 	}
 
 	if oldCancel != nil {
