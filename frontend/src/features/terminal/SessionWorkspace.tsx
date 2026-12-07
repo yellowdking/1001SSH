@@ -17,6 +17,8 @@ interface SessionWorkspaceProps {
   onSftpWidthChange: (w: number) => void
   onSftpWidthCommit: (w: number) => void
   rightDrawer: 'none' | 'history' | 'shortcuts'
+  broadcastCount?: number
+  runningTunnelCount?: number
   onToggleSftp: (sessionId: string) => void
   onToggleRightDrawer: (mode: 'history' | 'shortcuts') => void
   onToggleAutocomplete: () => void
@@ -30,7 +32,8 @@ interface SessionWorkspaceProps {
 
 export const SessionWorkspace: React.FC<SessionWorkspaceProps> = React.memo(({
   session, servers, sessions, visible, settings, showSftp, sftpWidth, onSftpWidthChange, onSftpWidthCommit,
-  rightDrawer, onToggleSftp, onToggleRightDrawer, onToggleAutocomplete, onReconnect, onOpenTunnels, onOpenOps, getBroadcastSessionIds, onRegisterTerminal, onToast,
+  rightDrawer, broadcastCount = 0, runningTunnelCount = 0,
+  onToggleSftp, onToggleRightDrawer, onToggleAutocomplete, onReconnect, onOpenTunnels, onOpenOps, getBroadcastSessionIds, onRegisterTerminal, onToast,
 }) => {
   const rootRef = useRef<HTMLDivElement | null>(null)
   const localTerminalRef = useRef<TerminalActions | null>(null)
@@ -79,6 +82,8 @@ export const SessionWorkspace: React.FC<SessionWorkspaceProps> = React.memo(({
         settings={settings}
         showSftp={showSftp}
         rightDrawer={rightDrawer}
+        broadcastCount={broadcastCount}
+        runningTunnelCount={runningTunnelCount}
         onToggleSftp={handleToggleSftp}
         onToggleRightDrawer={onToggleRightDrawer}
         onToggleAutocomplete={onToggleAutocomplete}
