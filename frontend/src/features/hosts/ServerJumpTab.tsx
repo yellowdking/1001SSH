@@ -46,7 +46,7 @@ export const ServerJumpTab: React.FC<Props> = ({
             className={`py-2 px-3 rounded-lg text-xs font-medium border transition ${
               form.jumpHost.mode === opt.id
                 ? 'bg-amber-500/15 border-amber-400/60 text-amber-200'
-                : 'bg-[#0d1017] border-ag-border text-ag-muted hover:text-ag-text'
+                : 'bg-ag-input border-ag-border text-ag-muted hover:text-ag-text'
             }`}
           >
             {opt.label}
@@ -221,7 +221,7 @@ export const ServerJumpTab: React.FC<Props> = ({
             type="checkbox"
             checked={form.jumpHost.useMainProxy}
             onChange={(e) => onChange({ ...form, jumpHost: { ...form.jumpHost, useMainProxy: e.target.checked } })}
-            className="rounded border-ag-border bg-[#0d1017] accent-indigo-500"
+            className="rounded border-ag-border bg-ag-input accent-indigo-500"
           />
           使用前置代理
         </label>
