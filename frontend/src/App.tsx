@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ServerView } from './types'
 import { useAppData } from './shared/hooks/useAppData'
 import { useLayoutState } from './shared/hooks/useLayoutState'
@@ -7,6 +7,7 @@ import { useSettingsShortcut, useWorkspaceLayout } from './shared/hooks/useWorks
 import { useTerminalController } from './features/terminal/useTerminalController'
 import { useSyncSlice } from './features/sync/useSyncSlice'
 import { getBroadcastTargetIds, useBatchSlice } from './features/batch/useBatchSlice'
+import { countRunningTunnels } from './features/tunnels/useTunnelsSlice'
 import { Sidebar, type SidebarTab } from './features/hosts/Sidebar'
 import { HistoryPanel } from './features/tools/HistoryPanel'
 import { ShortcutsPanel } from './features/tools/ShortcutsPanel'
@@ -26,7 +27,7 @@ export default function App() {
   const [editS, setEditS] = useState<ServerView | null>(null)
   const [cfgM, setCfgM] = useState(false)
   const [tunM, setTunM] = useState(false)
-  const [tunSrvId, setTunSrvId] = useState('')
+  const [tunSrvId, setTunSrvId] = useState<string | undefined>(undefined)
   const [opsSid, setOpsSid] = useState<string | null>(null)
   const { syncOpen: syncM, openSync: handleOpenSync, closeSync: handleCloseSync } = useSyncSlice()
   const [toast, setToast] = useState<{ text: string; type: 'info' | 'error' } | null>(null)
@@ -38,9 +39,10 @@ export default function App() {
   const data = useAppData(notify)
   const { confirm, dialogNode } = useActionDialogs()
   const {
-    sessions, activeSessionId: sid, servers, latencies, probingLatency, probeServersLatency,
-    sshKeys, shortcuts, history, settings,
-    loadAll, reloadServers, reloadKeys, reloadShortcuts, reloadHistory,
+    sessions, activeSessionId: sid, servers, latencies, probingLatency, probingServerIds,
+    probeServersLatency, probeSingleServerLatency,
+    sshKeys, shortcuts, history, tunnels, settings,
+    loadAll, reloadServers, reloadKeys, reloadShortcuts, reloadHistory, reloadTunnels,
     setActiveSessionId, setSessions, setSftpOpenBySession, setShortcuts, setSettings,
     closedSessionIdsRef, lockState,
   } = data
@@ -57,12 +59,24 @@ export default function App() {
     []
   )
 
+  const broadcastTargets = useMemo(
+    () => getBroadcastTargetIds(sessions, batch.broadcastEnabled),
+    [sessions, batch.broadcastEnabled]
+  )
+  const totalRunningTunnels = useMemo(() => countRunningTunnels(tunnels), [tunnels])
+
   useEffect(() => {
     if (locked) {
+      setCfgM(false)
+      setSrvM(false)
+      setEditS(null)
       setTunM(false)
+      setTunSrvId(undefined)
       setOpsSid(null)
+      setToast(null)
+      handleCloseSync()
     }
-  }, [locked])
+  }, [locked, handleCloseSync])
 
   useSettingsShortcut(locked, () => setCfgM(true), () => {
     setCfgM(false)
@@ -82,7 +96,9 @@ export default function App() {
   })
 
   const reload = useCallback(() => { void loadAll() }, [loadAll])
-  const handleServersReload = useCallback(() => { void reloadServers() }, [reloadServers])
+  const handleServersReload = useCallback(async () => {
+    await Promise.all([reloadServers(), reloadTunnels()])
+  }, [reloadServers, reloadTunnels])
   const handleShortcutsReload = useCallback(() => { void reloadShortcuts() }, [reloadShortcuts])
   const handleHistoryReload = useCallback(() => { void reloadHistory() }, [reloadHistory])
   const handleKeysReload = useCallback(() => {
@@ -90,6 +106,7 @@ export default function App() {
     void reloadServers()
   }, [reloadKeys, reloadServers])
   const handleProbeLatency = useCallback(() => { void probeServersLatency() }, [probeServersLatency])
+  const handleProbeSingleServer = useCallback((serverId: string) => { void probeSingleServerLatency(serverId) }, [probeSingleServerLatency])
   const toggleSftp = useCallback((id: string) => setSftpOpenBySession((p) => ({ ...p, [id]: !p[id] })), [setSftpOpenBySession])
   const toggleRightDrawer = useCallback((m: 'history' | 'shortcuts') => setDrw((p) => (p === m ? 'none' : m)), [])
   const addSrv = useCallback(() => { setEditS(null); setSrvM(true) }, [])
@@ -97,7 +114,7 @@ export default function App() {
   const handleOpenSettings = useCallback(() => setCfgM(true), [])
   const handleCloseSettings = useCallback(() => setCfgM(false), [])
   const handleCloseServerModal = useCallback(() => setSrvM(false), [])
-  const handleOpenAllTunnels = useCallback(() => { setTunSrvId(''); setTunM(true) }, [])
+  const handleOpenAllTunnels = useCallback(() => { setTunSrvId(undefined); setTunM(true) }, [])
   const handleOpenServerTunnels = useCallback((serverId: string) => { setTunSrvId(serverId); setTunM(true) }, [])
   const handleCloseTunnels = useCallback(() => setTunM(false), [])
   const handleOpenOps = useCallback((sessionId: string) => setOpsSid(sessionId), [])
@@ -122,6 +139,7 @@ export default function App() {
         activeNav={nav}
         collapsed={lay.sidebarCollapsed}
         width={lay.sidebarWidth}
+        runningTunnelCount={totalRunningTunnels}
         onToggleCollapse={lay.toggleSidebar}
         onWidthCommit={lay.commitSidebarWidth}
         onSelectNav={setNav}
@@ -129,6 +147,7 @@ export default function App() {
         sessions={sessions}
         latencies={latencies}
         probingLatency={probingLatency}
+        probingServerIds={probingServerIds}
         keyCount={sshKeys.length}
         shortcutCount={shortcuts.length}
         onAddServer={addSrv}
@@ -136,8 +155,10 @@ export default function App() {
         onDeleteServer={act.handleDeleteServer}
         onConnectServer={act.handleConnectServer}
         onProbeLatency={handleProbeLatency}
+        onProbeSingleServer={handleProbeSingleServer}
         onOpenTunnels={handleOpenAllTunnels}
-        onOpenBatch={batch.openBatch}
+        onOpenServerTunnels={handleOpenServerTunnels}
+        onOpenBatch={() => batch.openBatch()}
         onOpenSync={handleOpenSync}
         onOpenSettings={handleOpenSettings}
       />
@@ -170,6 +191,8 @@ export default function App() {
                   onSftpWidthChange={previewSftpWidth}
                   onSftpWidthCommit={commitSftpWidth}
                   rightDrawer={isVisible ? drw : 'none'}
+                  broadcastCount={broadcastTargets.length}
+                  runningTunnelCount={countRunningTunnels(tunnels, s.serverId)}
                   onToggleSftp={toggleSftp}
                   onToggleRightDrawer={toggleRightDrawer}
                   onToggleAutocomplete={handleToggleAutocomplete}
@@ -224,9 +247,10 @@ export default function App() {
         settingsOpen={cfgM}
         syncModalOpen={syncM}
         tunnelModalOpen={tunM}
-        tunnelInitialServerId={tunSrvId}
+        tunnelInitialServerId={tunSrvId || ''}
         opsSession={opsSession}
         batchModalOpen={batch.batchOpen}
+        batchInitialCommand={batch.initialCommand}
         batchRunning={batch.running}
         batchResults={batch.results}
         toast={toast}
@@ -240,7 +264,7 @@ export default function App() {
         onCloseBatch={batch.closeBatch}
         onRunBatch={batch.runBatch}
         onSelectNav={setNav}
-        onServerSaved={handleServersReload}
+        onServerSaved={() => { void handleServersReload() }}
         onKeyDeployed={handleKeysReload}
         onReload={reload}
         onToast={notify}
