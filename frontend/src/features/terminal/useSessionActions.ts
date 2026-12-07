@@ -166,6 +166,23 @@ export function createSessionActions(d: ActionDeps) {
     return true
   }
 
+  const resolveConnectedTargets = (activeSid: string): string[] => {
+    const bTargets = d.getBroadcastSessionIds?.() || []
+    const sessions = d.sessionsRef.current
+    if (bTargets.length >= 2) {
+      const connectedSet = new Set(
+        sessions.filter((s) => s.status === 'connected').map((s) => s.sessionId)
+      )
+      const filtered = bTargets.filter((id) => connectedSet.size === 0 || connectedSet.has(id))
+      if (filtered.length >= 2) return filtered
+    }
+    const activeSess = sessions.find((s) => s.sessionId === activeSid)
+    if (activeSess && activeSess.status !== 'connected') {
+      return []
+    }
+    return [activeSid]
+  }
+
   const handleRunCommand = async (cmd: string, execute: boolean): Promise<boolean> => {
     const activeSid = getActiveSessionId()
     if (!activeSid) {
@@ -175,17 +192,25 @@ export function createSessionActions(d: ActionDeps) {
     if (!execute) {
       return fillActiveTerminal(cmd)
     }
-    const bTargets = d.getBroadcastSessionIds?.()
+    const targets = resolveConnectedTargets(activeSid)
+    if (targets.length === 0) {
+      d.showToast('当前会话未连接', 'error')
+      return false
+    }
     try {
-      const normalized = cmd.replace(/\r\n|\r|\n/g, '\r')
-      const payload = normalized.endsWith('\r') ? normalized : normalized + '\r'
-      if (bTargets && bTargets.length > 0) {
-        const merged = bTargets.includes(activeSid) ? bTargets : [activeSid, ...bTargets]
-        for (const id of merged) d.terminalActionsRef.current.get(id)?.resetInputLine()
-        await api.broadcastTerminalInput(merged, payload)
+      const trimmed = cmd.replace(/[\r\n]+$/, '')
+      const isMultiLine = /[\r\n]/.test(trimmed)
+      for (const id of targets) d.terminalActionsRef.current.get(id)?.resetInputLine()
+      if (isMultiLine && typeof window !== 'undefined' && window.go?.main?.App?.RunShortcut) {
+        await Promise.all(targets.map((id) => api.runShortcut(id, `raw:${cmd}`, true)))
       } else {
-        d.terminalActionsRef.current.get(activeSid)?.resetInputLine()
-        await api.writeTerminal(activeSid, payload)
+        const normalized = cmd.replace(/\r\n|\r|\n/g, '\r')
+        const payload = normalized.endsWith('\r') ? normalized : normalized + '\r'
+        if (targets.length >= 2) {
+          await api.broadcastTerminalInput(targets, payload)
+        } else {
+          await api.writeTerminal(targets[0], payload)
+        }
       }
       if (getActiveNav() !== 'servers') d.setActiveNav('servers')
       return true
@@ -202,15 +227,16 @@ export function createSessionActions(d: ActionDeps) {
       fillActiveTerminal(sc.command)
       return
     }
-    const bTargets = d.getBroadcastSessionIds?.()
+    const targets = resolveConnectedTargets(activeSid)
+    if (targets.length === 0) {
+      return d.showToast('当前会话未连接', 'error')
+    }
     try {
-      if (bTargets && bTargets.length > 0) {
-        const merged = bTargets.includes(activeSid) ? bTargets : [activeSid, ...bTargets]
-        for (const id of merged) d.terminalActionsRef.current.get(id)?.resetInputLine()
-        await Promise.all(merged.map((id) => api.runShortcut(id, sc.id, true)))
+      for (const id of targets) d.terminalActionsRef.current.get(id)?.resetInputLine()
+      if (targets.length >= 2) {
+        await Promise.all(targets.map((id) => api.runShortcut(id, sc.id, true)))
       } else {
-        d.terminalActionsRef.current.get(activeSid)?.resetInputLine()
-        await api.runShortcut(activeSid, sc.id, true)
+        await api.runShortcut(targets[0], sc.id, true)
       }
       if (getActiveNav() !== 'servers') d.setActiveNav('servers')
       d.setShortcuts((await api.listShortcuts()) || [])
