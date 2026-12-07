@@ -506,18 +506,27 @@ func (m *Manager) cacheSessionContainers(sessionID string, containers []models.D
 	}
 	seen := make(map[string]bool, len(containers))
 	names := make([]string, 0, len(containers))
+	hints := make([]models.ContainerHint, 0, len(containers))
 	for _, c := range containers {
+		state := strings.ToLower(strings.TrimSpace(c.State))
+		image := strings.TrimSpace(c.Image)
 		for _, part := range strings.Split(c.Name, ",") {
 			n := strings.TrimPrefix(strings.TrimSpace(part), "/")
 			if n != "" && dockerContainerIDPattern.MatchString(n) && !seen[n] {
 				seen[n] = true
 				names = append(names, n)
+				hints = append(hints, models.ContainerHint{
+					Name:  n,
+					State: state,
+					Image: image,
+				})
 			}
 		}
 	}
 	sess.mu.Lock()
 	if !sess.closed && !sess.userClosed {
 		sess.cachedContainerNames = names
+		sess.autoEnv.Containers = hints
 	}
 	sess.mu.Unlock()
 }
