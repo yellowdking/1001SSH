@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { TunnelView } from '../../types'
 import { api } from '../../wailsApi'
 import { errMsg } from '../utils/errors'
 import { useLockSlice } from '../../features/lock/useLockSlice'
@@ -7,7 +8,8 @@ import { useKeysSlice } from '../../features/keys/useKeysSlice'
 import { useToolsSlice } from '../../features/tools/useToolsSlice'
 import { useSftpSlice } from '../../features/sftp/useSftpSlice'
 import { useTerminalSlice } from '../../features/terminal/useTerminalSlice'
-import { DEFAULT_SETTINGS, sameSettings, useSettingsSlice } from '../../features/settings/useSettingsSlice'
+import { upsertTunnelView } from '../../features/tunnels/useTunnelsSlice'
+import { DEFAULT_SETTINGS, useSettingsSlice } from '../../features/settings/useSettingsSlice'
 import type { Toast } from './sliceContext'
 
 /** Composes the per-feature state slices and owns cross-slice loading / lock purge. */
@@ -15,6 +17,8 @@ export function useAppData(showToast: Toast) {
   const mountedRef = useRef(true)
   const loadSeqRef = useRef(0)
   const [initialLoaded, setInitialLoaded] = useState(false)
+  const [settingsReloadSeq, setSettingsReloadSeq] = useState(0)
+  const [tunnels, setTunnels] = useState<TunnelView[]>([])
 
   const lock = useLockSlice()
   const { lockState, setLockState, setSecurityInfo, setAppVersion, lockedRef } = lock
@@ -46,6 +50,7 @@ export function useAppData(showToast: Toast) {
   const { resetTools } = tools
   const { resetSftp } = sftp
   const { resetSessions } = term
+  const { setSettings, setUpdateInfo } = settingsSlice
   const purgeLockedWorkspaceState = useCallback(() => {
     lockedRef.current = true
     loadSeqRef.current++
@@ -55,16 +60,37 @@ export function useAppData(showToast: Toast) {
     resetServers()
     resetKeys()
     resetTools()
-  }, [lockedRef, resetSessions, resetSftp, resetServers, resetKeys, resetTools])
+    setTunnels([])
+    setSecurityInfo(null)
+    setSettings({ ...DEFAULT_SETTINGS })
+    setUpdateInfo(null)
+  }, [lockedRef, resetSessions, resetSftp, resetServers, resetKeys, resetTools, setSecurityInfo, setSettings, setUpdateInfo])
 
   useEffect(() => {
     if (lockState?.locked) purgeLockedWorkspaceState()
   }, [lockState?.locked, purgeLockedWorkspaceState])
 
+  const reloadTunnels = useCallback(async () => {
+    try {
+      const list = await api.listTunnels('')
+      if (!mountedRef.current || lockedRef.current) return
+      setTunnels(list || [])
+    } catch {
+      /**/
+    }
+  }, [lockedRef])
+
+  useEffect(() => {
+    if (!initialLoaded || lockState?.locked) return
+    return api.onEvent<TunnelView>('tunnel:status', (incoming) => {
+      if (!mountedRef.current || lockedRef.current || !incoming?.id) return
+      setTunnels((prev) => upsertTunnelView(prev, incoming))
+    })
+  }, [initialLoaded, lockState?.locked, lockedRef])
+
   const { setServers } = hosts
   const { setSshKeys } = keys
   const { setShortcuts, setHistory } = tools
-  const { setSettings } = settingsSlice
   const loadAll = useCallback(async () => {
     const seq = ++loadSeqRef.current
     try {
@@ -82,22 +108,24 @@ export function useAppData(showToast: Toast) {
           return
         }
       }
-      const [srvs, ks, scs, hist, cfg, sec] = await Promise.all([
+      const [srvs, ks, scs, hist, cfg, sec, tuns] = await Promise.all([
         api.listServers(),
         api.listSSHKeys(),
         api.listShortcuts(),
         api.listCommandHistory('', 400),
         api.getSettings(),
         api.getVaultSecurityInfo(),
+        api.listTunnels('').catch(() => [] as TunnelView[]),
       ])
       if (!mountedRef.current || lockedRef.current || seq !== loadSeqRef.current) return
       setServers(srvs || [])
       setSshKeys(ks || [])
       setShortcuts(scs || [])
       setHistory(hist || [])
+      setTunnels(tuns || [])
       if (cfg) {
-        const merged = { ...DEFAULT_SETTINGS, ...cfg }
-        setSettings((prev) => (sameSettings(prev, merged) ? prev : merged))
+        setSettings({ ...DEFAULT_SETTINGS, ...cfg })
+        setSettingsReloadSeq((n) => n + 1)
       }
       if (sec) setSecurityInfo(sec)
       setInitialLoaded(true)
@@ -114,13 +142,19 @@ export function useAppData(showToast: Toast) {
     servers: hosts.servers,
     latencies: hosts.latencies,
     probingLatency: hosts.probingLatency,
+    probingServerIds: hosts.probingServerIds,
     probeServersLatency: hosts.probeServersLatency,
+    probeSingleServerLatency: hosts.probeSingleServerLatency,
     sshKeys: keys.sshKeys,
     shortcuts: tools.shortcuts,
     setShortcuts: tools.setShortcuts,
     history: tools.history,
+    tunnels,
+    setTunnels,
+    reloadTunnels,
     settings: settingsSlice.settings,
     setSettings: settingsSlice.setSettings,
+    settingsReloadSeq,
     securityInfo: lock.securityInfo,
     lockState: lock.lockState,
     appVersion: lock.appVersion,
