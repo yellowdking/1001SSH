@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { SFTPFileEntry } from '../../types'
+import type { ServerView, SessionInfo, SFTPFileEntry } from '../../types'
 import { createSftpActions } from './sftpActions'
+import { buildPeerTransferRequest, filterPeerTargetServers } from './SftpPeerTransferModal'
 
 function makeEntry(path: string, name: string, isDir = false): SFTPFileEntry {
   return {
@@ -226,5 +227,41 @@ describe('sftpActions', () => {
     expect(SFTPDownloadDialog).toHaveBeenCalledTimes(1)
     resolveDownload('')
     await Promise.all([dl1, dl2])
+  })
+
+  it('builds cross-server peer SFTP transfer requests and reuses connected destination sessions', async () => {
+    const SFTPTransferToServer = vi.fn().mockResolvedValue({
+      filesTransferred: 2,
+      bytesTransferred: 4096,
+      dstDir: '/tmp',
+    })
+    ;(globalThis as unknown as { window: unknown }).window = {
+      go: { main: { App: { SFTPTransferToServer } } },
+    }
+
+    const servers = [
+      { id: 'srv-1', name: 'A' },
+      { id: 'srv-2', name: 'B' },
+    ] as ServerView[]
+    expect(filterPeerTargetServers(servers, 'srv-1').map((s) => s.id)).toEqual(['srv-2'])
+
+    const sessions = [
+      { sessionId: 'sess-1', serverId: 'srv-1', status: 'connected', sftpReady: true },
+      { sessionId: 'sess-2', serverId: 'srv-2', status: 'connected', sftpReady: true },
+    ] as SessionInfo[]
+
+    const req = buildPeerTransferRequest('sess-1', ['/data/app.tar.gz'], 'srv-2', '  ', sessions)
+    expect(req).toEqual({
+      srcSessionId: 'sess-1',
+      srcPaths: ['/data/app.tar.gz'],
+      dstServerId: 'srv-2',
+      dstSessionId: 'sess-2',
+      dstDir: '/tmp',
+    })
+
+    const { sftpApi } = await import('../../wailsSftpApi')
+    const res = await sftpApi.sftpTransferToServer(req)
+    expect(SFTPTransferToServer).toHaveBeenCalledWith(req)
+    expect(res.filesTransferred).toBe(2)
   })
 })
