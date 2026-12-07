@@ -1,5 +1,5 @@
 import React from 'react'
-import { Activity, Bookmark, FolderTree, History, RefreshCw, Search, Sparkles, Waypoints } from 'lucide-react'
+import { Activity, Bookmark, FolderTree, History, RefreshCw, Search, Shield, Sparkles, Waypoints } from 'lucide-react'
 import type { SessionInfo } from '../../types'
 import { isMacPlatform } from '../../shared/utils/errors'
 
@@ -17,6 +17,7 @@ interface Props {
   onToggleRightDrawer: (mode: 'history' | 'shortcuts') => void
   onOpenTunnels?: (serverId: string) => void
   onOpenOps?: () => void
+  onOpenSetip?: () => void
 }
 
 function formatViaBadge(raw?: string): string {
@@ -55,6 +56,7 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
   onToggleRightDrawer,
   onOpenTunnels,
   onOpenOps,
+  onOpenSetip,
 }) => {
   const statusColor =
     session.status === 'connected'
@@ -137,6 +139,18 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
           >
             <Activity className="w-3.5 h-3.5" />
             运维
+          </button>
+        )}
+
+        {onOpenSetip && (
+          <button
+            onClick={onOpenSetip}
+            disabled={session.status !== 'connected'}
+            title="区域限制"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-transparent text-ag-muted hover:text-amber-300 hover:bg-ag-hover/70 transition disabled:opacity-40"
+          >
+            <Shield className="w-3.5 h-3.5" />
+            区域限制
           </button>
         )}
 
