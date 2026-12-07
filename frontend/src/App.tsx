@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ServerView } from './types'
+import type { OpsTab } from './features/ops/useOpsSlice'
 import { useAppData } from './shared/hooks/useAppData'
 import { useLayoutState } from './shared/hooks/useLayoutState'
 import { useActionDialogs } from './shared/hooks/useActionDialogs'
@@ -29,6 +30,7 @@ export default function App() {
   const [tunM, setTunM] = useState(false)
   const [tunSrvId, setTunSrvId] = useState<string | undefined>(undefined)
   const [opsSid, setOpsSid] = useState<string | null>(null)
+  const [opsInitialTab, setOpsInitialTab] = useState<OpsTab>('ports')
   const { syncOpen: syncM, openSync: handleOpenSync, closeSync: handleCloseSync } = useSyncSlice()
   const [toast, setToast] = useState<{ text: string; type: 'info' | 'error' } | null>(null)
 
@@ -117,7 +119,10 @@ export default function App() {
   const handleOpenAllTunnels = useCallback(() => { setTunSrvId(undefined); setTunM(true) }, [])
   const handleOpenServerTunnels = useCallback((serverId: string) => { setTunSrvId(serverId); setTunM(true) }, [])
   const handleCloseTunnels = useCallback(() => setTunM(false), [])
-  const handleOpenOps = useCallback((sessionId: string) => setOpsSid(sessionId), [])
+  const handleOpenOps = useCallback((sessionId: string, initialTab: OpsTab = 'ports') => {
+    setOpsInitialTab(initialTab)
+    setOpsSid(sessionId)
+  }, [])
   const handleCloseOps = useCallback(() => setOpsSid(null), [])
   const handleSelectSession = useCallback((id: string) => { setNav('servers'); setActiveSessionId(id) }, [setActiveSessionId])
   const handleCloseSession = useCallback((id: string) => {
@@ -249,6 +254,7 @@ export default function App() {
         tunnelModalOpen={tunM}
         tunnelInitialServerId={tunSrvId || ''}
         opsSession={opsSession}
+        opsInitialTab={opsInitialTab}
         batchModalOpen={batch.batchOpen}
         batchInitialCommand={batch.initialCommand}
         batchRunning={batch.running}
