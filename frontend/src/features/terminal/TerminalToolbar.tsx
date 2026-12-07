@@ -9,6 +9,7 @@ interface Props {
   showSearch: boolean
   showSftp: boolean
   rightDrawer: 'none' | 'history' | 'shortcuts'
+  runningTunnelCount?: number
   onReconnect: (serverId: string) => void
   onToggleAutocomplete: () => void
   onToggleSearch: () => void
@@ -46,6 +47,7 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
   showSearch,
   showSftp,
   rightDrawer,
+  runningTunnelCount = 0,
   onReconnect,
   onToggleAutocomplete,
   onToggleSearch,
@@ -115,10 +117,14 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
           <button
             onClick={() => onOpenTunnels(session.serverId)}
             title="隧道"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-transparent text-ag-muted hover:text-indigo-300 hover:bg-ag-hover/70 transition"
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border transition ${
+              runningTunnelCount > 0
+                ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25'
+                : 'border-transparent text-ag-muted hover:text-indigo-300 hover:bg-ag-hover/70'
+            }`}
           >
             <Waypoints className="w-3.5 h-3.5" />
-            隧道
+            <span>{runningTunnelCount > 0 ? `隧道 (${runningTunnelCount})` : '隧道'}</span>
           </button>
         )}
 
