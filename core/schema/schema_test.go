@@ -51,6 +51,41 @@ func TestSanitizeSettings(t *testing.T) {
 	if got := SanitizeSettings(d); got != d {
 		t.Fatalf("default not stable: %+v", got)
 	}
+	if eff := d.EffectiveAppProxy(); eff.Type != models.ProxyNone {
+		t.Fatalf("expected disabled app proxy to resolve to ProxyNone, got %+v", eff)
+	}
+	sProxy := SanitizeSettings(models.AppSettings{
+		AppProxyEnabled:  true,
+		AppProxyType:     " SOCKS5 ",
+		AppProxyHost:     " 127.0.0.1 ",
+		AppProxyPort:     99999,
+		AppProxyUsername: " user1 ",
+		AppProxyPassword: "pw1",
+	})
+	if sProxy.AppProxyType != models.ProxySOCKS5 || sProxy.AppProxyHost != "127.0.0.1" || sProxy.AppProxyPort != 65535 || sProxy.AppProxyUsername != "user1" {
+		t.Fatalf("app proxy sanitize failed: %+v", sProxy)
+	}
+	if eff := sProxy.EffectiveAppProxy(); eff.Type != models.ProxySOCKS5 || eff.Host != "127.0.0.1" || eff.Port != 65535 || eff.Username != "user1" || eff.Password != "pw1" {
+		t.Fatalf("effective app proxy mismatch: %+v", eff)
+	}
+	sProxyFallback := SanitizeSettings(models.AppSettings{
+		AppProxyEnabled: true,
+		AppProxyType:    "unknown",
+		AppProxyHost:    "proxy.local",
+		AppProxyPort:    -5,
+	})
+	if sProxyFallback.AppProxyType != models.ProxyHTTP || sProxyFallback.AppProxyPort != 0 {
+		t.Fatalf("app proxy fallback failed: %+v", sProxyFallback)
+	}
+	sNoneEnabled := models.AppSettings{
+		AppProxyEnabled: true,
+		AppProxyType:    models.ProxyNone,
+		AppProxyHost:    "127.0.0.1",
+		AppProxyPort:    7890,
+	}
+	if eff := sNoneEnabled.EffectiveAppProxy(); eff.Type != models.ProxyHTTP {
+		t.Fatalf("expected none type when enabled to normalize to ProxyHTTP, got %+v", eff)
+	}
 }
 
 func TestListSchemasJSON(t *testing.T) {
