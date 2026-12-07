@@ -3,6 +3,7 @@ import { AlertCircle, Radio } from 'lucide-react'
 import type { AppSettings, SessionInfo } from '../../types'
 import type { TerminalActions } from './terminalStream'
 import { useAutocomplete } from './useAutocomplete'
+import { useSessionPrompts } from './useSessionPrompts'
 import { useTerminalInstance } from './useTerminalInstance'
 import { copyToClipboard, readFromClipboard } from '../../shared/utils/errors'
 import { TerminalToolbar } from './TerminalToolbar'
@@ -27,6 +28,8 @@ interface TerminalPaneProps {
   onReconnect: (serverId: string) => void
   onOpenTunnels?: (serverId: string) => void
   onOpenOps?: () => void
+  onOpenSetip?: () => void
+  onToast?: (msg: string, type?: 'info' | 'error') => void
   getBroadcastSessionIds?: () => string[]
   onRegisterTerminal?: (sessionId: string, actions: TerminalActions | null) => void
 }
@@ -38,7 +41,7 @@ interface PendingPaste {
 
 export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
   session, tmuxAutoAttach = false, active, settings, showSftp, rightDrawer, broadcastCount = 0, runningTunnelCount = 0,
-  onToggleSftp, onToggleRightDrawer, onToggleAutocomplete, onReconnect, onOpenTunnels, onOpenOps, getBroadcastSessionIds, onRegisterTerminal,
+  onToggleSftp, onToggleRightDrawer, onToggleAutocomplete, onReconnect, onOpenTunnels, onOpenOps, onOpenSetip, onToast, getBroadcastSessionIds, onRegisterTerminal,
 }) => {
   const inputLineRef = useRef('')
   const focusTermRef = useRef<() => void>(() => {})
@@ -55,6 +58,14 @@ export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
     inputLineRef,
     onFocusTerminal: () => focusTermRef.current(),
     getBroadcastSessionIds,
+  })
+
+  const prompts = useSessionPrompts({
+    sessionId: session.sessionId,
+    serverId: session.serverId,
+    homeDir: session.homeDir,
+    status: session.status,
+    onToast,
   })
 
   const resetTrackerRef = useRef<() => void>(() => {})
@@ -151,6 +162,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
         onToggleRightDrawer={onToggleRightDrawer}
         onOpenTunnels={onOpenTunnels}
         onOpenOps={onOpenOps}
+        onOpenSetip={onOpenSetip}
       />
       {isBroadcastActive && (
         <div
@@ -206,15 +218,21 @@ export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
             }
           }}
         />
-        {settings.autocompleteEnabled && (
-          <AutocompletePopup
-            suggestions={ac.suggestions}
-            selectedIdx={ac.selectedIdx}
-            inputLine={ac.queryLine}
-            onSelectIndex={ac.setSelectedIdx}
-            onApply={(item) => void ac.applySuggestion(item)}
-          />
-        )}
+        <AutocompletePopup
+          suggestions={settings.autocompleteEnabled ? ac.suggestions : []}
+          selectedIdx={ac.selectedIdx}
+          inputLine={ac.queryLine}
+          onSelectIndex={ac.setSelectedIdx}
+          onApply={(item) => void ac.applySuggestion(item)}
+          composePrompt={prompts.activeComposePrompt}
+          composeProgress={prompts.composeProgress}
+          onRunComposeUpdate={(mode) => void prompts.runComposeUpdate(mode)}
+          onDismissComposePrompt={prompts.dismissComposePrompt}
+          setipPrompt={prompts.setipPrompt}
+          setipSyncing={prompts.setipSyncing}
+          onSyncSetipLists={() => void prompts.syncAndPushSetipLists()}
+          onDismissSetipPrompt={prompts.dismissSetipPrompt}
+        />
       </div>
       <MonitorBar sessionId={session.sessionId} status={session.status} active={active} enabled={settings.monitorBarEnabled} onOpenOps={onOpenOps} />
       {pendingPaste && (
