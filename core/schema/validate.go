@@ -140,6 +140,21 @@ func SanitizeSettings(in models.AppSettings) models.AppSettings {
 	} else {
 		out.AutoLockMinutes = clamp(out.AutoLockMinutes, 0, alSpec)
 	}
+	out.AppProxyHost = strings.TrimSpace(out.AppProxyHost)
+	out.AppProxyUsername = strings.TrimSpace(out.AppProxyUsername)
+	pt := strings.ToLower(strings.TrimSpace(string(out.AppProxyType)))
+	switch models.ProxyType(pt) {
+	case models.ProxyHTTP, models.ProxySOCKS5, models.ProxyNone:
+		out.AppProxyType = models.ProxyType(pt)
+	default:
+		out.AppProxyType = models.ProxyHTTP
+	}
+	ppSpec := spec("AppSettings", "appProxyPort")
+	if out.AppProxyPort < 0 {
+		out.AppProxyPort = 0
+	} else {
+		out.AppProxyPort = clamp(out.AppProxyPort, 0, ppSpec)
+	}
 	return out
 }
 
