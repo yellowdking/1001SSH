@@ -5,7 +5,15 @@ import (
 	"strings"
 )
 
+const (
+	ThemeDark         = "dark"
+	ThemeMinimalLight = "minimal_light"
+	ThemeAppleGlass   = "apple_glass"
+	ThemeCeladonJade  = "celadon_jade"
+)
+
 type AppSettings struct {
+	Theme                   string    `json:"theme"`
 	AutocompleteEnabled     bool      `json:"autocompleteEnabled"`
 	AutocompleteFromHistory bool      `json:"autocompleteFromHistory"`
 	AutoOpenSFTP            bool      `json:"autoOpenSftp"`
@@ -43,6 +51,7 @@ func DefaultSettings() AppSettings {
 		fontFamily = "monospace"
 	}
 	return AppSettings{
+		Theme:                   ThemeDark,
 		ScrollbackLines:         5000,
 		AutocompleteEnabled:     true,
 		AutocompleteFromHistory: true,
