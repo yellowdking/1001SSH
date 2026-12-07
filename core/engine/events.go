@@ -22,6 +22,7 @@ type CoreEventEnvelope struct {
 	Type      string                   `json:"type"`
 	SessionID string                   `json:"sessionId,omitempty"`
 	Path      string                   `json:"path,omitempty"`
+	CWD       string                   `json:"cwd,omitempty"`
 	DataB64   string                   `json:"dataB64,omitempty"`
 	Session   *models.SessionInfo      `json:"session,omitempty"`
 	Progress  *models.TransferProgress `json:"progress,omitempty"`
@@ -231,11 +232,15 @@ func (e *Engine) Emit(eventName string, data ...any) {
 		if m, ok := data[0].(map[string]string); ok {
 			sid := m["sessionId"]
 			p := m["path"]
+			if p == "" {
+				p = m["cwd"]
+			}
 			if sid != "" && p != "" {
 				e.events.pushEnvelope(CoreEventEnvelope{
 					Type:      "session:cwd",
 					SessionID: sid,
 					Path:      p,
+					CWD:       p,
 				})
 			}
 		}
@@ -264,6 +269,19 @@ func (e *Engine) Emit(eventName string, data ...any) {
 			e.events.pushEnvelope(CoreEventEnvelope{
 				Type:     "history:updated",
 				ServerID: &srvID,
+			})
+		}
+	case "sftp:peer-done":
+		if m, ok := data[0].(map[string]any); ok {
+			sid, _ := m["dstSessionId"].(string)
+			if sid == "" {
+				sid, _ = m["srcSessionId"].(string)
+			}
+			dstDir, _ := m["dstDir"].(string)
+			e.events.pushEnvelope(CoreEventEnvelope{
+				Type:      "sftp:peer-done",
+				SessionID: sid,
+				Path:      dstDir,
 			})
 		}
 	case "tunnel:status":
