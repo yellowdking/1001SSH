@@ -1,7 +1,7 @@
 import React from 'react'
 import { FileText, Folder, Sparkles } from 'lucide-react'
 import type { CompletionItem } from '../../types'
-import { getActiveTokenPrefix } from './autocomplete'
+import { resolveHighlightMatchLength } from './autocomplete'
 
 interface Props {
   suggestions: CompletionItem[]
@@ -40,18 +40,9 @@ function getSourceBadge(item: CompletionItem): { label: string; cls: string; ico
   }
 }
 
-function resolvePrefix(item: CompletionItem, inputLine?: string): string {
-  if (inputLine === undefined) return ''
-  if (item.source === 'history' || item.source === 'history_local') {
-    const full = inputLine.trimStart()
-    if (full && item.command.toLowerCase().startsWith(full.toLowerCase())) return full
-  }
-  return getActiveTokenPrefix(inputLine, item.source)
-}
-
-function renderHighlighted(command: string, prefix: string) {
-  if (prefix && command.toLowerCase().startsWith(prefix.toLowerCase())) {
-    const n = Math.min(prefix.length, command.length)
+function renderHighlighted(command: string, matchLen: number) {
+  if (matchLen > 0) {
+    const n = Math.min(matchLen, command.length)
     return (
       <>
         <span className="pointer-events-none text-cyan-400 font-bold">{command.slice(0, n)}</span>
@@ -81,7 +72,7 @@ export const AutocompletePopup: React.FC<Props> = ({
         {visible.map((item, idx) => {
           const isSelected = idx === selectedIdx
           const badge = getSourceBadge(item)
-          const prefix = resolvePrefix(item, inputLine)
+          const matchLen = resolveHighlightMatchLength(item.command, item.source, inputLine)
           const showDesc = Boolean(item.description) && !HIDE_DESC.has(item.source)
 
           return (
@@ -103,7 +94,7 @@ export const AutocompletePopup: React.FC<Props> = ({
               }`}
             >
               <span className="pointer-events-none font-mono text-[12px] font-medium truncate min-w-0 flex-1">
-                {renderHighlighted(item.command, prefix)}
+                {renderHighlighted(item.command, matchLen)}
               </span>
               <div className="pointer-events-none flex items-center gap-1.5 shrink-0">
                 {showDesc && (
