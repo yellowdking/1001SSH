@@ -101,11 +101,48 @@ export function attachOsc7Handler(
   }
 }
 
+export function attachDecckmHandler(
+  term: Pick<Terminal, 'parser'>,
+  onToggle: (enabled: boolean) => void
+): { dispose: () => void } {
+  const register = term.parser?.registerCsiHandler
+  if (typeof register !== 'function') {
+    return { dispose: () => {} }
+  }
+  const hasParam1 = (params: unknown): boolean => {
+    if (!params) return false
+    const arr = Array.isArray(params)
+      ? params
+      : typeof (params as { toArray?: () => unknown[] }).toArray === 'function'
+        ? (params as { toArray: () => unknown[] }).toArray()
+        : typeof (params as { params?: unknown[]; length?: number }).length === 'number' &&
+            Array.isArray((params as { params?: unknown[] }).params)
+          ? (params as { params: unknown[] }).params.slice(0, (params as { length: number }).length)
+          : []
+    return arr.some((p) => (Array.isArray(p) ? p[0] === 1 : p === 1))
+  }
+  const subH = term.parser.registerCsiHandler({ prefix: '?', final: 'h' }, (params) => {
+    if (hasParam1(params)) onToggle(true)
+    return false
+  })
+  const subL = term.parser.registerCsiHandler({ prefix: '?', final: 'l' }, (params) => {
+    if (hasParam1(params)) onToggle(false)
+    return false
+  })
+  return {
+    dispose: () => {
+      subH?.dispose?.()
+      subL?.dispose?.()
+    },
+  }
+}
+
 export interface HandlerDeps {
   term: Terminal
   enqueueWrite: (data: string) => void
   pasteText: (raw: string) => void
   suggestionsRef: React.MutableRefObject<CompletionItem[]>
+  isTuiSuppressed?: () => boolean
   onOpenSearch: () => void
   onMoveSelection: (delta: number) => void
   onApplySelected: () => void
@@ -328,7 +365,10 @@ export function attachTerminalInputHandlers(d: HandlerDeps) {
       void readFromClipboard().then((t) => { if (t) d.pasteText(t) })
       return false
     }
-    if (d.term.buffer.active.type === 'normal' && d.suggestionsRef.current.length > 0) {
+    const tuiSuppressed = d.isTuiSuppressed
+      ? d.isTuiSuppressed()
+      : d.term.buffer.active.type !== 'normal'
+    if (!tuiSuppressed && d.suggestionsRef.current.length > 0) {
       if (ev.key === 'ArrowDown') { ev.preventDefault(); d.onMoveSelection(1); return false }
       if (ev.key === 'ArrowUp') { ev.preventDefault(); d.onMoveSelection(-1); return false }
       if (ev.key === 'Tab') { ev.preventDefault(); d.onApplySelected(); return false }
