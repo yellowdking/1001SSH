@@ -9,8 +9,8 @@ import { copyToClipboard } from '../../shared/utils/errors'
 import { inspectPasteSafety } from './pasteGuard'
 import { createLogHighlighter } from './keywordHighlight'
 import { base64ToUint8Array, resolveTerminalFontFamily } from './terminalTheme'
-import { attachRightClickPasteGuard, attachTerminalImeGuard as bindIme, attachTerminalInputHandlers as bindInput, createConfiguredTerminal as initTerm, syncTerminalImeAttrs as syncIme } from './terminalHandlers'
-import { attachTerminalListener } from './terminalStream'
+import { attachOsc7Handler, attachRightClickPasteGuard, attachTerminalImeGuard as bindIme, attachTerminalInputHandlers as bindInput, createConfiguredTerminal as initTerm, syncTerminalImeAttrs as syncIme } from './terminalHandlers'
+import { attachTerminalListener, notifyOsc7Cwd } from './terminalStream'
 import { isAutomaticTerminalReply } from '../batch/useBatchSlice'
 
 function isTerminalFocusBlocked(termTextarea?: HTMLTextAreaElement | null): boolean {
@@ -152,14 +152,15 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
     }
   }, [sendResize])
 
-  useEffect(() => {
+    useEffect(() => {
     const t = termRef.current
     if (t) {
       t.options.fontSize = settings.terminalFontSize
       t.options.fontFamily = resolveTerminalFontFamily(settings.terminalFontFamily)
+      t.options.scrollback = settings.scrollbackLines || 8000
       if (cRef.current.active) syncSize()
     }
-  }, [settings.terminalFontSize, settings.terminalFontFamily, syncSize])
+  }, [settings.terminalFontSize, settings.terminalFontFamily, settings.scrollbackLines, syncSize])
 
   useEffect(() => {
     syncIme(termRef.current, settings.autoSwitchEnglishIme)
@@ -300,6 +301,15 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
       if (sRef.current.autocompleteEnabled && n.trimStart()) c.onRequestSuggestions(n)
       else c.onClearSuggestions()
     })
+    let lastOsc7Path = ''
+    const osc7Sub = attachOsc7Handler(term, (cwdPath) => {
+      if (cwdPath === lastOsc7Path) return
+      lastOsc7Path = cwdPath
+      void api.setSessionCwd(sessionId, cwdPath).catch(() => {})
+      if (sRef.current.sftpFollowTerminal) {
+        notifyOsc7Cwd(sessionId, cwdPath)
+      }
+    })
     const onResize = term.onResize(({ cols, rows }) => {
       sendResize(cols, rows)
     })
@@ -394,6 +404,7 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
       onBufferChange.dispose()
       onUserInput?.dispose()
       onData.dispose()
+      osc7Sub.dispose()
       onResize.dispose()
       term.dispose()
       termRef.current = null
