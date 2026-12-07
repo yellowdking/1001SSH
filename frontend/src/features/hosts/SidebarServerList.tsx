@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { ChevronDown, ChevronRight, Plus, Server } from 'lucide-react'
-import type { ServerView } from '../../types'
+import type { ServerLatencyResult, ServerView } from '../../types'
 import { ServerListItem } from './ServerListItem'
 
 interface Props {
@@ -8,6 +8,7 @@ interface Props {
   groupedServers: [string, ServerView[]][]
   hasSearch: boolean
   connectedServerIds: Set<string>
+  latencies: Record<string, ServerLatencyResult>
   onAddServer: () => void
   onConnectServer: (srv: ServerView) => void
   onEditServer: (srv: ServerView) => void
@@ -19,6 +20,7 @@ export const SidebarServerList: React.FC<Props> = ({
   groupedServers,
   hasSearch,
   connectedServerIds,
+  latencies,
   onAddServer,
   onConnectServer,
   onEditServer,
@@ -67,6 +69,7 @@ export const SidebarServerList: React.FC<Props> = ({
                     key={srv.id}
                     server={srv}
                     isLive={connectedServerIds.has(srv.id)}
+                    latency={latencies[srv.id]}
                     onConnect={onConnectServer}
                     onEdit={onEditServer}
                     onDelete={onDeleteServer}
