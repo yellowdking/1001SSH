@@ -7,6 +7,9 @@ import (
 )
 
 func (a *App) GetDiagnostics(limit int) (models.DiagnosticSummary, error) {
+	if _, _, _, err := a.unlockedDeps(); err != nil {
+		return models.DiagnosticSummary{}, err
+	}
 	snap := diag.DefaultRecorder().Snapshot(limit)
 	out := models.DiagnosticSummary{
 		TotalRecorded: snap.TotalRecorded,
@@ -20,10 +23,16 @@ func (a *App) GetDiagnostics(limit int) (models.DiagnosticSummary, error) {
 }
 
 func (a *App) ExportDiagnostics(limit int) (string, error) {
+	if _, _, _, err := a.unlockedDeps(); err != nil {
+		return "", err
+	}
 	return diag.DefaultRecorder().ExportText(limit), nil
 }
 
 func (a *App) ClearDiagnostics() error {
+	if _, _, _, err := a.unlockedDeps(); err != nil {
+		return err
+	}
 	diag.DefaultRecorder().Clear()
 	return nil
 }
