@@ -390,9 +390,10 @@ func TestCoreEngineSuspendedVaultFlushCancelledBgContextAndInboxLockOrdering(t *
 	eng.SetSuspended(true)
 
 	// Re-open vault from disk via fresh engine without closing cleanly first to prove SetSuspended(true) flushed!
+	verifyTmpDir := filepath.Join(testTempDir(t), "tmp2")
 	engVerify := NewEngine()
 	t.Cleanup(engVerify.teardownExisting)
-	if raw := engVerify.InitSimple(dataDir, filepath.Join(testTempDir(t), "tmp2"), "iPhone-Verify", "2.1.0", keyHex, ""); !strings.Contains(raw, `"ok":true`) {
+	if raw := engVerify.InitSimple(dataDir, verifyTmpDir, "iPhone-Verify", "2.1.0", keyHex, ""); !strings.Contains(raw, `"ok":true`) {
 		t.Fatalf("engVerify.Init failed: %s", raw)
 	}
 	hist := callRPC[[]models.CommandRecord](t, engVerify, "listCommandHistory", `{"serverId":"srv-1","limit":10}`)
@@ -429,6 +430,14 @@ func TestCoreEngineSuspendedVaultFlushCancelledBgContextAndInboxLockOrdering(t *
 	eng.teardownExisting()
 	if err := eng.bgContext().Err(); err == nil {
 		t.Fatal("expected bgContext() to be cancelled after teardownExisting")
+	}
+	_ = os.RemoveAll(tempDir)
+	engVerify.teardownExisting()
+	if gotTmp, ok := os.LookupEnv("TMPDIR"); ok && (gotTmp == tempDir || gotTmp == verifyTmpDir) {
+		t.Fatalf("expected TMPDIR not to retain torn-down engine dir, got %q", gotTmp)
+	}
+	if afterTmp := t.TempDir(); afterTmp == "" {
+		t.Fatal("expected t.TempDir() to succeed after out-of-order multi-Engine teardown")
 	}
 }
 
