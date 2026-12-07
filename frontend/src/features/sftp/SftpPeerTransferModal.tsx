@@ -1,10 +1,34 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { ArrowRightLeft, Loader2, X } from 'lucide-react'
 import type { ServerView, SessionInfo, SFTPFileEntry, SFTPPeerTransferRequest } from '../../types'
+import { api } from '../../wailsApi'
 import { ModalShell } from '../../shared/ModalShell'
 
 export function filterPeerTargetServers(servers: ServerView[], currentServerId: string): ServerView[] {
   return servers.filter((s) => s.id !== currentServerId)
+}
+
+export function resolveDefaultPeerDstDir(
+  dstServerId: string,
+  servers: ServerView[],
+  sessions: SessionInfo[],
+  srcSessionId: string,
+  liveCwd = ''
+): string {
+  const cleanLive = liveCwd.trim()
+  if (cleanLive) return cleanLive
+  const targetServer = servers.find((s) => s.id === dstServerId)
+  const fallback = targetServer?.defaultRemotePath?.trim() || '/tmp'
+  const readySession = sessions.find(
+    (s) =>
+      s.sessionId !== srcSessionId &&
+      s.serverId === dstServerId &&
+      s.status === 'connected'
+  )
+  if (readySession?.homeDir?.trim() && !targetServer?.defaultRemotePath?.trim()) {
+    return readySession.homeDir.trim()
+  }
+  return fallback
 }
 
 export function buildPeerTransferRequest(
@@ -34,20 +58,26 @@ export function buildPeerTransferRequest(
 interface Props {
   open: boolean
   entry: SFTPFileEntry | null
+  srcSessionId: string
   currentServerId: string
   servers: ServerView[]
+  sessions: SessionInfo[]
   transferring: boolean
   onClose: () => void
+  onCancelTransfer?: () => void
   onSubmit: (dstServerId: string, dstDir: string) => Promise<void>
 }
 
 export const SftpPeerTransferModal: React.FC<Props> = ({
   open,
   entry,
+  srcSessionId,
   currentServerId,
   servers,
+  sessions,
   transferring,
   onClose,
+  onCancelTransfer,
   onSubmit,
 }) => {
   const targets = useMemo(
@@ -56,12 +86,54 @@ export const SftpPeerTransferModal: React.FC<Props> = ({
   )
   const [dstServerId, setDstServerId] = useState('')
   const [dstDir, setDstDir] = useState('/tmp')
+  const [dirTouched, setDirTouched] = useState(false)
 
   useEffect(() => {
-    if (!open) return
-    setDstServerId((prev) => (targets.some((t) => t.id === prev) ? prev : targets[0]?.id || ''))
-    setDstDir('/tmp')
-  }, [open, targets])
+    if (!open) {
+      setDirTouched(false)
+      return
+    }
+    const nextTargetId = targets.some((t) => t.id === dstServerId) ? dstServerId : targets[0]?.id || ''
+    setDstServerId(nextTargetId)
+    setDirTouched(false)
+  }, [open, targets]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!open || !dstServerId || dirTouched) return
+    let cancelled = false
+    const connectedSession = sessions.find(
+      (s) =>
+        s.sessionId !== srcSessionId &&
+        s.serverId === dstServerId &&
+        s.status === 'connected'
+    )
+    setDstDir(resolveDefaultPeerDstDir(dstServerId, servers, sessions, srcSessionId))
+    if (connectedSession) {
+      void api
+        .getSessionCwd(connectedSession.sessionId)
+        .then((cwd) => {
+          if (!cancelled && cwd && cwd.trim()) {
+            setDstDir(cwd.trim())
+          }
+        })
+        .catch(() => {})
+    }
+    return () => {
+      cancelled = true
+    }
+  }, [open, dstServerId, dirTouched, servers, sessions, srcSessionId])
+
+  const handleCancelClick = () => {
+    if (transferring) {
+      if (onCancelTransfer) {
+        onCancelTransfer()
+      } else {
+        void api.sftpCancelTransfer(srcSessionId).catch(() => {})
+      }
+      return
+    }
+    onClose()
+  }
 
   if (!entry) return null
 
@@ -104,7 +176,10 @@ export const SftpPeerTransferModal: React.FC<Props> = ({
               <select
                 value={dstServerId}
                 disabled={transferring}
-                onChange={(e) => setDstServerId(e.target.value)}
+                onChange={(e) => {
+                  setDirTouched(false)
+                  setDstServerId(e.target.value)
+                }}
                 className="ag-input py-1.5 text-xs"
               >
                 {targets.map((s) => (
@@ -121,7 +196,10 @@ export const SftpPeerTransferModal: React.FC<Props> = ({
             <input
               value={dstDir}
               disabled={transferring}
-              onChange={(e) => setDstDir(e.target.value)}
+              onChange={(e) => {
+                setDirTouched(true)
+                setDstDir(e.target.value)
+              }}
               placeholder="/tmp"
               className="ag-input py-1.5 text-xs font-mono"
             />
@@ -130,11 +208,14 @@ export const SftpPeerTransferModal: React.FC<Props> = ({
           <div className="flex justify-end gap-2 pt-1">
             <button
               type="button"
-              disabled={transferring}
-              onClick={onClose}
-              className="ag-btn-ghost text-xs py-1.5 px-3"
+              onClick={handleCancelClick}
+              className={`text-xs py-1.5 px-3 rounded-lg border transition ${
+                transferring
+                  ? 'bg-rose-500/15 hover:bg-rose-500/25 border-rose-500/35 text-rose-200 font-medium'
+                  : 'ag-btn-ghost'
+              }`}
             >
-              取消
+              {transferring ? '取消传输' : '取消'}
             </button>
             <button
               type="submit"
