@@ -8,6 +8,7 @@ import (
 var (
 	knobsMu                  sync.RWMutex
 	keepAliveProbeTimeout    = 10 * time.Second
+	tunnelKeepAliveInterval  = 30 * time.Second
 	wakeProbeTimeout         = 2500 * time.Millisecond
 	pumpBatchWindow          = 6 * time.Millisecond
 	sftpInitTimeout          = 15 * time.Second
@@ -38,6 +39,21 @@ func setKeepAliveProbeTimeout(d time.Duration) time.Duration {
 	knobsMu.Lock()
 	prev := keepAliveProbeTimeout
 	keepAliveProbeTimeout = d
+	knobsMu.Unlock()
+	return prev
+}
+
+func getTunnelKeepAliveInterval() time.Duration {
+	knobsMu.RLock()
+	d := tunnelKeepAliveInterval
+	knobsMu.RUnlock()
+	return d
+}
+
+func setTunnelKeepAliveInterval(d time.Duration) time.Duration {
+	knobsMu.Lock()
+	prev := tunnelKeepAliveInterval
+	tunnelKeepAliveInterval = d
 	knobsMu.Unlock()
 	return prev
 }
