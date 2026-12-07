@@ -14,12 +14,13 @@ interface ShortcutsPanelProps {
   compact?: boolean
   onRunShortcut: (sc: CommandShortcut, execute: boolean) => void
   onRunCommand?: (cmd: string, execute: boolean) => boolean | void | Promise<boolean | void>
+  onOpenBatch?: () => void
   onChanged: () => void
   onToast: (msg: string, type?: 'info' | 'error') => void
 }
 
 export const ShortcutsPanel: React.FC<ShortcutsPanelProps> = React.memo(({
-  shortcuts, activeSessionId, compact = false, onRunShortcut, onRunCommand, onChanged, onToast,
+  shortcuts, activeSessionId, compact = false, onRunShortcut, onRunCommand, onOpenBatch, onChanged, onToast,
 }) => {
   const [search, setSearch] = useState('')
   const [selectedCat, setSelectedCat] = useState('全部')
@@ -134,6 +135,7 @@ export const ShortcutsPanel: React.FC<ShortcutsPanelProps> = React.memo(({
         onSearchChange={setSearch}
         onSelectCat={setSelectedCat}
         onOpenTemplates={() => setTemplatesOpen(true)}
+        onOpenBatch={onOpenBatch}
         onNewShortcut={() => setEditing({ id: '', name: '', command: '', description: '', category: '常用', autoExecute: true, pinned: false })}
       />
 
