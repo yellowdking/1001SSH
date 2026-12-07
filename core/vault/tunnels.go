@@ -222,6 +222,9 @@ func (s *Store) DeleteTunnel(id string) error {
 }
 
 func tunnelNaturalKey(r models.TunnelRule) string {
+	if r.ListenPort == 0 {
+		return fmt.Sprintf("%s|%s|%s|0|%s|%d", r.ServerID, r.Mode, strings.ToLower(r.BindHost), strings.ToLower(r.TargetHost), r.TargetPort)
+	}
 	return fmt.Sprintf("%s|%s|%s|%d", r.ServerID, r.Mode, strings.ToLower(r.BindHost), r.ListenPort)
 }
 
