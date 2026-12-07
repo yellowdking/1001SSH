@@ -16,6 +16,7 @@ import { VaultPasswordSection } from '../lock/VaultPasswordSection'
 interface SettingsModalProps {
   open: boolean
   settings: AppSettings
+  settingsReloadSeq?: number
   securityInfo: VaultSecurityInfo | null
   lockState: VaultLockState | null
   activeSessionCount: number
@@ -32,6 +33,7 @@ interface SettingsModalProps {
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
   settings,
+  settingsReloadSeq = 0,
   securityInfo,
   lockState,
   activeSessionCount,
@@ -76,7 +78,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     return () => {
       cancelled = true
     }
-  }, [open, settings])
+  }, [open, settings, settingsReloadSeq])
 
   const handleVaultBusyChange = useCallback((busy: boolean) => {
     vaultBusyRef.current = busy
