@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/internal/vault"
+	"github.com/yellowdking/GravitySSH/core/vault"
 )
 
 // Compile-time verification that exported Wails signature stays intact.
