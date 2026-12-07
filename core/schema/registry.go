@@ -27,6 +27,8 @@ func serverSchema() EntitySchema {
 		intField("execTimeoutSec", "execTimeoutSeconds", 30, 5, 600),
 		strField("defaultRemotePath", "defaultRemotePath", "", false),
 		strField("startupCommand", "startupCommand", "", false),
+		boolField("tmuxAutoAttach", "tmuxAutoAttach", false),
+		strField("tmuxSessionName", "tmuxSessionName", "", false),
 		strField("notes", "notes", "", false),
 	}}
 }
@@ -79,6 +81,22 @@ func shortcutSchema() EntitySchema {
 	}}
 }
 
+func tunnelSchema() EntitySchema {
+	return EntitySchema{Entity: "Tunnel", Version: 1, Fields: []FieldSpec{
+		strField("id", "id", "", false),
+		strField("serverId", "serverId", "", true),
+		strField("name", "name", "", false),
+		enumField("mode", "mode", "local", "local", "remote", "dynamic"),
+		strField("bindHost", "bindHost", "127.0.0.1", false),
+		intField("listenPort", "listenPort", 0, 1, 65535),
+		strField("targetHost", "targetHost", "", false),
+		intField("targetPort", "targetPort", 0, 0, 65535),
+		boolField("autoStart", "autoStart", false),
+		strField("createdAt", "createdAt", "", false),
+		strField("updatedAt", "updatedAt", "", false),
+	}}
+}
+
 func syncStateSchema() EntitySchema {
 	return EntitySchema{Entity: "VaultSyncState", Version: 1, Fields: []FieldSpec{
 		{Name: "masterSeed", JSONKey: "masterSeedB64u", Type: TypeSecret, Secret: true, MergePolicy: "local"},
@@ -103,7 +121,7 @@ func DefaultFontFamily() string {
 
 // ListSchemas returns all registered entity schemas (JSON-serializable).
 func ListSchemas() []EntitySchema {
-	return []EntitySchema{serverSchema(), settingsSchema(), sshKeySchema(), shortcutSchema(), syncStateSchema()}
+	return []EntitySchema{serverSchema(), settingsSchema(), sshKeySchema(), shortcutSchema(), tunnelSchema(), syncStateSchema()}
 }
 
 // SchemasJSON is a convenience for UI/tests.
