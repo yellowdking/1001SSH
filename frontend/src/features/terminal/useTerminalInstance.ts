@@ -494,9 +494,7 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
       if (cwdPath === lastOsc7Path) return
       lastOsc7Path = cwdPath
       void api.setSessionCwd(sessionId, cwdPath).catch(() => {})
-      if (sRef.current.sftpFollowTerminal) {
-        notifyOsc7Cwd(sessionId, cwdPath)
-      }
+      notifyOsc7Cwd(sessionId, cwdPath)
     })
     const onResize = term.onResize(({ cols, rows }) => {
       sendResize(cols, rows)
