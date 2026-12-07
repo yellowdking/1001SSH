@@ -1,7 +1,9 @@
 import type {
-  AppSettings, BuiltinTemplate, DiagnosticSummary, CommandRecord, CommandShortcut, CompletionItem, HostMetrics,
-  KeyDeployResult, PresetLoadResult, ServerSaveRequest, ServerView, SessionInfo,
-  SSHCacheClearResult, SSHCacheInfo, SSHKeyMeta, UpdateCheckResult, VaultLockState, VaultSecurityInfo,
+  AppSettings, BatchExecRequest, BatchExecResult, BuiltinTemplate, CommandRecord, CommandShortcut,
+  CompletionItem, DiagnosticSummary, DockerAction, HostMetrics, KeyDeployResult, OpsSection,
+  OpsSnapshot, PresetLoadResult, ServerLatencyResult, ServerSaveRequest, ServerView, SessionInfo,
+  SSHCacheClearResult, SSHCacheInfo, SSHKeyMeta, TunnelRule, TunnelView, UpdateCheckResult,
+  VaultLockState, VaultSecurityInfo, VaultSnapshotInfo,
 } from './types'
 import { callGo, sftpApi } from './wailsSftpApi'
 import { syncApi } from './wailsSyncApi'
@@ -37,6 +39,8 @@ export const api = {
   saveServer: (req: ServerSaveRequest) => callGo<ServerView>('SaveServer', req),
   deleteServer: (id: string) => callGo<void>('DeleteServer', id),
   testServerConnection: (req: ServerSaveRequest) => callGo<string>('TestServerConnection', req),
+  probeServersLatency: (serverIds: string[] = []) =>
+    callGo<ServerLatencyResult[]>('ProbeServersLatency', serverIds),
   listSSHKeys: () => callGo<SSHKeyMeta[]>('ListSSHKeys'),
   importSSHKeyFromText: (name: string, pem: string, pass: string, comment: string) =>
     callGo<SSHKeyMeta>('ImportSSHKeyFromText', name, pem, pass, comment),
@@ -79,6 +83,27 @@ export const api = {
   getSshCacheInfo: () => callGo<SSHCacheInfo>('GetSSHCacheInfo'),
   clearSshHostCache: (host: string, port: number) => callGo<SSHCacheClearResult>('ClearSSHHostCache', host, port),
   clearAllSshCache: () => callGo<SSHCacheClearResult>('ClearAllSSHCache'),
+  listTunnels: (serverId = '') => callGo<TunnelView[]>('ListTunnels', serverId),
+  saveTunnel: (rule: TunnelRule) => callGo<TunnelView>('SaveTunnel', rule),
+  deleteTunnel: (id: string) => callGo<void>('DeleteTunnel', id),
+  startTunnel: (id: string) => callGo<TunnelView>('StartTunnel', id),
+  stopTunnel: (id: string) => callGo<void>('StopTunnel', id),
+  opsInspect: (sessionId: string, section: OpsSection = 'all') =>
+    callGo<OpsSnapshot>('OpsInspect', sessionId, section),
+  opsKillProcess: (sessionId: string, pid: number, force = false) =>
+    callGo<void>('OpsKillProcess', sessionId, pid, force),
+  opsDockerAction: (sessionId: string, containerId: string, action: DockerAction) =>
+    callGo<void>('OpsDockerAction', sessionId, containerId, action),
+  opsDockerLogs: (sessionId: string, containerId: string, tail = 120) =>
+    callGo<string>('OpsDockerLogs', sessionId, containerId, tail),
+  batchExecServers: (req: BatchExecRequest) =>
+    callGo<BatchExecResult[]>('BatchExecServers', req),
+  broadcastTerminalInput: (sessionIds: string[], data: string) =>
+    callGo<number>('BroadcastTerminalInput', sessionIds, data),
+  listVaultSnapshots: () => callGo<VaultSnapshotInfo[]>('ListVaultSnapshots'),
+  createVaultSnapshot: (reason = '') => callGo<VaultSnapshotInfo>('CreateVaultSnapshot', reason),
+  restoreVaultSnapshot: (id: string) => callGo<VaultSnapshotInfo>('RestoreVaultSnapshot', id),
+  deleteVaultSnapshot: (id: string) => callGo<void>('DeleteVaultSnapshot', id),
   onEvent: <T>(eventName: string, handler: (payload: T) => void): (() => void) => {
     if (!window.runtime?.EventsOn) return () => {}
     return window.runtime.EventsOn(eventName, (data: unknown) => handler(data as T))
