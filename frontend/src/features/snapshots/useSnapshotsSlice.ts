@@ -8,11 +8,11 @@ export function formatSnapshotTime(iso: string): string {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return iso
   const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
 
 export function formatSnapshotMeta(s: VaultSnapshotInfo): string {
-  return `${formatSnapshotTime(s.createdAt)} · 主机 ${s.serverCount} · 密钥 ${s.keyCount}`
+  return `${formatSnapshotTime(s.createdAt)} · 主机 ${s.serverCount} · 密钥 ${s.keyCount} · 快捷 ${s.shortcutCount ?? 0} · 隧道 ${s.tunnelCount ?? 0}`
 }
 
 export interface SnapshotsDeps {
