@@ -5,6 +5,7 @@ import { errMsg } from '../../shared/utils/errors'
 import type { ConfirmOptions } from '../../shared/hooks/useActionDialogs'
 import type { SidebarTab } from '../hosts/Sidebar'
 import { discardTerminalBuffer, type TerminalActions } from './terminalStream'
+import { getRegisteredSessionTracker } from './autocomplete'
 
 export interface AutocompleteToggleState {
   seq: number
@@ -160,8 +161,19 @@ export function createSessionActions(d: ActionDeps) {
     const fillText = raw.replace(/[\r\n]+$/, '')
     if (getActiveNav() !== 'servers') d.setActiveNav('servers')
     if (fillText) {
-      if (termAct.fillInput) termAct.fillInput(fillText)
-      else termAct.pasteText(fillText)
+      const isSingleLine = !/[\r\n]/.test(fillText)
+      if (termAct.fillInput) {
+        termAct.fillInput(fillText)
+      } else {
+        termAct.pasteText(fillText)
+        if (isSingleLine) {
+          const reg = getRegisteredSessionTracker(activeSid)
+          if (reg) {
+            const cur = reg.getCommittedLine()
+            reg.setCommittedLine(cur + fillText)
+          }
+        }
+      }
     }
     return true
   }
