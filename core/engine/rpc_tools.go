@@ -9,6 +9,7 @@ import (
 
 	"github.com/yellowdking/GravitySSH/core/autocomplete"
 	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/GravitySSH/core/sshclient"
 )
 
 func (e *Engine) dispatchToolsRPC(method, payloadJSON string) (any, bool, error) {
@@ -203,9 +204,12 @@ func (e *Engine) suggestCommands(input, serverID, sessionID string) ([]models.Co
 	parsed := autocomplete.ParseLine(input, cwd, homeDir)
 	if sessionID != "" && parsed.PathActive {
 		if parsed.TargetDir == cwd {
+			if len(cwdEntries) == 0 {
+				cwdEntries = sshMgr.WaitCachedDirEntries(sessionID, cwd, 120*time.Millisecond)
+			}
 			targetEntries = cwdEntries
 		} else {
-			targetEntries = sshMgr.PeekCachedDirEntries(sessionID, parsed.TargetDir)
+			targetEntries = sshMgr.WaitCachedDirEntries(sessionID, parsed.TargetDir, 120*time.Millisecond)
 		}
 	}
 
@@ -268,15 +272,7 @@ func formatShortcutFillInput(raw string) (string, error) {
 }
 
 func splitShortcutExecLines(command string) []string {
-	norm := strings.ReplaceAll(strings.ReplaceAll(command, "\r\n", "\n"), "\r", "\n")
-	var out []string
-	for _, line := range strings.Split(norm, "\n") {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		out = append(out, line)
-	}
-	return out
+	return sshclient.SplitScriptExecLines(command)
 }
 
 type sessionShortcutRunner struct {
@@ -362,7 +358,9 @@ func (r *sessionShortcutRunner) run(
 }
 
 func (r *sessionShortcutRunner) isIdle() bool {
-	r.mu.Lock()
+	if !r.mu.TryLock() {
+		return false
+	}
 	defer r.mu.Unlock()
 	if r.done != nil {
 		select {
@@ -422,20 +420,34 @@ func (e *Engine) runShortcut(sessionID, shortcutID string, execute bool) error {
 	if err != nil {
 		return err
 	}
-	target, ok := store.GetShortcut(shortcutID)
-	if !ok {
-		return errors.New("快捷命令不存在")
+	var command string
+	var isRaw bool
+	if strings.HasPrefix(shortcutID, "raw:") {
+		command = strings.TrimPrefix(shortcutID, "raw:")
+		isRaw = true
+	} else {
+		target, ok := store.GetShortcut(shortcutID)
+		if !ok {
+			return errors.New("快捷命令不存在")
+		}
+		command = target.Command
+	}
+	stopCh := sshMgr.SessionStopCh(sessionID)
+	if stopCh == nil {
+		return errors.New("会话不存在或已断开")
 	}
 	runner := e.getShortcutRunner(sessionID)
 	if err := runner.run(
 		e.bgContext().Done(),
-		sshMgr.SessionStopCh(sessionID),
-		target.Command,
+		stopCh,
+		command,
 		execute,
 		func(data string) error { return sshMgr.WriteInput(sessionID, data) },
 	); err != nil {
 		return err
 	}
-	store.IncrementShortcutUse(shortcutID)
+	if !isRaw {
+		store.IncrementShortcutUse(shortcutID)
+	}
 	return nil
 }
