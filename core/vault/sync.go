@@ -46,6 +46,8 @@ func (s *Store) ExportSyncBundle(sourceDevice string) (models.SyncBundle, error)
 	copy(shortcuts, s.data.Shortcuts)
 	templates := make([]models.BuiltinTemplate, len(s.data.Templates))
 	copy(templates, s.data.Templates)
+	tunnels := cloneTunnels(s.data.Tunnels)
+	tombstones := cloneTombstones(s.data.Tombstones)
 
 	return models.SyncBundle{
 		SchemaVersion:  1,
@@ -56,6 +58,8 @@ func (s *Store) ExportSyncBundle(sourceDevice string) (models.SyncBundle, error)
 		SSHKeys:        keys,
 		Shortcuts:      shortcuts,
 		Templates:      templates,
+		Tunnels:        tunnels,
+		Tombstones:     tombstones,
 	}, nil
 }
 
@@ -81,30 +85,38 @@ func (s *Store) ImportSyncBundle(bundle models.SyncBundle, mode string) (models.
 		return models.SyncImportSummary{}, fmt.Errorf("无效的同步模式: %s", mode)
 	}
 
+	s.autoSnapshotBeforeMutationLocked("同步导入前备份")
 	prevServers := cloneServers(s.data.Servers)
 	prevKeys := cloneSSHKeys(s.data.SSHKeys)
 	prevShortcuts := cloneShortcuts(s.data.Shortcuts)
 	prevTemplates := cloneTemplates(s.data.Templates)
+	prevTunnels := cloneTunnels(s.data.Tunnels)
+	prevTombstones := cloneTombstones(s.data.Tombstones)
 	prevSync := cloneVaultSyncState(s.data.Sync)
 	var summary models.SyncImportSummary
 	summary.Mode = mode
 
 	if mode == "overwrite" {
 		keys, keyMap, validKeyIDs := sanitizeKeysWithMap(bundle.SSHKeys)
+		servers, srvIDMap, validSrvIDs := sanitizeServersWithMapsAndIDs(bundle.Servers, s.data.Settings.DefaultKeepAliveSeconds, keyMap, validKeyIDs)
 		s.data.SSHKeys = keys
-		s.data.Servers = sanitizeServersWithMaps(bundle.Servers, s.data.Settings.DefaultKeepAliveSeconds, keyMap, validKeyIDs)
+		s.data.Servers = servers
 		s.data.Shortcuts = sanitizeShortcuts(bundle.Shortcuts)
 		s.data.Templates = sanitizeTemplates(bundle.Templates)
+		s.data.Tunnels = sanitizeTunnelsWithServerMap(bundle.Tunnels, srvIDMap, validSrvIDs)
+		s.data.Tombstones = cloneTombstones(bundle.Tombstones)
 		s.data.Sync = prevSync
 		summary.KeysAdded = len(s.data.SSHKeys)
 		summary.ServersAdded = len(s.data.Servers)
 		summary.ShortcutsAdded = len(s.data.Shortcuts)
 		summary.TemplatesAdded = len(s.data.Templates)
+		summary.TunnelsAdded = len(s.data.Tunnels)
 	} else {
 		keyMap := s.mergeSSHKeys(bundle.SSHKeys, &summary)
-		s.mergeServers(bundle.Servers, keyMap, &summary)
+		srvIDMap := s.mergeServers(bundle.Servers, keyMap, &summary)
 		s.mergeShortcuts(bundle.Shortcuts, &summary)
 		s.mergeTemplates(bundle.Templates, &summary)
+		s.mergeTunnels(bundle.Tunnels, bundle.Tombstones, srvIDMap, &summary)
 	}
 
 	if err := s.saveLocked(); err != nil {
@@ -112,8 +124,11 @@ func (s *Store) ImportSyncBundle(bundle models.SyncBundle, mode string) (models.
 		s.data.SSHKeys = prevKeys
 		s.data.Shortcuts = prevShortcuts
 		s.data.Templates = prevTemplates
+		s.data.Tunnels = prevTunnels
+		s.data.Tombstones = prevTombstones
 		s.data.Sync = prevSync
 		return models.SyncImportSummary{}, err
 	}
+	s.resetAutoSnapshotThrottleLocked()
 	return summary, nil
 }
