@@ -22,6 +22,9 @@ interface TerminalPaneProps {
   onToggleRightDrawer: (mode: 'history' | 'shortcuts') => void
   onToggleAutocomplete: () => void
   onReconnect: (serverId: string) => void
+  onOpenTunnels?: (serverId: string) => void
+  onOpenOps?: () => void
+  getBroadcastSessionIds?: () => string[]
   onRegisterTerminal?: (sessionId: string, actions: TerminalActions | null) => void
 }
 
@@ -31,7 +34,7 @@ interface PendingPaste {
 }
 
 export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
-  session, active, settings, showSftp, rightDrawer, onToggleSftp, onToggleRightDrawer, onToggleAutocomplete, onReconnect, onRegisterTerminal,
+  session, active, settings, showSftp, rightDrawer, onToggleSftp, onToggleRightDrawer, onToggleAutocomplete, onReconnect, onOpenTunnels, onOpenOps, getBroadcastSessionIds, onRegisterTerminal,
 }) => {
   const inputLineRef = useRef('')
   const focusTermRef = useRef<() => void>(() => {})
@@ -81,6 +84,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
     onOpenSearch: openSearch,
     onPasteGuard: (text, bracketedPasteActive) =>
       setPendingPaste({ text, bracketedPasteActive }),
+    getBroadcastSessionIds,
   })
   focusTermRef.current = () => termRef.current?.focus()
 
@@ -131,6 +135,8 @@ export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
         onToggleSearch={toggleSearch}
         onToggleSftp={onToggleSftp}
         onToggleRightDrawer={onToggleRightDrawer}
+        onOpenTunnels={onOpenTunnels}
+        onOpenOps={onOpenOps}
       />
       {session.status === 'error' && session.error && (
         <div
@@ -187,7 +193,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
           />
         )}
       </div>
-      <MonitorBar sessionId={session.sessionId} status={session.status} active={active} enabled={settings.monitorBarEnabled} />
+      <MonitorBar sessionId={session.sessionId} status={session.status} active={active} enabled={settings.monitorBarEnabled} onOpenOps={onOpenOps} />
       {pendingPaste && (
         <Suspense fallback={null}>
           <PasteGuardModal
