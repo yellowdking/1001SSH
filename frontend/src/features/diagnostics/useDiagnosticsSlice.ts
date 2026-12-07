@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DiagnosticEntry, DiagnosticSummary } from '../../types'
 import { api } from '../../wailsApi'
-import { errMsg } from '../../shared/utils/errors'
+import { copyToClipboard, errMsg } from '../../shared/utils/errors'
 
 export const DIAGNOSTICS_LIMIT = 50
 
@@ -12,7 +12,9 @@ export function formatDiagnosticBadge(s: DiagnosticSummary): string {
 }
 
 export function formatDiagnosticLine(e: DiagnosticEntry): string {
-  return `[${e.code}] ${e.domain}/${e.stage} (${e.durationMs}ms)`
+  const base = `[${e.code}] ${e.domain}/${e.stage} (${e.durationMs}ms)`
+  const detail = (e.detail || '').trim()
+  return detail ? `${base} · ${detail}` : base
 }
 
 export function recentDiagnostics(s: DiagnosticSummary, max = 20): DiagnosticEntry[] {
@@ -51,7 +53,9 @@ const defaultDeps: DiagnosticsDeps = {
   get: (limit) => api.getDiagnostics(limit),
   exportText: (limit) => api.exportDiagnostics(limit),
   clear: () => api.clearDiagnostics(),
-  copy: (text) => navigator.clipboard.writeText(text),
+  copy: async (text) => {
+    await copyToClipboard(text)
+  },
 }
 
 export function useDiagnosticsSlice(onToast: (text: string, type?: 'info' | 'error') => void) {
