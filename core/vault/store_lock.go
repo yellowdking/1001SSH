@@ -25,6 +25,8 @@ func clearVaultDataSecrets(d *models.VaultData) {
 	clear(d.Tunnels)
 	clear(d.Tombstones)
 	clear(d.History)
+	clear(d.SetipProfiles)
+	clear(d.SetipCombos)
 	d.Servers = []models.ServerConfig{}
 	d.SSHKeys = []models.SSHKeyRecord{}
 	d.Shortcuts = []models.CommandShortcut{}
@@ -32,7 +34,10 @@ func clearVaultDataSecrets(d *models.VaultData) {
 	d.Tunnels = []models.TunnelRule{}
 	d.Tombstones = nil
 	d.History = []models.CommandRecord{}
+	d.SetipProfiles = map[string]models.SetipServerConfig{}
+	d.SetipCombos = []models.SetipComboPreset{}
 	d.Settings.SyncRelayURL = ""
+	d.Settings.AppProxyPassword = ""
 
 	d.Sync.MasterSeedB64U = ""
 	d.Sync.DeviceID = ""
