@@ -19,6 +19,7 @@ type AppSettings struct {
 	CheckUpdatesOnStartup   bool   `json:"checkUpdatesOnStartup"`
 	SyncRelayURL            string `json:"syncRelayUrl,omitempty"`
 	ScrollbackLines         int    `json:"scrollbackLines"`
+	AutoLockMinutes         int    `json:"autoLockMinutes"`
 }
 
 func DefaultSettings() AppSettings {
@@ -73,4 +74,6 @@ type VaultSecurityInfo struct {
 	KeyCount      int    `json:"keyCount"`
 	ShortcutCount int    `json:"shortcutCount"`
 	ServerCount   int    `json:"serverCount"`
+	TemplateCount int    `json:"templateCount"`
+	TunnelCount   int    `json:"tunnelCount"`
 }
