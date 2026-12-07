@@ -347,10 +347,10 @@ func TestV222CompoundL1TildePathTriggersCompleteAlphabetContextAndContainers(t *
 		}
 	}
 
-	// 2. ~ -> ~/ completion (source "dir", description "主目录", score 880) & cd ~/... resolution
+	// 2. ~ -> ~/ completion (source "dir", description "主目录", score 900) & cd ~/... resolution
 	tildeItems := SuggestWithContext(SuggestRequest{Input: "cd ~", CWD: "/srv", HomeDir: "/home/ops", Limit: 5})
 	if len(tildeItems) == 0 || tildeItems[0].Command != "~/" || tildeItems[0].InsertText != "cd ~/" ||
-		tildeItems[0].Source != "dir" || tildeItems[0].Description != "主目录" || tildeItems[0].Score != 880 {
+		tildeItems[0].Source != "dir" || tildeItems[0].Description != "主目录" || tildeItems[0].Score != 900 {
 		t.Fatalf("expected ~ -> ~/ completion, got %+v", tildeItems)
 	}
 	homeEntries := []models.SFTPFileEntry{
