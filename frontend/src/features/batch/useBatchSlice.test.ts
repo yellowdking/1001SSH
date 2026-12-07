@@ -61,6 +61,9 @@ describe('batch slice', () => {
     ).toBe('成功 42ms')
     expect(
       formatBatchResultBadge({ serverId: '2', serverName: 'B', host: '2.2.2.2', ok: false, exitCode: 1, durationMs: 120, output: '', error: 'err' })
+    ).toBe('失败 (1)')
+    expect(
+      formatBatchResultBadge({ serverId: '3', serverName: 'C', host: '3.3.3.3', ok: false, exitCode: 0, durationMs: 50, output: '', error: 'timeout' })
     ).toBe('失败')
 
     expect(getBroadcastTargetIds([sess('a')], true)).toEqual([])
