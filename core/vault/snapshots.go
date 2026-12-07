@@ -183,6 +183,8 @@ func (s *Store) createSnapshotLocked(reason string) (models.VaultSnapshotInfo, e
 		ServerCount:   len(s.data.Servers),
 		KeyCount:      len(s.data.SSHKeys),
 		ShortcutCount: len(s.data.Shortcuts),
+		TemplateCount: len(s.data.Templates),
+		TunnelCount:   len(s.data.Tunnels),
 	}, nil
 }
 
@@ -221,6 +223,8 @@ func (s *Store) readSnapshotFileLocked(snapPath, fallbackID string, sizeBytes in
 		ServerCount:   len(env.Servers),
 		KeyCount:      len(env.SSHKeys),
 		ShortcutCount: len(env.Shortcuts),
+		TemplateCount: len(env.Templates),
+		TunnelCount:   len(env.Tunnels),
 	}
 	return env, info, nil
 }
@@ -371,10 +375,50 @@ func (s *Store) RestoreSnapshot(id string) (models.VaultSnapshotInfo, error) {
 		_, _ = s.createSnapshotLocked("恢复前备份")
 	}
 
+	liveSync := cloneVaultSyncState(s.data.Sync)
+	liveRelayURL := strings.TrimSpace(s.data.Settings.SyncRelayURL)
+
 	restored := env.VaultData
+	restoredRawRelayURL := strings.TrimSpace(restored.Settings.SyncRelayURL)
 	normalizeVault(&restored)
-	if s.data.Sync.ReplayWatermarkTS > restored.Sync.ReplayWatermarkTS {
-		restored.Sync.ReplayWatermarkTS = s.data.Sync.ReplayWatermarkTS
+	if !syncStateEmpty(liveSync) {
+		mergedSync := liveSync
+		if mergedSync.MasterSeedB64U == "" && restored.Sync.MasterSeedB64U != "" {
+			mergedSync.MasterSeedB64U = restored.Sync.MasterSeedB64U
+		}
+		if mergedSync.DeviceID == "" && restored.Sync.DeviceID != "" {
+			mergedSync.DeviceID = restored.Sync.DeviceID
+		}
+		if mergedSync.DeviceName == "" && restored.Sync.DeviceName != "" {
+			mergedSync.DeviceName = restored.Sync.DeviceName
+		}
+		if mergedSync.LocalLabel == "" && restored.Sync.LocalLabel != "" {
+			mergedSync.LocalLabel = restored.Sync.LocalLabel
+		}
+		if !mergedSync.OfficialRelayUnlocked && restored.Sync.OfficialRelayUnlocked {
+			mergedSync.OfficialRelayUnlocked = true
+		}
+		if mergedSync.CustomRelay == nil && !mergedSync.OfficialRelayUnlocked && restored.Sync.CustomRelay != nil {
+			mergedSync.CustomRelay = cloneRelayProfilePtr(restored.Sync.CustomRelay)
+		}
+		for devID, card := range restored.Sync.Devices {
+			if _, exists := mergedSync.Devices[devID]; !exists {
+				mergedSync.Devices[devID] = card
+			}
+		}
+		for msgID, seen := range restored.Sync.SeenMsgs {
+			if _, exists := mergedSync.SeenMsgs[msgID]; !exists {
+				mergedSync.SeenMsgs[msgID] = seen
+			}
+		}
+		mergedSync.ReplayWatermarkTS = max(liveSync.ReplayWatermarkTS, restored.Sync.ReplayWatermarkTS)
+		normalizeSyncState(&mergedSync)
+		restored.Sync = mergedSync
+	} else if liveSync.ReplayWatermarkTS > restored.Sync.ReplayWatermarkTS {
+		restored.Sync.ReplayWatermarkTS = liveSync.ReplayWatermarkTS
+	}
+	if liveRelayURL != "" && restoredRawRelayURL == "" && restored.Settings.SyncRelayURL == "" {
+		restored.Settings.SyncRelayURL = liveRelayURL
 	}
 
 	prev := cloneVaultData(s.data)
