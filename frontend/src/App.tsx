@@ -1,21 +1,22 @@
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import type { ServerView } from './types'
-import { useAppData } from './hooks/useAppData'
-import { useLayoutState } from './hooks/useLayoutState'
-import { createSessionActions, type AutocompleteToggleState } from './hooks/useSessionActions'
-import type { TerminalActions } from './hooks/terminalStream'
-import { useActionDialogs } from './hooks/useActionDialogs'
-import { Sidebar, type SidebarTab } from './components/Sidebar'
-import { HistoryPanel } from './components/HistoryPanel'
-import { ShortcutsPanel } from './components/ShortcutsPanel'
-import { WelcomeView } from './components/WelcomeView'
-import { SessionTabsBar } from './components/SessionTabsBar'
-import { SessionWorkspace } from './components/SessionWorkspace'
-import { VaultLockScreen } from './components/VaultLockScreen'
-import { AppOverlays } from './components/AppOverlays'
-import { ResizeHandle } from './components/ResizeHandle'
+import { useAppData } from './shared/hooks/useAppData'
+import { useLayoutState } from './shared/hooks/useLayoutState'
+import { useActionDialogs } from './shared/hooks/useActionDialogs'
+import { useSettingsShortcut, useWorkspaceLayout } from './shared/hooks/useWorkspaceLayout'
+import { useTerminalController } from './features/terminal/useTerminalController'
+import { useSyncSlice } from './features/sync/useSyncSlice'
+import { Sidebar, type SidebarTab } from './features/hosts/Sidebar'
+import { HistoryPanel } from './features/tools/HistoryPanel'
+import { ShortcutsPanel } from './features/tools/ShortcutsPanel'
+import { WelcomeView } from './shared/WelcomeView'
+import { SessionTabsBar } from './features/terminal/SessionTabsBar'
+import { SessionWorkspace } from './features/terminal/SessionWorkspace'
+import { VaultLockScreen } from './features/lock/VaultLockScreen'
+import { AppOverlays } from './shared/AppOverlays'
+import { ResizeHandle } from './shared/ResizeHandle'
 
-const KeyVaultView = lazy(() => import('./components/KeyVaultView').then((m) => ({ default: m.KeyVaultView })))
+const KeyVaultView = lazy(() => import('./features/keys/KeyVaultView').then((m) => ({ default: m.KeyVaultView })))
 
 export default function App() {
   const [nav, setNav] = useState<SidebarTab>('servers')
@@ -23,10 +24,8 @@ export default function App() {
   const [srvM, setSrvM] = useState(false)
   const [editS, setEditS] = useState<ServerView | null>(null)
   const [cfgM, setCfgM] = useState(false)
-  const [syncM, setSyncM] = useState(false)
+  const { syncOpen: syncM, openSync: handleOpenSync, closeSync: handleCloseSync } = useSyncSlice()
   const [toast, setToast] = useState<{ text: string; type: 'info' | 'error' } | null>(null)
-  const wsRef = useRef<HTMLDivElement | null>(null)
-  const drawerRef = useRef<HTMLDivElement | null>(null)
 
   const notify = useCallback((text: string, type: 'info' | 'error' = 'info') => setToast({ text, type }), [])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3600); return () => clearTimeout(t) }, [toast])
@@ -40,110 +39,17 @@ export default function App() {
     setActiveSessionId, setSessions, setSftpOpenBySession, setShortcuts, setSettings,
     closedSessionIdsRef, lockState,
   } = data
+  const locked = Boolean(lockState?.locked)
 
-  useEffect(() => {
-    if (lockState?.locked) {
-      setCfgM(false)
-      setSrvM(false)
-      setSyncM(false)
-      return
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return
-      if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key === ',') {
-        if (document.querySelector('[role="dialog"]')) return
-        e.preventDefault()
-        setCfgM(true)
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [lockState?.locked])
+  useSettingsShortcut(locked, () => setCfgM(true), () => { setCfgM(false); setSrvM(false); handleCloseSync() })
+  const { wsRef, drawerRef, previewSftpWidth, commitSftpWidth, previewDrawerWidth, commitDrawerWidth } =
+    useWorkspaceLayout(lay, [drw, nav, sessions.length], locked)
 
-  useLayoutEffect(() => {
-    wsRef.current?.style.setProperty('--gssh-sftp-width', `${lay.sftpWidth}px`)
-  }, [lay.sftpWidth, lockState?.locked])
-
-  useLayoutEffect(() => {
-    if (drawerRef.current) drawerRef.current.style.width = `${lay.drawerWidth}px`
-  }, [lay.drawerWidth, drw, nav, sessions.length, lockState?.locked])
-
-  const navRef = useRef(nav)
-  navRef.current = nav
-  const sidRef = useRef(sid)
-  sidRef.current = sid
-  const drwRef = useRef(drw)
-  drwRef.current = drw
-  const sessionsRef = useRef(sessions)
-  sessionsRef.current = sessions
-  const serversRef = useRef(servers)
-  serversRef.current = servers
-  const settingsRef = useRef(settings)
-  settingsRef.current = settings
-  const autocompleteToggleStateRef = useRef<AutocompleteToggleState>({
-    seq: 0,
-    lastConfirmedSeq: 0,
-    inFlight: 0,
-    confirmedEnabled: settings.autocompleteEnabled,
+  const { act, registerTerminalActions, handleToggleAutocomplete, reconnect: reconn } = useTerminalController({
+    nav, setNav, activeSessionId: sid, setActiveSessionId, drawer: drw, sessions, servers, settings, setSettings,
+    setSessions, setSftpOpenBySession, setShortcuts, closedSessionIdsRef, reloadServers, confirm, notify,
+    estimateInitialPty: lay.estimateInitialPty, wsRef,
   })
-  if (autocompleteToggleStateRef.current.inFlight === 0) {
-    autocompleteToggleStateRef.current.confirmedEnabled = settings.autocompleteEnabled
-  }
-  const terminalActionsRef = useRef<Map<string, TerminalActions>>(new Map())
-
-  const registerTerminalActions = useCallback((sessionId: string, actions: TerminalActions | null) => {
-    if (actions) terminalActionsRef.current.set(sessionId, actions)
-    else terminalActionsRef.current.delete(sessionId)
-  }, [])
-
-  const estimatePty = useCallback(
-    () =>
-      lay.estimateInitialPty(
-        wsRef.current,
-        settingsRef.current.terminalFontSize,
-        settingsRef.current.autoOpenSftp,
-        drwRef.current !== 'none'
-      ),
-    [lay.estimateInitialPty]
-  )
-
-  const act = useMemo(
-    () =>
-      createSessionActions({
-        activeNav: navRef.current,
-        activeNavRef: navRef,
-        setActiveNav: setNav,
-        activeSessionId: sidRef.current,
-        activeSessionIdRef: sidRef,
-        setActiveSessionId,
-        sessionsRef,
-        closedSessionIdsRef,
-        terminalActionsRef,
-        setSessions,
-        setSftpOpenBySession,
-        setShortcuts,
-        settings: settingsRef.current,
-        settingsRef,
-        autocompleteToggleStateRef,
-        setSettings,
-        reloadServers,
-        confirm,
-        showToast: notify,
-        estimatePty,
-      }),
-    [
-      setActiveSessionId,
-      closedSessionIdsRef,
-      setSessions,
-      setSftpOpenBySession,
-      setShortcuts,
-      setSettings,
-      reloadServers,
-      confirm,
-      notify,
-      estimatePty,
-    ]
-  )
 
   const reload = useCallback(() => { void loadAll() }, [loadAll])
   const handleServersReload = useCallback(() => { void reloadServers() }, [reloadServers])
@@ -155,33 +61,8 @@ export default function App() {
   }, [reloadKeys, reloadServers])
   const toggleSftp = useCallback((id: string) => setSftpOpenBySession((p) => ({ ...p, [id]: !p[id] })), [setSftpOpenBySession])
   const toggleRightDrawer = useCallback((m: 'history' | 'shortcuts') => setDrw((p) => (p === m ? 'none' : m)), [])
-  const handleToggleAutocomplete = useCallback(() => { void act.handleToggleAutocomplete() }, [act])
-  const reconn = useCallback((id: string) => {
-    const t = serversRef.current.find((s) => s.id === id)
-    if (t) void act.handleConnectServer(t)
-    else notify('该服务器已被删除，无法重新连接', 'error')
-  }, [act, notify])
-
-  const previewSftpWidth = useCallback((w: number) => {
-    wsRef.current?.style.setProperty('--gssh-sftp-width', `${w}px`)
-  }, [])
-  const commitSftpWidth = useCallback((w: number) => {
-    wsRef.current?.style.setProperty('--gssh-sftp-width', `${w}px`)
-    lay.commitSftpWidth(w)
-  }, [lay.commitSftpWidth])
-
-  const previewDrawerWidth = useCallback((w: number) => {
-    if (drawerRef.current) drawerRef.current.style.width = `${w}px`
-  }, [])
-  const commitDrawerWidth = useCallback((w: number) => {
-    if (drawerRef.current) drawerRef.current.style.width = `${w}px`
-    lay.commitDrawerWidth(w)
-  }, [lay.commitDrawerWidth])
-
   const addSrv = useCallback(() => { setEditS(null); setSrvM(true) }, [])
   const handleEditServer = useCallback((s: ServerView) => { setEditS(s); setSrvM(true) }, [])
-  const handleOpenSync = useCallback(() => setSyncM(true), [])
-  const handleCloseSync = useCallback(() => setSyncM(false), [])
   const handleOpenSettings = useCallback(() => setCfgM(true), [])
   const handleCloseSettings = useCallback(() => setCfgM(false), [])
   const handleCloseServerModal = useCallback(() => setSrvM(false), [])
