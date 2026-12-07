@@ -11,6 +11,14 @@ func wordSet(s string) map[string]bool {
 	return m
 }
 
+func wordSetSlice(items ...string) map[string]bool {
+	m := make(map[string]bool, len(items))
+	for _, s := range items {
+		m[s] = true
+	}
+	return m
+}
+
 func parseSpecs(raw string) []SubcmdSpec {
 	parts := strings.Split(raw, ";")
 	out := make([]SubcmdSpec, 0, len(parts))
@@ -45,7 +53,8 @@ var (
 		"journalctl":          parseSpecs("-u :指定服务;-xe:最新错误;-f:实时跟踪;--since :起始时间;--no-pager:不分页;-n 100:近100行"),
 		"systemctl":           parseSpecs("--now:立即生效;--failed:失败单元;--type=service:仅服务;--no-pager:不分页"),
 		"rsync":               parseSpecs("-avzP :归档进度;--delete :删除多余;--exclude=:排除路径;--dry-run:模拟演练"),
-		"chmod":               parseSpecs("-R :递归修改"),
+		"chmod":               parseSpecs("-R :递归修改;+x :添加执行"),
+		"tail":                parseSpecs("-f:实时跟踪;-f -n 100 :实时100行;-n 50 :末尾50行"),
 		"kubectl":             parseSpecs("-A:全部命名空间;-n :指定命名空间;-o wide:宽表输出;-f :清单文件"),
 		"ss":                  parseSpecs("-tulpn:监听端口;-antp:全部TCP;-s:连接统计"),
 		"nginx":               parseSpecs("-t:校验语法;-s reload:平滑重载"),
@@ -54,7 +63,7 @@ var (
 )
 
 func MatchFlags(eff []string, curTok string) []SubcmdSpec {
-	if len(eff) == 0 || !strings.HasPrefix(curTok, "-") || strings.Contains(curTok, "/") {
+	if len(eff) == 0 || (!strings.HasPrefix(curTok, "-") && !strings.HasPrefix(curTok, "+")) || strings.Contains(curTok, "/") {
 		return nil
 	}
 	prior := eff
