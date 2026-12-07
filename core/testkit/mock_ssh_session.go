@@ -37,8 +37,14 @@ func (s *MockSSHServer) handleSession(ch ssh.Channel, reqs <-chan *ssh.Request) 
 		case "exec":
 			var p struct{ Cmd string }
 			_ = ssh.Unmarshal(r.Payload, &p)
+			s.logExec(p.Cmd)
 			if r.WantReply {
 				_ = r.Reply(true, nil)
+			}
+			if pty && strings.Contains(p.Cmd, "tmux new-session") {
+				s.logCmd(p.Cmd)
+				s.runShell(ch, pty)
+				return
 			}
 			code := s.runExec(ch, p.Cmd)
 			_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Code uint32 }{uint32(code)}))
@@ -155,6 +161,10 @@ func (s *MockSSHServer) runExec(ch ssh.Channel, cmd string) int {
 		return 0
 	case strings.Contains(cmd, "authorized_keys"):
 		return s.emulateAuthorizedKeys(ch, cmd)
+	default:
+		if handled, code := s.emulateOpsOrBatchExec(ch, cmd); handled {
+			return code
+		}
 	}
 	_, _ = io.WriteString(ch.Stderr(), "mock: unsupported command\n")
 	return 127
