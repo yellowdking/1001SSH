@@ -3,7 +3,7 @@ import {
   Check, CheckCircle2, Clock, Copy, KeyRound, Loader2,
   QrCode, RefreshCw, ShieldAlert, Trash2,
 } from 'lucide-react'
-import type { SyncRelayStatus } from '../../syncTypes'
+import type { SyncOverview, SyncRelayStatus } from '../../syncTypes'
 import { useCopyFeedback } from '../../shared/hooks/useCopyFeedback'
 import { fmtSec, useSyncCountdown } from './useSyncCountdown'
 import { useSyncFlow } from './useSyncFlow'
@@ -15,11 +15,12 @@ import { SyncSasPrompt } from './SyncSasPrompt'
 
 interface Props {
   relay: SyncRelayStatus | null
+  overview?: SyncOverview | null
   onBusyChange?: (busy: boolean) => void
   onToast: (msg: string, type?: 'info' | 'error') => void
 }
 
-export const SyncSendTab: React.FC<Props> = ({ relay, onBusyChange, onToast }) => {
+export const SyncSendTab: React.FC<Props> = ({ relay, overview, onBusyChange, onToast }) => {
   const [sendMode, setSendMode] = useState<1 | 2>(1)
   const [includeRelay, setIncludeRelay] = useState(true)
 
@@ -55,8 +56,30 @@ export const SyncSendTab: React.FC<Props> = ({ relay, onBusyChange, onToast }) =
   }
 
   if (!flow.session) {
+    const hasLocalOverviewCounts =
+      overview?.serverCount !== undefined ||
+      overview?.keyCount !== undefined ||
+      overview?.shortcutCount !== undefined ||
+      overview?.tunnelCount !== undefined
+
     return (
       <div className="space-y-4">
+        {hasLocalOverviewCounts && (
+          <div className="grid grid-cols-5 gap-1.5 text-center">
+            {[
+              ['主机', overview?.serverCount ?? 0],
+              ['密钥', overview?.keyCount ?? 0],
+              ['快捷', overview?.shortcutCount ?? 0],
+              ['模板', overview?.templateCount ?? 0],
+              ['隧道', overview?.tunnelCount ?? 0],
+            ].map(([k, v]) => (
+              <div key={String(k)} className="rounded-lg bg-[#0d111a] border border-ag-border py-1.5 px-1">
+                <div className="text-sm font-semibold text-ag-text font-mono">{v}</div>
+                <div className="text-[10px] text-ag-muted">{k}</div>
+              </div>
+            ))}
+          </div>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <button
             type="button"
@@ -140,7 +163,9 @@ export const SyncSendTab: React.FC<Props> = ({ relay, onBusyChange, onToast }) =
     sess.serverCount !== undefined ||
     sess.keyCount !== undefined ||
     sess.shortcutCount !== undefined ||
-    sess.templateCount !== undefined
+    sess.templateCount !== undefined ||
+    sess.tunnelCount !== undefined ||
+    overview?.tunnelCount !== undefined
 
   return (
     <div className="space-y-4">
@@ -187,12 +212,13 @@ export const SyncSendTab: React.FC<Props> = ({ relay, onBusyChange, onToast }) =
           </div>
 
           {hasCounts && (
-            <div className="grid grid-cols-4 gap-1.5 pt-1 text-center">
+            <div className="grid grid-cols-5 gap-1.5 pt-1 text-center">
               {[
-                ['主机', sess.serverCount ?? 0],
-                ['密钥', sess.keyCount ?? 0],
-                ['快捷', sess.shortcutCount ?? 0],
-                ['模板', sess.templateCount ?? 0],
+                ['主机', sess.serverCount ?? overview?.serverCount ?? 0],
+                ['密钥', sess.keyCount ?? overview?.keyCount ?? 0],
+                ['快捷', sess.shortcutCount ?? overview?.shortcutCount ?? 0],
+                ['模板', sess.templateCount ?? overview?.templateCount ?? 0],
+                ['隧道', sess.tunnelCount ?? overview?.tunnelCount ?? 0],
               ].map(([k, v]) => (
                 <div key={String(k)} className="rounded-lg bg-ag-panel border border-ag-border py-1.5 px-1">
                   <div className="text-sm font-semibold text-ag-text font-mono">{v}</div>
