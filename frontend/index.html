@@ -1,11 +1,26 @@
 <!doctype html>
-<html lang="zh-CN" class="dark">
+<html lang="zh-CN" class="dark" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>GravitySSH</title>
+    <script>
+      (function () {
+        try {
+          var raw = (localStorage.getItem('gssh-theme') || 'dark').trim().toLowerCase();
+          var valid = { dark: 1, minimal_light: 1, apple_glass: 1, celadon_jade: 1 };
+          var t = valid[raw] ? raw : 'dark';
+          var isLight = t === 'minimal_light' || t === 'celadon_jade';
+          var root = document.documentElement;
+          root.dataset.theme = t;
+          root.classList.toggle('dark', !isLight);
+          root.classList.toggle('light', isLight);
+          root.style.colorScheme = isLight ? 'light' : 'dark';
+        } catch (_e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-ag-bg text-ag-text antialiased selection:bg-indigo-500/30 selection:text-indigo-200 overflow-hidden">
+  <body class="bg-ag-bg text-ag-text antialiased overflow-hidden">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
