@@ -316,3 +316,179 @@ func TestPathQualifiedCommandsAndHistoryASCIIFoldFastPath(t *testing.T) {
 		t.Fatalf("expected UTF-8 chained history match, got %+v", utf8Res)
 	}
 }
+
+func TestV222CompoundL1TildePathTriggersCompleteAlphabetContextAndContainers(t *testing.T) {
+	// 1. 2+ char compound root + top L1 predictions (sy, do, gi, ku, tm, uf, ap, ng, pm, jo)
+	compoundCases := []struct {
+		query    string
+		wantCmds []string
+	}{
+		{"sy", []string{"systemctl", "systemctl status", "systemctl restart"}},
+		{"do", []string{"docker", "docker ps -a", "docker compose"}},
+		{"gi", []string{"git", "git status"}},
+		{"ku", []string{"kubectl", "kubectl get pods -A"}},
+		{"tm", []string{"tmux", "tmux attach -t"}},
+		{"uf", []string{"ufw", "ufw status"}},
+		{"ap", []string{"apt", "apt-get", "apk", "apt update && apt upgrade -y"}},
+		{"ng", []string{"nginx", "nginx -t", "nginx -s reload"}},
+		{"pm", []string{"pm2", "pm2 list"}},
+		{"jo", []string{"journalctl", "journalctl -xeu"}},
+	}
+	for _, tc := range compoundCases {
+		got := SuggestWithContext(SuggestRequest{Input: tc.query, Limit: 8})
+		seen := map[string]bool{}
+		for _, it := range got {
+			seen[it.Command] = true
+		}
+		for _, w := range tc.wantCmds {
+			if !seen[w] {
+				t.Fatalf("query %q missing expected compound/root prediction %q; got %+v", tc.query, w, got)
+			}
+		}
+	}
+
+	// 2. ~ -> ~/ completion (source "dir", description "主目录", score 880) & cd ~/... resolution
+	tildeItems := SuggestWithContext(SuggestRequest{Input: "cd ~", CWD: "/srv", HomeDir: "/home/ops", Limit: 5})
+	if len(tildeItems) == 0 || tildeItems[0].Command != "~/" || tildeItems[0].InsertText != "cd ~/" ||
+		tildeItems[0].Source != "dir" || tildeItems[0].Description != "主目录" || tildeItems[0].Score != 880 {
+		t.Fatalf("expected ~ -> ~/ completion, got %+v", tildeItems)
+	}
+	homeEntries := []models.SFTPFileEntry{
+		{Name: "projects", IsDir: true},
+		{Name: "notes.txt", IsDir: false, Size: 64},
+	}
+	cdHome := SuggestWithContext(SuggestRequest{
+		Input: "cd ~/p", CWD: "/srv", HomeDir: "/home/ops", TargetEntries: homeEntries, Limit: 5,
+	})
+	if len(cdHome) != 1 || cdHome[0].InsertText != "cd ~/projects/" {
+		t.Fatalf("expected cd ~/p -> cd ~/projects/, got %+v", cdHome)
+	}
+
+	// 3. Subcommand file/path triggers (git add, git diff, git checkout, git rm, docker cp, docker build,
+	// kubectl apply -f, pm2 start, apt install ./, tar -xzf, chmod +x, chown, scp, rsync)
+	cwdFiles := []models.SFTPFileEntry{
+		{Name: "deploy.sh", Size: 512},
+		{Name: "app.yaml", Size: 256},
+		{Name: "bundle.tar.gz", Size: 10240},
+		{Name: "pkg.deb", Size: 20480},
+		{Name: "src", IsDir: true},
+	}
+	pathQueries := []string{
+		"git add ",
+		"git diff ",
+		"git checkout ",
+		"git rm ",
+		"docker cp ",
+		"docker build ",
+		"kubectl apply -f ",
+		"pm2 start ",
+		"apt install ./",
+		"tar -xzf ",
+		"chmod +x ",
+		"chown root:root ",
+		"scp ",
+		"rsync -avzP ",
+	}
+	for _, pq := range pathQueries {
+		p := ParseLine(pq, "/srv", "/home/ops")
+		if !p.PathActive {
+			t.Fatalf("expected PathActive=true for %q, got %+v", pq, p)
+		}
+		res := SuggestWithContext(SuggestRequest{
+			Input: pq, CWD: "/srv", HomeDir: "/home/ops", CWDEntries: cwdFiles, TargetEntries: cwdFiles, Limit: 8,
+		})
+		hasFileOrDir := false
+		for _, it := range res {
+			if it.Source == "file" || it.Source == "dir" {
+				hasFileOrDir = true
+				break
+			}
+		}
+		if !hasFileOrDir {
+			t.Fatalf("expected file/dir candidates for %q, got %+v", pq, res)
+		}
+	}
+
+	// 4. Folder context: Dockerfile.prod triggers HasDockerfile, package.json boosts pm2 list / pm2 logs
+	dfEntries := []models.SFTPFileEntry{{Name: "Dockerfile.prod", Size: 420}, {Name: "package.json", Size: 300}}
+	sig := ScanFolderSignals(dfEntries, "/srv/app")
+	if sig&HasDockerfile == 0 || sig&HasNode == 0 {
+		t.Fatalf("expected HasDockerfile and HasNode from Dockerfile.prod + package.json, got %v", sig)
+	}
+	pm2Sub := SuggestWithContext(SuggestRequest{Input: "pm2 ", CWD: "/srv/app", CWDEntries: dfEntries, Limit: 5})
+	if len(pm2Sub) < 2 || pm2Sub[0].Command != "list" || pm2Sub[0].Score <= 560 {
+		t.Fatalf("expected pm2 list boosted in Node directory, got %+v", pm2Sub)
+	}
+	dfSub := SuggestWithContext(SuggestRequest{Input: "docker b", CWD: "/srv/app", CWDEntries: dfEntries, Limit: 5})
+	if len(dfSub) == 0 || dfSub[0].Command != "build -t" || dfSub[0].Score <= 560 {
+		t.Fatalf("expected docker build -t boosted for Dockerfile.prod, got %+v", dfSub)
+	}
+
+	// 5. Restored subcommands & flags: tail (-f -n 100, -n 50), docker ps, docker compose pull && docker compose up -d,
+	// apk update && apk upgrade, chmod +x
+	tailSub := sq("tail ")
+	if len(tailSub) < 2 || tailSub[0].Command != "-f -n 100" || tailSub[0].InsertText != "tail -f -n 100 " || tailSub[1].Command != "-n 50" {
+		t.Fatalf("expected restored tail subcommands, got %+v", tailSub)
+	}
+	dcAll := SuggestWithContext(SuggestRequest{Input: "docker compose p", Limit: 8})
+	sawRollout := false
+	for _, it := range dcAll {
+		if it.Command == "pull && docker compose up -d" {
+			sawRollout = true
+		}
+	}
+	if !sawRollout {
+		t.Fatalf("expected docker compose pull && docker compose up -d, got %+v", dcAll)
+	}
+	apkAll := SuggestWithContext(SuggestRequest{Input: "apk up", Limit: 8})
+	sawApkCombo := false
+	for _, it := range apkAll {
+		if it.Command == "update && apk upgrade" {
+			sawApkCombo = true
+		}
+	}
+	if !sawApkCombo {
+		t.Fatalf("expected apk update && apk upgrade, got %+v", apkAll)
+	}
+	chmodPlus := sq("chmod +")
+	if len(chmodPlus) == 0 || chmodPlus[0].Command != "+x" || chmodPlus[0].InsertText != "chmod +x " {
+		t.Fatalf("expected chmod + -> +x, got %+v", chmodPlus)
+	}
+
+	// 6. Complete 1-char RootCommandList coverage across everyday SSH alphabet letters
+	for _, letter := range []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "p", "r", "s", "t", "u", "v", "w", "x", "y", "z"} {
+		res := sq(letter)
+		if len(res) == 0 {
+			t.Fatalf("1-char query %q returned 0 results!", letter)
+		}
+	}
+
+	// 7. Live Cached Container Name Suggestions
+	containers := []string{"web-nginx", "redis-cache", "postgres-db"}
+	for _, cq := range []struct {
+		in       string
+		wantIns0 string
+	}{
+		{"docker logs ", "docker logs web-nginx"},
+		{"docker logs -f --tail 100 r", "docker logs -f --tail 100 redis-cache"},
+		{"docker exec -it ", "docker exec -it web-nginx "},
+		{"docker exec -it p", "docker exec -it postgres-db "},
+		{"docker restart ", "docker restart web-nginx"},
+		{"docker stop r", "docker stop redis-cache"},
+		{"docker start ", "docker start web-nginx"},
+		{"docker inspect ", "docker inspect web-nginx"},
+		{"docker rm -f ", "docker rm -f web-nginx"},
+	} {
+		got := SuggestWithContext(SuggestRequest{Input: cq.in, ContainerNames: containers, Limit: 5})
+		if len(got) == 0 || got[0].InsertText != cq.wantIns0 {
+			t.Fatalf("container completion for %q: got %+v, want top InsertText %q", cq.in, got, cq.wantIns0)
+		}
+	}
+	// After container name in `docker exec -it web-nginx `, must NOT suggest another container name as inner command!
+	afterExecContainer := SuggestWithContext(SuggestRequest{Input: "docker exec -it web-nginx ", ContainerNames: containers, Limit: 5})
+	for _, it := range afterExecContainer {
+		if it.Category == "容器" {
+			t.Fatalf("unexpected container suggestion after container already chosen in docker exec: %+v", it)
+		}
+	}
+}
