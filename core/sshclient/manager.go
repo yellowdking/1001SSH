@@ -87,6 +87,7 @@ type sessionState struct {
 	rttProbeInFlight      atomic.Bool
 	sshSameFSChecked      bool
 	sshSameFS             bool
+	cachedContainerNames  []string
 	bgWg                  sync.WaitGroup
 }
 
@@ -314,6 +315,7 @@ func (m *Manager) Connect(ctx context.Context, serverID string, cols, rows int) 
 	sess.recorder.SetOSC7Handler(func(cwd string) {
 		m.handleOSC7CWD(sess, cwd)
 	})
+	sess.recorder.SetTmuxMode(srv.TmuxAutoAttach)
 
 	infoSnap := sess.info
 	m.mu.Lock()
