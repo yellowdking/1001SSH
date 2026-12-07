@@ -1,25 +1,34 @@
 package models
 
-import "runtime"
+import (
+	"runtime"
+	"strings"
+)
 
 type AppSettings struct {
-	AutocompleteEnabled     bool   `json:"autocompleteEnabled"`
-	AutocompleteFromHistory bool   `json:"autocompleteFromHistory"`
-	AutoOpenSFTP            bool   `json:"autoOpenSftp"`
-	TerminalFontFamily      string `json:"terminalFontFamily"`
-	TerminalFontSize        int    `json:"terminalFontSize"`
-	DefaultKeepAliveSeconds int    `json:"defaultKeepAliveSeconds"`
-	MaxHistoryEntries       int    `json:"maxHistoryEntries"`
-	RecordCommands          bool   `json:"recordCommands"`
-	MonitorBarEnabled       bool   `json:"monitorBarEnabled"`
-	SFTPFollowTerminal      bool   `json:"sftpFollowTerminal"`
-	PasteGuardEnabled       bool   `json:"pasteGuardEnabled"`
-	KeywordHighlightEnabled bool   `json:"keywordHighlightEnabled"`
-	AutoSwitchEnglishIME    bool   `json:"autoSwitchEnglishIme"`
-	CheckUpdatesOnStartup   bool   `json:"checkUpdatesOnStartup"`
-	SyncRelayURL            string `json:"syncRelayUrl,omitempty"`
-	ScrollbackLines         int    `json:"scrollbackLines"`
-	AutoLockMinutes         int    `json:"autoLockMinutes"`
+	AutocompleteEnabled     bool      `json:"autocompleteEnabled"`
+	AutocompleteFromHistory bool      `json:"autocompleteFromHistory"`
+	AutoOpenSFTP            bool      `json:"autoOpenSftp"`
+	TerminalFontFamily      string    `json:"terminalFontFamily"`
+	TerminalFontSize        int       `json:"terminalFontSize"`
+	DefaultKeepAliveSeconds int       `json:"defaultKeepAliveSeconds"`
+	MaxHistoryEntries       int       `json:"maxHistoryEntries"`
+	RecordCommands          bool      `json:"recordCommands"`
+	MonitorBarEnabled       bool      `json:"monitorBarEnabled"`
+	SFTPFollowTerminal      bool      `json:"sftpFollowTerminal"`
+	PasteGuardEnabled       bool      `json:"pasteGuardEnabled"`
+	KeywordHighlightEnabled bool      `json:"keywordHighlightEnabled"`
+	AutoSwitchEnglishIME    bool      `json:"autoSwitchEnglishIme"`
+	CheckUpdatesOnStartup   bool      `json:"checkUpdatesOnStartup"`
+	SyncRelayURL            string    `json:"syncRelayUrl,omitempty"`
+	ScrollbackLines         int       `json:"scrollbackLines"`
+	AutoLockMinutes         int       `json:"autoLockMinutes"`
+	AppProxyEnabled         bool      `json:"appProxyEnabled"`
+	AppProxyType            ProxyType `json:"appProxyType"` // "http" | "socks5" | "none"
+	AppProxyHost            string    `json:"appProxyHost"`
+	AppProxyPort            int       `json:"appProxyPort"`
+	AppProxyUsername        string    `json:"appProxyUsername"`
+	AppProxyPassword        string    `json:"appProxyPassword,omitempty"`
 }
 
 func DefaultSettings() AppSettings {
@@ -49,20 +58,43 @@ func DefaultSettings() AppSettings {
 		KeywordHighlightEnabled: true,
 		AutoSwitchEnglishIME:    runtime.GOOS == "windows" || runtime.GOOS == "darwin",
 		CheckUpdatesOnStartup:   true,
+		AppProxyEnabled:         false,
+		AppProxyType:            ProxyHTTP,
+		AppProxyPort:            0,
+	}
+}
+
+func (s AppSettings) EffectiveAppProxy() ProxyConfig {
+	host := strings.TrimSpace(s.AppProxyHost)
+	if !s.AppProxyEnabled || host == "" || s.AppProxyPort <= 0 {
+		return ProxyConfig{Type: ProxyNone}
+	}
+	pt := ProxyType(strings.ToLower(strings.TrimSpace(string(s.AppProxyType))))
+	if pt != ProxySOCKS5 {
+		pt = ProxyHTTP
+	}
+	return ProxyConfig{
+		Type:     pt,
+		Host:     host,
+		Port:     s.AppProxyPort,
+		Username: strings.TrimSpace(s.AppProxyUsername),
+		Password: s.AppProxyPassword,
 	}
 }
 
 type VaultData struct {
-	Version    int               `json:"version"`
-	Servers    []ServerConfig    `json:"servers"`
-	SSHKeys    []SSHKeyRecord    `json:"sshKeys"`
-	Shortcuts  []CommandShortcut `json:"shortcuts"`
-	Templates  []BuiltinTemplate `json:"templates"`
-	Tunnels    []TunnelRule      `json:"tunnels,omitempty"`
-	Tombstones map[string]string `json:"tombstones,omitempty"`
-	History    []CommandRecord   `json:"history"`
-	Settings   AppSettings       `json:"settings"`
-	Sync       VaultSyncState    `json:"sync"`
+	Version       int                          `json:"version"`
+	Servers       []ServerConfig               `json:"servers"`
+	SSHKeys       []SSHKeyRecord               `json:"sshKeys"`
+	Shortcuts     []CommandShortcut            `json:"shortcuts"`
+	Templates     []BuiltinTemplate            `json:"templates"`
+	Tunnels       []TunnelRule                 `json:"tunnels,omitempty"`
+	Tombstones    map[string]string            `json:"tombstones,omitempty"`
+	History       []CommandRecord              `json:"history"`
+	Settings      AppSettings                  `json:"settings"`
+	Sync          VaultSyncState               `json:"sync"`
+	SetipProfiles map[string]SetipServerConfig `json:"setipProfiles,omitempty"`
+	SetipCombos   []SetipComboPreset           `json:"setipCombos,omitempty"`
 }
 
 type VaultSecurityInfo struct {
