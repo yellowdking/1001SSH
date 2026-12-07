@@ -28,7 +28,7 @@ export function createConfiguredTerminal(el: HTMLDivElement, settings: AppSettin
     convertEol: false,
     windowsMode: false,
     scrollSensitivity: 0.34,
-    scrollback: 8000,
+    scrollback: settings.scrollbackLines || 8000,
     allowProposedApi: true,
     linkHandler: {
       activate: (_ev, uri) => {
@@ -47,6 +47,58 @@ export function createConfiguredTerminal(el: HTMLDivElement, settings: AppSettin
   term.open(el)
   fit.fit()
   return { term, fit, searchAddon }
+}
+
+export function parseOsc7PosixPath(raw: string): string | null {
+  const trimmed = (raw || '').trim()
+  if (!trimmed) return null
+  let rawPath = trimmed
+  if (/^file:\/\//i.test(trimmed)) {
+    const afterScheme = trimmed.slice(7)
+    const slashIdx = afterScheme.indexOf('/')
+    if (slashIdx < 0) return null
+    rawPath = afterScheme.slice(slashIdx)
+  } else if (!trimmed.startsWith('/')) {
+    return null
+  }
+  let decoded = rawPath
+  try {
+    decoded = decodeURIComponent(rawPath)
+  } catch {
+    decoded = rawPath
+  }
+  if (!decoded.startsWith('/') || decoded.includes('\0')) return null
+  const parts = decoded.split('/')
+  const stack: string[] = []
+  for (const part of parts) {
+    if (!part || part === '.') continue
+    if (part === '..') {
+      stack.pop()
+    } else {
+      stack.push(part)
+    }
+  }
+  return '/' + stack.join('/')
+}
+
+export function attachOsc7Handler(
+  term: Pick<Terminal, 'parser'>,
+  onPath: (posixPath: string) => void
+): { dispose: () => void } {
+  const register = term.parser?.registerOscHandler
+  if (typeof register !== 'function') {
+    return { dispose: () => {} }
+  }
+  const sub = term.parser.registerOscHandler(7, (data: string) => {
+    const parsed = parseOsc7PosixPath(data)
+    if (parsed) onPath(parsed)
+    return false
+  })
+  return {
+    dispose: () => {
+      sub?.dispose?.()
+    },
+  }
 }
 
 export interface HandlerDeps {
