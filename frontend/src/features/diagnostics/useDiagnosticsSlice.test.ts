@@ -14,9 +14,10 @@ function entry(seq: number, code = 'OK'): DiagnosticEntry {
 const summary: DiagnosticSummary = { totalRecorded: 3, errorCount: 1, entries: [entry(1), entry(2, 'E_AUTH'), entry(3)] }
 
 describe('diagnostics slice', () => {
-  it('formats badge and lines minimally', () => {
+  it('formats badge and lines minimally including detail when present', () => {
     expect(formatDiagnosticBadge(summary)).toBe('记录 3 · 异常 1')
     expect(formatDiagnosticLine(entry(2, 'E_AUTH'))).toBe('[E_AUTH] ssh/connect (12ms)')
+    expect(formatDiagnosticLine({ ...entry(2, 'E_AUTH'), detail: 'auth failed' })).toBe('[E_AUTH] ssh/connect (12ms) · auth failed')
   })
 
   it('lists newest first and caps length', () => {
