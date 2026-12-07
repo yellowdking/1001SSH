@@ -1,10 +1,13 @@
 import React, { useState } from 'react'
-import { Edit3, Play, Plus, RefreshCw, Square, Trash2, Waypoints, X } from 'lucide-react'
+import { Copy, Edit3, Play, Plus, RefreshCw, Square, Trash2, Waypoints, X } from 'lucide-react'
 import type { ServerView, TunnelRule, TunnelView } from '../../types'
 import { ModalShell } from '../../shared/ModalShell'
 import { useActionDialogs } from '../../shared/hooks/useActionDialogs'
+import { copyToClipboard } from '../../shared/utils/errors'
+import { formatBytes } from '../terminal/autocomplete'
 import { TunnelEditorForm } from './TunnelEditorForm'
 import {
+  formatTunnelCopyAddr,
   formatTunnelModeLabel,
   formatTunnelRoute,
   formatTunnelStatusLabel,
@@ -17,11 +20,21 @@ interface Props {
   open: boolean
   servers: ServerView[]
   initialServerId?: string
+  tunnels?: TunnelView[]
+  onTunnelsChange?: (updater: TunnelView[] | ((prev: TunnelView[]) => TunnelView[])) => void
   onClose: () => void
   onToast: (msg: string, type?: 'info' | 'error') => void
 }
 
-export const TunnelModal: React.FC<Props> = ({ open, servers, initialServerId = '', onClose, onToast }) => {
+export const TunnelModal: React.FC<Props> = ({
+  open,
+  servers,
+  initialServerId = '',
+  tunnels: externalTunnels,
+  onTunnelsChange,
+  onClose,
+  onToast,
+}) => {
   const {
     visibleTunnels,
     filterServerId,
@@ -33,7 +46,7 @@ export const TunnelModal: React.FC<Props> = ({ open, servers, initialServerId = 
     deleteRule,
     toggleRun,
     toggleAutoStart,
-  } = useTunnelsSlice(open, initialServerId, onToast)
+  } = useTunnelsSlice(open, initialServerId, onToast, externalTunnels, onTunnelsChange)
   const [editing, setEditing] = useState<TunnelRule | null>(null)
   const { confirm, dialogNode } = useActionDialogs()
 
@@ -161,8 +174,30 @@ export const TunnelModal: React.FC<Props> = ({ open, servers, initialServerId = 
                           {formatTunnelStatusLabel(t.status)}
                         </span>
                       </div>
-                      <div className="text-[11px] font-mono text-ag-muted truncate">
-                        {formatTunnelRoute(t)}
+                      <div className="flex items-center gap-2 text-[11px] font-mono text-ag-muted flex-wrap">
+                        <span className="truncate">{formatTunnelRoute(t)}</span>
+                        {t.listenAddr && !t.listenAddr.endsWith(':0') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const addr = formatTunnelCopyAddr(t)
+                              if (addr) {
+                                void copyToClipboard(addr)
+                                onToast('已复制')
+                              }
+                            }}
+                            title="复制地址"
+                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-ag-elevated hover:bg-ag-hover border border-ag-border text-[10px] text-ag-muted hover:text-ag-text transition font-sans"
+                          >
+                            <Copy className="w-2.5 h-2.5" />
+                            复制
+                          </button>
+                        )}
+                        {isRunning && (
+                          <span className="text-[10px] text-emerald-300/90">
+                            连接 {t.activeConns} · ↑{formatBytes(t.bytesTx)} ↓{formatBytes(t.bytesRx)}
+                          </span>
+                        )}
                       </div>
                       {t.status === 'error' && t.lastError && (
                         <div className="text-[11px] text-rose-300 truncate">{t.lastError}</div>
