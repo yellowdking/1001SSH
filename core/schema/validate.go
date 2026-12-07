@@ -48,6 +48,7 @@ func NormalizeAndValidateServer(req *models.ServerSaveRequest) error {
 	req.SSHKeyID = strings.TrimSpace(req.SSHKeyID)
 	req.DefaultRemotePath = strings.TrimSpace(req.DefaultRemotePath)
 	req.StartupCommand = strings.TrimSpace(req.StartupCommand)
+	req.TmuxSessionName = SanitizeTmuxSessionName(req.TmuxSessionName, req.TmuxAutoAttach)
 	req.Proxy.Host = strings.TrimSpace(req.Proxy.Host)
 	req.Proxy.Username = strings.TrimSpace(req.Proxy.Username)
 	if req.Host == "" {
@@ -134,4 +135,83 @@ func SanitizeSettings(in models.AppSettings) models.AppSettings {
 	out.MaxHistoryEntries = clamp(out.MaxHistoryEntries, d.MaxHistoryEntries, spec("AppSettings", "maxHistoryEntries"))
 	out.ScrollbackLines = clamp(out.ScrollbackLines, d.ScrollbackLines, spec("AppSettings", "scrollbackLines"))
 	return out
+}
+
+// SanitizeTmuxSessionName filters raw to safe [a-zA-Z0-9_-]{1,32}, defaulting to
+// "gssh" when autoAttach is true and the sanitized name is empty.
+func SanitizeTmuxSessionName(raw string, autoAttach bool) string {
+	var b strings.Builder
+	for _, r := range strings.TrimSpace(raw) {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' {
+			b.WriteRune(r)
+			if b.Len() >= 32 {
+				break
+			}
+		}
+	}
+	clean := b.String()
+	if clean == "" && autoAttach {
+		return "gssh"
+	}
+	return clean
+}
+
+// NormalizeAndValidateTunnel trims fields, applies defaults, and rejects invalid
+// mode, host, or port ranges with diag.ErrSchemaInvalid.
+func NormalizeAndValidateTunnel(rule *models.TunnelRule) error {
+	if rule == nil {
+		return invalid("tunnel", "隧道规则为空")
+	}
+	rule.ID = strings.TrimSpace(rule.ID)
+	rule.ServerID = strings.TrimSpace(rule.ServerID)
+	rule.Name = strings.TrimSpace(rule.Name)
+	rule.Mode = strings.ToLower(strings.TrimSpace(rule.Mode))
+	rule.BindHost = strings.TrimSpace(rule.BindHost)
+	rule.TargetHost = strings.TrimSpace(rule.TargetHost)
+	rule.CreatedAt = strings.TrimSpace(rule.CreatedAt)
+	rule.UpdatedAt = strings.TrimSpace(rule.UpdatedAt)
+
+	if rule.ServerID == "" {
+		return invalid("serverId", "关联服务器不能为空")
+	}
+	if !inEnum("Tunnel", "mode", rule.Mode) {
+		return invalid("mode", "转发模式无效")
+	}
+	if rule.BindHost == "" {
+		rule.BindHost = "127.0.0.1"
+	}
+	if strings.ContainsAny(rule.BindHost, " \t\r\n/\\") {
+		return invalid("bindHost", "监听地址无效")
+	}
+	if err := checkRange("Tunnel", "listenPort", rule.ListenPort); err != nil {
+		return err
+	}
+
+	switch rule.Mode {
+	case models.TunnelModeLocal, models.TunnelModeRemote:
+		if rule.TargetHost == "" {
+			return invalid("targetHost", "目标主机不能为空")
+		}
+		if strings.ContainsAny(rule.TargetHost, " \t\r\n/\\") {
+			return invalid("targetHost", "目标主机无效")
+		}
+		if rule.TargetPort < 1 || rule.TargetPort > 65535 {
+			return invalid("targetPort", "targetPort 超出范围 1-65535")
+		}
+	case models.TunnelModeDynamic:
+		rule.TargetHost = ""
+		rule.TargetPort = 0
+	}
+
+	if rule.Name == "" {
+		switch rule.Mode {
+		case models.TunnelModeDynamic:
+			rule.Name = fmt.Sprintf("SOCKS5 :%d", rule.ListenPort)
+		case models.TunnelModeRemote:
+			rule.Name = fmt.Sprintf("R :%d -> %s:%d", rule.ListenPort, rule.TargetHost, rule.TargetPort)
+		default:
+			rule.Name = fmt.Sprintf("L :%d -> %s:%d", rule.ListenPort, rule.TargetHost, rule.TargetPort)
+		}
+	}
+	return nil
 }
