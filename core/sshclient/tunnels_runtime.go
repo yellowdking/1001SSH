@@ -16,19 +16,25 @@ import (
 )
 
 type activeTunnel struct {
-	m             *Manager
-	rule          models.TunnelRule
-	serverName    string
-	listenAddr    string
-	targetAddr    string
-	ln            net.Listener
-	sshClient     *ssh.Client
-	ownDial       *DialResult
-	sessionStopCh <-chan struct{}
+	m               *Manager
+	rule            models.TunnelRule
+	serverName      string
+	listenAddr      string
+	targetAddr      string
+	ln              net.Listener
+	sshClient       *ssh.Client
+	ownDial         *DialResult
+	transportDoneCh <-chan struct{}
+	sessionStopCh   <-chan struct{}
 
-	stopCh   chan struct{}
-	stopOnce sync.Once
-	wg       sync.WaitGroup
+	ctx           context.Context
+	cancel        context.CancelFunc
+	stopCh        chan struct{}
+	resumeProbeCh chan struct{}
+	stopOnce      sync.Once
+	wg            sync.WaitGroup
+
+	keepAliveInFlight atomic.Bool
 
 	connsMu sync.Mutex
 	conns   map[io.Closer]struct{}
@@ -147,6 +153,9 @@ func (t *activeTunnel) shutdown(userInitiated bool, errMsg string) {
 		t.stateMu.Unlock()
 
 		close(t.stopCh)
+		if t.cancel != nil {
+			t.cancel()
+		}
 		if t.ln != nil {
 			_ = t.ln.Close()
 		}
@@ -214,39 +223,104 @@ func (t *activeTunnel) relayBidirectional(clientSide, targetSide net.Conn) {
 
 func (t *activeTunnel) dedicatedKeepAliveLoop() {
 	defer t.wg.Done()
-	ticker := time.NewTicker(30 * time.Second)
+	interval := getTunnelKeepAliveInterval()
+	if interval <= 0 {
+		interval = 30 * time.Second
+	}
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
-	var inFlight atomic.Bool
+
+	failures := 0
+	failTunnel := func() {
+		if t.sshClient != nil {
+			_ = t.sshClient.Close()
+		}
+		if t.ownDial != nil {
+			t.ownDial.Close()
+		}
+		t.onTransportClosed("隧道连接心跳超时")
+	}
+
 	for {
 		select {
 		case <-t.stopCh:
 			return
-		case <-ticker.C:
+		case <-t.resumeProbeCh:
 			if t.m != nil && t.m.suspended.Load() {
+				failures = 0
 				continue
 			}
-			_ = sendKeepAliveProbe(t.sshClient, t.stopCh, getKeepAliveProbeTimeout(), &inFlight)
+			wakeTimeout := getWakeProbeTimeout()
+			err := sendKeepAliveProbe(t.sshClient, t.stopCh, wakeTimeout, &t.keepAliveInFlight)
+			if err == nil || errors.Is(err, context.Canceled) {
+				if err == nil {
+					failures = 0
+				}
+				continue
+			}
+			if t.m != nil && t.m.suspended.Load() {
+				failures = 0
+				continue
+			}
+			err2 := sendKeepAliveProbe(t.sshClient, t.stopCh, wakeTimeout, &t.keepAliveInFlight)
+			if err2 == nil || errors.Is(err2, context.Canceled) {
+				if err2 == nil {
+					failures = 0
+				}
+				continue
+			}
+			if t.m != nil && t.m.suspended.Load() {
+				failures = 0
+				continue
+			}
+			failTunnel()
+			return
+		case <-ticker.C:
+			if t.m != nil && t.m.suspended.Load() {
+				failures = 0
+				continue
+			}
+			err := sendKeepAliveProbe(t.sshClient, t.stopCh, getKeepAliveProbeTimeout(), &t.keepAliveInFlight)
+			if errors.Is(err, context.Canceled) {
+				return
+			}
+			if t.m != nil && t.m.suspended.Load() {
+				failures = 0
+				continue
+			}
+			if err != nil {
+				failures++
+				if failures >= 2 {
+					failTunnel()
+					return
+				}
+			} else {
+				failures = 0
+			}
 		}
 	}
 }
 
 func (t *activeTunnel) watchTransport() {
 	defer t.wg.Done()
-	waitCh := make(chan struct{})
-	go func() {
-		if t.sshClient != nil {
-			_ = t.sshClient.Wait()
-		}
-		close(waitCh)
-	}()
+	waitCh := t.transportDoneCh
+	if waitCh == nil && t.sshClient != nil {
+		ch := make(chan struct{})
+		cli := t.sshClient
+		go func() {
+			_ = cli.Wait()
+			close(ch)
+		}()
+		waitCh = ch
+	}
 
 	select {
-	case <-t.stopCh:
-		return
 	case <-waitCh:
 		t.onTransportClosed("SSH 连接已断开")
 	case <-t.sessionStopCh:
 		t.onTransportClosed("终端会话已关闭，隧道已停止")
+	case <-t.stopCh:
+		return
 	}
 }
 
@@ -294,30 +368,34 @@ func (t *activeTunnel) acceptLoop() {
 	}
 }
 
+func (t *activeTunnel) tunnelBaseContext() context.Context {
+	if t.ctx != nil {
+		return t.ctx
+	}
+	return context.Background()
+}
+
 func (t *activeTunnel) handleAcceptedConn(conn net.Conn) {
+	if !t.trackConn(conn) {
+		return
+	}
 	switch t.rule.Mode {
 	case models.TunnelModeLocal:
-		dialCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		done := make(chan struct{})
-		go func() {
-			select {
-			case <-t.stopCh:
-				cancel()
-			case <-done:
-			}
-		}()
+		dialCtx, cancel := context.WithTimeout(t.tunnelBaseContext(), 10*time.Second)
 		remoteConn, err := t.sshClient.DialContext(dialCtx, "tcp", t.targetAddr)
-		close(done)
 		cancel()
 		if err != nil {
+			t.untrackConn(conn)
 			_ = conn.Close()
 			return
 		}
 		t.relayBidirectional(conn, remoteConn)
 
 	case models.TunnelModeRemote:
-		localConn, err := net.DialTimeout("tcp", t.targetAddr, 10*time.Second)
+		dialer := net.Dialer{Timeout: 10 * time.Second}
+		localConn, err := dialer.DialContext(t.tunnelBaseContext(), "tcp", t.targetAddr)
 		if err != nil {
+			t.untrackConn(conn)
 			_ = conn.Close()
 			return
 		}
@@ -327,6 +405,7 @@ func (t *activeTunnel) handleAcceptedConn(conn net.Conn) {
 		t.handleSOCKS5Conn(conn)
 
 	default:
+		t.untrackConn(conn)
 		_ = conn.Close()
 	}
 }
