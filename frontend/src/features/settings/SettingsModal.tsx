@@ -6,6 +6,7 @@ import { errMsg } from '../../shared/utils/errors'
 import { formatRelaySummary } from '../sync/syncUri'
 import { api } from '../../wailsApi'
 import { ModalShell } from '../../shared/ModalShell'
+import { AppProxySection } from './AppProxySection'
 import { SettingsToggles } from './SettingsToggles'
 import { SshCacheSection } from './SshCacheSection'
 import { UpdateCheckSection } from './UpdateCheckSection'
@@ -110,10 +111,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const sanitizedFontSize = Number.isFinite(draft.terminalFontSize)
       ? Math.max(11, Math.min(22, Math.round(draft.terminalFontSize)))
       : 14
+    const sanitizedProxyPort =
+      Number.isInteger(draft.appProxyPort) &&
+      (draft.appProxyPort || 0) >= 1 &&
+      (draft.appProxyPort || 0) <= 65535
+        ? draft.appProxyPort!
+        : draft.appProxyEnabled
+        ? 7890
+        : 0
     const payload: AppSettings = {
       ...draft,
       defaultKeepAliveSeconds: sanitizedKeepAlive,
       terminalFontSize: sanitizedFontSize,
+      appProxyType: draft.appProxyType === 'socks5' ? 'socks5' : 'http',
+      appProxyHost: (draft.appProxyHost || '').trim(),
+      appProxyPort: sanitizedProxyPort,
+      appProxyUsername: (draft.appProxyUsername || '').trim(),
     }
     savingRef.current = true
     setSaving(true)
@@ -178,6 +191,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               打开同步
             </button>
           </div>
+          <AppProxySection draft={draft} patch={patch} />
           <SettingsToggles draft={draft} patch={patch} />
           <UpdateCheckSection
             appVersion={appVersion}
