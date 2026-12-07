@@ -14,6 +14,7 @@ const PasteGuardModal = lazy(() => import('./PasteGuardModal').then((m) => ({ de
 
 interface TerminalPaneProps {
   session: SessionInfo
+  tmuxAutoAttach?: boolean
   active: boolean
   settings: AppSettings
   showSftp: boolean
@@ -36,7 +37,7 @@ interface PendingPaste {
 }
 
 export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
-  session, active, settings, showSftp, rightDrawer, broadcastCount = 0, runningTunnelCount = 0,
+  session, tmuxAutoAttach = false, active, settings, showSftp, rightDrawer, broadcastCount = 0, runningTunnelCount = 0,
   onToggleSftp, onToggleRightDrawer, onToggleAutocomplete, onReconnect, onOpenTunnels, onOpenOps, getBroadcastSessionIds, onRegisterTerminal,
 }) => {
   const inputLineRef = useRef('')
@@ -48,6 +49,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
 
   const ac = useAutocomplete({
     enabled: settings.autocompleteEnabled,
+    includeHistory: settings.autocompleteFromHistory,
     serverId: session.serverId,
     sessionId: session.sessionId,
     inputLineRef,
@@ -55,7 +57,10 @@ export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
     getBroadcastSessionIds,
   })
 
+  const resetTrackerRef = useRef<() => void>(() => {})
+
   const resetInputLine = useCallback(() => {
+    resetTrackerRef.current()
     inputLineRef.current = ''
     ac.clearSuggestions(false)
   }, [ac.clearSuggestions])
@@ -71,16 +76,17 @@ export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
     })
   }, [])
 
-  const { containerRef, termRef, searchAddonRef, pasteText, fillInput, commitPaste } = useTerminalInstance({
+  const { containerRef, termRef, searchAddonRef, pasteText, fillInput, commitPaste, resetTracker } = useTerminalInstance({
     sessionId: session.sessionId,
     status: session.status,
     active,
+    tmuxAutoAttach,
     showSftp,
     rightDrawer,
     settings,
     suggestionsRef: ac.suggestionsRef,
     inputLineRef,
-    onRequestSuggestions: (line) => ac.requestSuggestions(line),
+    onRequestSuggestions: (line, immediate) => ac.requestSuggestions(line, immediate),
     onClearSuggestions: () => ac.clearSuggestions(true),
     onResetAutocomplete: resetInputLine,
     onMoveSelection: ac.moveSelection,
@@ -90,6 +96,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
       setPendingPaste({ text, bracketedPasteActive }),
     getBroadcastSessionIds,
   })
+  resetTrackerRef.current = resetTracker
   focusTermRef.current = () => termRef.current?.focus()
 
   useEffect(() => {
