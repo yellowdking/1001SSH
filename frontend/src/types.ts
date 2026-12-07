@@ -39,6 +39,8 @@ export interface ServerView {
   keepAliveSeconds: number
   defaultRemotePath: string
   startupCommand: string
+  tmuxAutoAttach?: boolean
+  tmuxSessionName?: string
   notes: string
   createdAt: string
   updatedAt: string
@@ -81,6 +83,8 @@ export interface ServerSaveRequest {
   keepAliveSeconds: number
   defaultRemotePath: string
   startupCommand: string
+  tmuxAutoAttach: boolean
+  tmuxSessionName: string
   notes: string
 }
 
@@ -180,14 +184,14 @@ export interface SFTPListResult {
 export interface TransferProgress {
   transferId: string
   sessionId: string
-  direction: 'upload' | 'download'
+  direction: 'upload' | 'download' | 'peer'
   fileName: string
   remotePath: string
   localPath: string
   transferred: number
   total: number
   percent: number
-  status: 'running' | 'done' | 'error'
+  status: 'running' | 'done' | 'completed' | 'error'
   error?: string
 }
 
@@ -295,4 +299,118 @@ export interface DiagnosticSummary {
   totalRecorded: number
   errorCount: number
   entries: DiagnosticEntry[]
+}
+
+export type TunnelMode = 'local' | 'remote' | 'dynamic'
+export type TunnelStatus = 'stopped' | 'running' | 'error'
+
+export interface TunnelRule {
+  id: string
+  serverId: string
+  name: string
+  mode: TunnelMode
+  bindHost: string
+  listenPort: number
+  targetHost: string
+  targetPort: number
+  autoStart: boolean
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface TunnelView extends TunnelRule {
+  serverName: string
+  status: TunnelStatus
+  listenAddr: string
+  targetAddr: string
+  activeConns: number
+  bytesTx: number
+  bytesRx: number
+  lastError?: string
+}
+
+export interface ListeningPortItem {
+  proto: string
+  localAddr: string
+  port: number
+  pid: number
+  process: string
+}
+
+export interface ProcessItem {
+  pid: number
+  user: string
+  cpuPercent: number
+  memPercent: number
+  command: string
+}
+
+export interface DockerContainerItem {
+  id: string
+  name: string
+  image: string
+  state: string
+  status: string
+  ports: string
+}
+
+export interface OpsSnapshot {
+  ports: ListeningPortItem[]
+  processes: ProcessItem[]
+  containers: DockerContainerItem[]
+  dockerAvailable: boolean
+  collectedAt: string
+}
+
+export type OpsSection = 'all' | 'ports' | 'processes' | 'docker'
+export type DockerAction = 'start' | 'stop' | 'restart'
+
+export interface BatchExecRequest {
+  serverIds: string[]
+  group?: string
+  command: string
+  timeoutSec?: number
+}
+
+export interface BatchExecResult {
+  serverId: string
+  serverName: string
+  host: string
+  ok: boolean
+  exitCode: number
+  durationMs: number
+  output: string
+  error?: string
+}
+
+export interface ServerLatencyResult {
+  serverId: string
+  reachable: boolean
+  latencyMs: number
+  checkedAt: string
+  error?: string
+}
+
+export interface SFTPPeerTransferRequest {
+  srcSessionId: string
+  srcPaths: string[]
+  dstSessionId?: string
+  dstServerId?: string
+  dstDir: string
+}
+
+export interface SFTPPeerTransferResult {
+  filesTransferred: number
+  bytesTransferred: number
+  dstDir: string
+}
+
+export interface VaultSnapshotInfo {
+  id: string
+  createdAt: string
+  reason: string
+  sizeBytes: number
+  serverCount: number
+  keyCount: number
+  shortcutCount: number
 }
