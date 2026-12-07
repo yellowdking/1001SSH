@@ -12,6 +12,7 @@ interface SidebarProps {
   collapsed: boolean
   width: number
   runningTunnelCount?: number
+  currentTheme?: string
   onToggleCollapse: () => void
   onWidthCommit: (finalWidth: number) => void
   onSelectNav: (tab: SidebarTab) => void
@@ -32,14 +33,15 @@ interface SidebarProps {
   onOpenServerTunnels?: (serverId: string) => void
   onOpenBatch: () => void
   onOpenSync: () => void
+  onCycleTheme?: () => void
   onOpenSettings: () => void
 }
 
 export const Sidebar: React.FC<SidebarProps> = React.memo(({
-  activeNav, collapsed, width, runningTunnelCount = 0, onToggleCollapse, onWidthCommit,
+  activeNav, collapsed, width, runningTunnelCount = 0, currentTheme = 'dark', onToggleCollapse, onWidthCommit,
   onSelectNav, servers, sessions, latencies, probingLatency, probingServerIds, keyCount, shortcutCount,
   onAddServer, onEditServer, onDeleteServer, onConnectServer, onProbeLatency, onProbeSingleServer,
-  onOpenTunnels, onOpenServerTunnels, onOpenBatch, onOpenSync, onOpenSettings,
+  onOpenTunnels, onOpenServerTunnels, onOpenBatch, onOpenSync, onCycleTheme, onOpenSettings,
 }) => {
   const [search, setSearch] = useState('')
   const panelRef = useRef<HTMLDivElement | null>(null)
@@ -79,7 +81,19 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
 
   return (
     <div className="flex h-full select-none shrink-0">
-      <SidebarRail activeNav={activeNav} collapsed={collapsed} runningTunnelCount={runningTunnelCount} onSelectNav={onSelectNav} onToggleCollapse={onToggleCollapse} onOpenTunnels={onOpenTunnels} onOpenBatch={onOpenBatch} onOpenSync={onOpenSync} onOpenSettings={onOpenSettings} />
+      <SidebarRail
+        activeNav={activeNav}
+        collapsed={collapsed}
+        runningTunnelCount={runningTunnelCount}
+        currentTheme={currentTheme}
+        onSelectNav={onSelectNav}
+        onToggleCollapse={onToggleCollapse}
+        onOpenTunnels={onOpenTunnels}
+        onOpenBatch={onOpenBatch}
+        onOpenSync={onOpenSync}
+        onCycleTheme={onCycleTheme}
+        onOpenSettings={onOpenSettings}
+      />
 
       {!collapsed && (
         <>
@@ -113,7 +127,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="搜索服务器 / IP / 分组..."
-                  className="w-full rounded-lg bg-[#0b0d12] border border-ag-border pl-8 pr-2.5 py-1.5 text-xs text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-indigo-500/60 transition"
+                  className="w-full rounded-lg bg-ag-input border border-ag-border pl-8 pr-2.5 py-1.5 text-xs text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-indigo-500/60 transition"
                 />
               </div>
             </div>
@@ -122,7 +136,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
               <SidebarServerList totalServers={servers.length} groupedServers={groupedServers} hasSearch={search.trim().length > 0} connectedServerIds={connectedServerIds} latencies={latencies} probingServerIds={probingServerIds} onAddServer={onAddServer} onConnectServer={onConnectServer} onEditServer={onEditServer} onDeleteServer={onDeleteServer} onOpenServerTunnels={onOpenServerTunnels} onProbeSingleServer={onProbeSingleServer} />
             </div>
 
-            <div className="p-2 border-t border-ag-border/80 bg-[#0d1017]/80 grid grid-cols-2 gap-1.5">
+            <div className="p-2 border-t border-ag-border/80 bg-ag-sidebar/90 grid grid-cols-2 gap-1.5">
               <button onClick={() => onSelectNav('keys')} className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs transition border truncate ${activeNav === 'keys' ? 'bg-indigo-500/15 border-indigo-500/40 text-indigo-200' : 'bg-ag-panel border-ag-border text-ag-muted hover:text-ag-text hover:bg-ag-elevated'}`}>
                 <KeyRound className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">密钥 ({keyCount})</span>
