@@ -26,6 +26,10 @@ export function ClearAllSSHCache() {
   return window['go']['main']['App']['ClearAllSSHCache']();
 }
 
+export function ClearDiagnostics() {
+  return window['go']['main']['App']['ClearDiagnostics']();
+}
+
 export function ClearHistory(arg1) {
   return window['go']['main']['App']['ClearHistory'](arg1);
 }
@@ -78,6 +82,10 @@ export function DismissInboxItem(arg1) {
   return window['go']['main']['App']['DismissInboxItem'](arg1);
 }
 
+export function ExportDiagnostics(arg1) {
+  return window['go']['main']['App']['ExportDiagnostics'](arg1);
+}
+
 export function GenerateSSHKey(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['GenerateSSHKey'](arg1, arg2, arg3, arg4);
 }
@@ -90,8 +98,16 @@ export function GetCurrentInputLine(arg1) {
   return window['go']['main']['App']['GetCurrentInputLine'](arg1);
 }
 
+export function GetDiagnostics(arg1) {
+  return window['go']['main']['App']['GetDiagnostics'](arg1);
+}
+
 export function GetSSHCacheInfo() {
   return window['go']['main']['App']['GetSSHCacheInfo']();
+}
+
+export function GetSchemas() {
+  return window['go']['main']['App']['GetSchemas']();
 }
 
 export function GetSessionMetrics(arg1) {
