@@ -341,6 +341,7 @@ func clearSessionRuntimeLocked(sess *sessionState) {
 	sess.prevCPU = nil
 	sess.prevNet = nil
 	sess.prevSampleAt = time.Time{}
+	sess.cachedContainerNames = nil
 }
 
 func (m *Manager) deleteSessionEntry(sessionID string, sess *sessionState) {
