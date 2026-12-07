@@ -120,6 +120,12 @@ func clamp(v, def int, f FieldSpec) int {
 func SanitizeSettings(in models.AppSettings) models.AppSettings {
 	d := models.DefaultSettings()
 	out := in
+	t := strings.ToLower(strings.TrimSpace(out.Theme))
+	if !inEnum("AppSettings", "theme", t) {
+		out.Theme = models.ThemeDark
+	} else {
+		out.Theme = t
+	}
 	out.TerminalFontFamily = strings.TrimSpace(out.TerminalFontFamily)
 	if out.TerminalFontFamily == "" {
 		out.TerminalFontFamily = d.TerminalFontFamily
