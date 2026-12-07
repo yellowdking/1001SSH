@@ -8,6 +8,7 @@ interface Props {
   status: string
   active: boolean
   enabled: boolean
+  onOpenOps?: () => void
 }
 
 function pctTone(pct: number): string {
@@ -32,7 +33,7 @@ function fmtMem(mb: number): string {
   return `${mb}M`
 }
 
-export const MonitorBar: React.FC<Props> = React.memo(({ sessionId, status, active, enabled }) => {
+export const MonitorBar: React.FC<Props> = React.memo(({ sessionId, status, active, enabled, onOpenOps }) => {
   const [m, setM] = useState<HostMetrics | null>(null)
   const unsupportedSessionRef = useRef<string | null>(null)
 
@@ -119,7 +120,24 @@ export const MonitorBar: React.FC<Props> = React.memo(({ sessionId, status, acti
     : 'text-ag-muted'
 
   return (
-    <div className="h-7 px-3 border-t border-ag-border bg-[#0d1017] flex items-center justify-between gap-3 text-[11px] font-mono tabular-nums select-none shrink-0 overflow-hidden">
+    <div
+      role={onOpenOps ? 'button' : undefined}
+      tabIndex={onOpenOps ? 0 : undefined}
+      onClick={onOpenOps}
+      onKeyDown={
+        onOpenOps
+          ? (e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                onOpenOps()
+              }
+            }
+          : undefined
+      }
+      className={`h-7 px-3 border-t border-ag-border bg-[#0d1017] flex items-center justify-between gap-3 text-[11px] font-mono tabular-nums select-none shrink-0 overflow-hidden ${
+        onOpenOps ? 'cursor-pointer hover:bg-[#121622] transition' : ''
+      }`}
+    >
       {!m ? (
         <span className="text-ag-subtle flex items-center gap-1.5">
           <Activity className="w-3 h-3 text-indigo-400 animate-pulse" />正在采集主机状态...
@@ -170,6 +188,11 @@ export const MonitorBar: React.FC<Props> = React.memo(({ sessionId, status, acti
             </span>
           )}
         </div>
+      )}
+      {onOpenOps && (
+        <span className="text-[10px] font-sans px-1.5 py-0.5 rounded bg-ag-elevated text-ag-muted border border-ag-border shrink-0">
+          运维
+        </span>
       )}
     </div>
   )
