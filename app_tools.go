@@ -9,6 +9,7 @@ import (
 
 	"github.com/yellowdking/GravitySSH/core/autocomplete"
 	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/GravitySSH/core/sshclient"
 )
 
 func (a *App) ListCommandHistory(serverID string, limit int) ([]models.CommandRecord, error) {
@@ -129,138 +130,8 @@ func formatShortcutFillInput(raw string) (string, error) {
 	return stripBracketedPasteMarkers(norm), nil
 }
 
-type heredocSpec struct {
-	delim     string
-	stripTabs bool
-}
-
-// extractHeredocSpecs scans a shell command line for unquoted heredoc operators
-// (<<DELIM, <<'DELIM', <<"DELIM", <<\DELIM, <<-DELIM) while ignoring <<< here-strings,
-// quoted strings, and comments.
-func extractHeredocSpecs(line string) []heredocSpec {
-	var specs []heredocSpec
-	var q byte
-	esc := false
-	for i := 0; i < len(line); i++ {
-		c := line[i]
-		if esc {
-			esc = false
-			continue
-		}
-		if q != 0 {
-			if q == '"' && c == '\\' {
-				esc = true
-			} else if c == q {
-				q = 0
-			}
-			continue
-		}
-		switch c {
-		case '\\':
-			esc = true
-		case '\'', '"':
-			q = c
-		case '#':
-			if i == 0 || line[i-1] == ' ' || line[i-1] == '\t' || line[i-1] == ';' {
-				return specs
-			}
-		case '<':
-			if i+1 < len(line) && line[i+1] == '<' {
-				// Skip <<< here-string
-				if i+2 < len(line) && line[i+2] == '<' {
-					i += 2
-					continue
-				}
-				j := i + 2
-				stripTabs := false
-				if j < len(line) && line[j] == '-' {
-					stripTabs = true
-					j++
-				}
-				for j < len(line) && (line[j] == ' ' || line[j] == '\t') {
-					j++
-				}
-				var d strings.Builder
-				var dq byte
-				desc := false
-				for j < len(line) {
-					ch := line[j]
-					if desc {
-						d.WriteByte(ch)
-						desc = false
-						j++
-						continue
-					}
-					if dq != 0 {
-						if dq == '"' && ch == '\\' {
-							desc = true
-							j++
-							continue
-						}
-						if ch == dq {
-							dq = 0
-							j++
-							continue
-						}
-						d.WriteByte(ch)
-						j++
-						continue
-					}
-					if ch == '\\' {
-						desc = true
-						j++
-						continue
-					}
-					if ch == '\'' || ch == '"' {
-						dq = ch
-						j++
-						continue
-					}
-					if strings.IndexByte(" \t;|&<>()", ch) >= 0 {
-						break
-					}
-					d.WriteByte(ch)
-					j++
-				}
-				if delim := d.String(); delim != "" {
-					specs = append(specs, heredocSpec{delim: delim, stripTabs: stripTabs})
-				}
-				i = j - 1
-			}
-		}
-	}
-	return specs
-}
-
-// splitShortcutExecLines normalizes line endings and drops empty lines outside
-// heredocs while preserving blank lines inside heredoc bodies verbatim.
 func splitShortcutExecLines(command string) []string {
-	norm := strings.ReplaceAll(strings.ReplaceAll(command, "\r\n", "\n"), "\r", "\n")
-	var (
-		lines    []string
-		heredocs []heredocSpec
-	)
-	for _, line := range strings.Split(norm, "\n") {
-		if len(heredocs) > 0 {
-			lines = append(lines, line)
-			candidate := line
-			if heredocs[0].stripTabs {
-				candidate = strings.TrimLeft(line, "\t")
-			}
-			if candidate == heredocs[0].delim {
-				heredocs = heredocs[1:]
-			}
-			continue
-		}
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		lines = append(lines, line)
-		if specs := extractHeredocSpecs(line); len(specs) > 0 {
-			heredocs = append(heredocs, specs...)
-		}
-	}
-	return lines
+	return sshclient.SplitScriptExecLines(command)
 }
 
 type sessionShortcutRunner struct {
@@ -423,12 +294,40 @@ func runShortcutPayload(
 	return runner.run(ctxDone, getStopCh, command, execute, writeInput)
 }
 
+// RunCommandScript fills or executes an ad-hoc single- or multi-line command script on sessionID
+// using the same heredoc-aware 35ms line pacer as RunShortcut.
+func (a *App) RunCommandScript(sessionID, command string, execute bool) error {
+	_, sshMgr, ctx, err := a.unlockedDeps()
+	if err != nil {
+		return err
+	}
+	stopCh := sshMgr.SessionStopCh(sessionID)
+	if stopCh == nil {
+		return errors.New("会话不存在或已断开")
+	}
+	var ctxDone <-chan struct{}
+	if ctx != nil {
+		ctxDone = ctx.Done()
+	}
+	runner := a.getShortcutRunner(sessionID)
+	return runner.run(
+		ctxDone,
+		func() <-chan struct{} { return stopCh },
+		command,
+		execute,
+		func(data string) error { return sshMgr.WriteInput(sessionID, data) },
+	)
+}
+
 // RunShortcut fills or executes single- or multi-line command scripts (35ms pacing for multi-line).
 // Calling RunShortcut with execute=false NEVER executes, regardless of shortcut.AutoExecute.
 func (a *App) RunShortcut(sessionID, shortcutID string, execute bool) error {
 	store, sshMgr, ctx, err := a.unlockedDeps()
 	if err != nil {
 		return err
+	}
+	if strings.HasPrefix(shortcutID, "raw:") {
+		return a.RunCommandScript(sessionID, strings.TrimPrefix(shortcutID, "raw:"), execute)
 	}
 	target, ok := store.GetShortcut(shortcutID)
 	if !ok {
@@ -481,9 +380,12 @@ func (a *App) SuggestCommandsForSession(input, serverID, sessionID string) ([]mo
 	parsed = autocomplete.ParseLine(input, cwd, homeDir)
 	if sessionID != "" && parsed.PathActive {
 		if parsed.TargetDir == cwd {
+			if len(cwdEntries) == 0 {
+				cwdEntries = sshMgr.WaitCachedDirEntries(sessionID, cwd, 120*time.Millisecond)
+			}
 			targetEntries = cwdEntries
 		} else {
-			targetEntries = sshMgr.PeekCachedDirEntries(sessionID, parsed.TargetDir)
+			targetEntries = sshMgr.WaitCachedDirEntries(sessionID, parsed.TargetDir, 120*time.Millisecond)
 		}
 	}
 
