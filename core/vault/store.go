@@ -29,21 +29,24 @@ var (
 )
 
 type Store struct {
-	mu            sync.RWMutex
-	filePath      string
-	enc           *crypto.EnvelopeCrypto
-	data          models.VaultData
-	locked        bool
-	hasPassword   bool
-	pwSalt        []byte
-	pwKey         []byte
-	dirty         bool
-	closed        bool
-	flushTimer    *time.Timer
-	flushDelay    time.Duration
-	maxRetryDelay time.Duration
-	flushFailures int
-	syncKS        *VaultSyncKeyStore
+	mu                 sync.RWMutex
+	filePath           string
+	enc                *crypto.EnvelopeCrypto
+	data               models.VaultData
+	locked             bool
+	hasPassword        bool
+	pwSalt             []byte
+	pwKey              []byte
+	dirty              bool
+	closed             bool
+	flushTimer         *time.Timer
+	flushDelay         time.Duration
+	maxRetryDelay      time.Duration
+	flushFailures      int
+	syncKS             *VaultSyncKeyStore
+	lastAutoSnapAt     time.Time
+	lastAutoSnapReason string
+	lastSnapDigest     [32]byte
 }
 
 func vaultBackupPath(targetPath string) string {
@@ -72,6 +75,7 @@ func Open(filePath string, protector crypto.KeyProtector) (*Store, error) {
 			SSHKeys:   []models.SSHKeyRecord{},
 			Shortcuts: []models.CommandShortcut{},
 			Templates: []models.BuiltinTemplate{},
+			Tunnels:   []models.TunnelRule{},
 			History:   []models.CommandRecord{},
 			Settings:  models.DefaultSettings(),
 			Sync: models.VaultSyncState{
@@ -204,6 +208,9 @@ func normalizeVault(v *models.VaultData) {
 	if v.Templates == nil {
 		v.Templates = []models.BuiltinTemplate{}
 	}
+	if v.Tunnels == nil {
+		v.Tunnels = []models.TunnelRule{}
+	}
 	if v.History == nil {
 		v.History = []models.CommandRecord{}
 	} else if len(v.History) >= 2 && v.History[0].ExecutedAt.After(v.History[len(v.History)-1].ExecutedAt) {
@@ -295,6 +302,8 @@ func cloneVaultData(d models.VaultData) models.VaultData {
 	out.SSHKeys = cloneSSHKeys(d.SSHKeys)
 	out.Shortcuts = cloneShortcuts(d.Shortcuts)
 	out.Templates = cloneTemplates(d.Templates)
+	out.Tunnels = cloneTunnels(d.Tunnels)
+	out.Tombstones = cloneTombstones(d.Tombstones)
 	out.History = cloneHistory(d.History)
 	out.Sync = cloneVaultSyncState(d.Sync)
 	return out
