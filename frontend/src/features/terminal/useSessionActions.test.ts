@@ -60,7 +60,10 @@ function makeSession(sessionId: string, serverId = 'srv-1'): SessionInfo {
   }
 }
 
-function createHarness(appMock: Record<string, (...args: unknown[]) => Promise<unknown>>) {
+function createHarness(
+  appMock: Record<string, (...args: unknown[]) => Promise<unknown>>,
+  getBroadcastSessionIds?: () => string[]
+) {
   ;(globalThis as unknown as { window: unknown }).window = {
     go: { main: { App: appMock } },
   }
@@ -128,6 +131,7 @@ function createHarness(appMock: Record<string, (...args: unknown[]) => Promise<u
     reloadServers: vi.fn().mockResolvedValue(undefined),
     confirm: vi.fn().mockResolvedValue(true),
     showToast: (text, type) => toasts.push({ text, type }),
+    getBroadcastSessionIds,
   })
 
   return {
@@ -238,13 +242,50 @@ describe('useSessionActions', () => {
     expect(resetInputLine).toHaveBeenCalledTimes(1)
     expect(RunShortcut).toHaveBeenCalledWith('sess-1', 'sc-1', true)
 
-    // Direct execute=true command normalizes all \r\n and \n to \r (zero 0x0A LF bytes sent to PTY!)
+    // Multi-line execute=true command routes through RunShortcut('raw:...') so heredocs and 35ms pacing are preserved!
     await h.actions.handleRunCommand('echo 1\necho 2\n', true)
-    expect(WriteTerminal).toHaveBeenLastCalledWith('sess-1', 'echo 1\recho 2\r')
-    expect(WriteTerminal.mock.calls.at(-1)?.[1]).not.toContain('\n')
+    expect(RunShortcut).toHaveBeenLastCalledWith('sess-1', 'raw:echo 1\necho 2\n', true)
 
-    await h.actions.handleRunCommand('  step1\r\n\tstep2', true)
-    expect(WriteTerminal).toHaveBeenLastCalledWith('sess-1', '  step1\r\tstep2\r')
+    // Single-line execute=true command uses CR-normalized WriteTerminal
+    await h.actions.handleRunCommand('uname -a\r\n', true)
+    expect(WriteTerminal).toHaveBeenLastCalledWith('sess-1', 'uname -a\r')
+    expect(WriteTerminal.mock.calls.at(-1)?.[1]).not.toContain('\n')
+  })
+
+  it('filters broadcast target sessions strictly to status === connected so disconnected active tab never breaks Promise.all', async () => {
+    const RunShortcut = vi.fn().mockResolvedValue(undefined)
+    const ListShortcuts = vi.fn().mockResolvedValue([])
+    const BroadcastTerminalInput = vi.fn().mockResolvedValue(2)
+    const h = createHarness(
+      { RunShortcut, ListShortcuts, BroadcastTerminalInput },
+      () => ['sess-1', 'sess-2', 'sess-3']
+    )
+
+    const s1 = { ...makeSession('sess-1', 'srv-1'), status: 'disconnected' as const }
+    const s2 = makeSession('sess-2', 'srv-2')
+    const s3 = makeSession('sess-3', 'srv-3')
+    h.setSessions([s1, s2, s3])
+    h.setActiveSessionId('sess-1')
+
+    await h.actions.handleRunCommand('uptime', true)
+    expect(BroadcastTerminalInput).toHaveBeenCalledWith(['sess-2', 'sess-3'], 'uptime\r')
+
+    const sc: CommandShortcut = {
+      id: 'sc-multi',
+      name: 'Deploy',
+      command: 'echo a\necho b',
+      description: '',
+      category: '常用',
+      autoExecute: true,
+      pinned: false,
+      useCount: 0,
+      createdAt: '',
+      updatedAt: '',
+    }
+    await h.actions.handleRunShortcut(sc, true)
+    expect(RunShortcut).toHaveBeenCalledWith('sess-2', 'sc-multi', true)
+    expect(RunShortcut).toHaveBeenCalledWith('sess-3', 'sc-multi', true)
+    expect(RunShortcut).not.toHaveBeenCalledWith('sess-1', 'sc-multi', true)
   })
 
   it('rolls back autocomplete toggle on SaveSettings error and ignores stale out-of-order responses', async () => {
