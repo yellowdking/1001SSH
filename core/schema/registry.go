@@ -53,6 +53,12 @@ func settingsSchema() EntitySchema {
 		boolField("autoSwitchEnglishIme", "autoSwitchEnglishIme", runtime.GOOS == "windows" || runtime.GOOS == "darwin"),
 		boolField("checkUpdatesOnStartup", "checkUpdatesOnStartup", true),
 		strField("syncRelayUrl", "syncRelayUrl", "", false),
+		boolField("appProxyEnabled", "appProxyEnabled", false),
+		enumField("appProxyType", "appProxyType", "http", "none", "http", "socks5"),
+		strField("appProxyHost", "appProxyHost", "", false),
+		intField("appProxyPort", "appProxyPort", 0, 0, 65535),
+		strField("appProxyUsername", "appProxyUsername", "", false),
+		secretField("appProxyPassword", "appProxyPassword"),
 	}}
 }
 
