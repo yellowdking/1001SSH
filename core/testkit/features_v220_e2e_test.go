@@ -291,6 +291,17 @@ func TestV220OpsDrawerBatchExecBroadcastProbeAndTmux(t *testing.T) {
 		t.Fatalf("expected 12-char container ID for web-nginx, got %+v", opsSnap.Containers[0])
 	}
 
+	// Verify live container names cached by opsInspect flow into suggestCommands without extra SSH calls!
+	var liveDockerSuggestions []models.CompletionItem
+	mustCall(t, eng, "suggestCommands", map[string]any{
+		"input":     "docker logs ",
+		"serverId":  s1.ID,
+		"sessionId": sess1.SessionID,
+	}, &liveDockerSuggestions)
+	if len(liveDockerSuggestions) == 0 || liveDockerSuggestions[0].InsertText != "docker logs web-nginx" {
+		t.Fatalf("expected live container suggestion 'docker logs web-nginx' after opsInspect, got %+v", liveDockerSuggestions)
+	}
+
 	badKill := call(t, eng, "opsKillProcess", map[string]any{"sessionId": sess1.SessionID, "pid": 1, "force": true})
 	if badKill.OK || badKill.ErrorCode != string(diag.ErrSSHOps) {
 		t.Fatalf("expected pid=1 rejected with ERR_SSH_OPS, got %+v", badKill)
