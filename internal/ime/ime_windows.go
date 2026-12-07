@@ -29,28 +29,28 @@ type winInput struct {
 }
 
 var (
-	u32          = syscall.NewLazyDLL("user32.dll")
-	i32          = syscall.NewLazyDLL("imm32.dll")
-	pFgWnd       = u32.NewProc("GetForegroundWindow")
-	pAncestor    = u32.NewProc("GetAncestor")
-	pWndTPID     = u32.NewProc("GetWindowThreadProcessId")
-	pGuiInfo     = u32.NewProc("GetGUIThreadInfo")
-	pEnumChild   = u32.NewProc("EnumChildWindows")
-	pSendMsgTO   = u32.NewProc("SendMessageTimeoutW")
-	pPostMsg     = u32.NewProc("PostMessageW")
-	pGetKL       = u32.NewProc("GetKeyboardLayout")
-	pGetKLList   = u32.NewProc("GetKeyboardLayoutList")
-	pKeyState    = u32.NewProc("GetAsyncKeyState")
-	pSendInput   = u32.NewProc("SendInput")
-	pDefIMEWnd   = i32.NewProc("ImmGetDefaultIMEWnd")
-	pImmCtx      = i32.NewProc("ImmGetContext")
-	pImmSetConv  = i32.NewProc("ImmSetConversionStatus")
-	pImmSetOpen  = i32.NewProc("ImmSetOpenStatus")
-	pImmRelCtx   = i32.NewProc("ImmReleaseContext")
-	pCurPID  = syscall.NewLazyDLL("kernel32.dll").NewProc("GetCurrentProcessId")
-	swMu     sync.Mutex
-	enumKids []uintptr
-	enumCB   = syscall.NewCallback(func(h, _ uintptr) uintptr { enumKids = append(enumKids, h); return 1 })
+	u32         = syscall.NewLazyDLL("user32.dll")
+	i32         = syscall.NewLazyDLL("imm32.dll")
+	pFgWnd      = u32.NewProc("GetForegroundWindow")
+	pAncestor   = u32.NewProc("GetAncestor")
+	pWndTPID    = u32.NewProc("GetWindowThreadProcessId")
+	pGuiInfo    = u32.NewProc("GetGUIThreadInfo")
+	pEnumChild  = u32.NewProc("EnumChildWindows")
+	pSendMsgTO  = u32.NewProc("SendMessageTimeoutW")
+	pPostMsg    = u32.NewProc("PostMessageW")
+	pGetKL      = u32.NewProc("GetKeyboardLayout")
+	pGetKLList  = u32.NewProc("GetKeyboardLayoutList")
+	pKeyState   = u32.NewProc("GetAsyncKeyState")
+	pSendInput  = u32.NewProc("SendInput")
+	pDefIMEWnd  = i32.NewProc("ImmGetDefaultIMEWnd")
+	pImmCtx     = i32.NewProc("ImmGetContext")
+	pImmSetConv = i32.NewProc("ImmSetConversionStatus")
+	pImmSetOpen = i32.NewProc("ImmSetOpenStatus")
+	pImmRelCtx  = i32.NewProc("ImmReleaseContext")
+	pCurPID     = syscall.NewLazyDLL("kernel32.dll").NewProc("GetCurrentProcessId")
+	swMu        sync.Mutex
+	enumKids    []uintptr
+	enumCB      = syscall.NewCallback(func(h, _ uintptr) uintptr { enumKids = append(enumKids, h); return 1 })
 )
 
 // SwitchToEnglish switches Windows IME to half-width English when GravitySSH owns the foreground window.
