@@ -28,6 +28,44 @@ type DialResult struct {
 	ViaSummary  string
 	PeerHostKey ssh.PublicKey
 	closeOnce   sync.Once
+	doneOnce    sync.Once
+	doneInit    sync.Once
+	doneCh      chan struct{}
+}
+
+func (d *DialResult) ensureDoneCh() chan struct{} {
+	d.doneInit.Do(func() {
+		d.doneCh = make(chan struct{})
+		cli := d.Client
+		if cli == nil {
+			d.markDone()
+			return
+		}
+		go func() {
+			_ = cli.Wait()
+			d.markDone()
+		}()
+	})
+	return d.doneCh
+}
+
+func (d *DialResult) markDone() {
+	if d.doneCh != nil {
+		d.doneOnce.Do(func() {
+			close(d.doneCh)
+		})
+	}
+}
+
+// Done returns a channel closed once the underlying SSH client disconnects or Close is called.
+// At most one Wait goroutine is spawned for the lifetime of this DialResult.
+func (d *DialResult) Done() <-chan struct{} {
+	if d == nil {
+		ch := make(chan struct{})
+		close(ch)
+		return ch
+	}
+	return d.ensureDoneCh()
 }
 
 func (d *DialResult) Close() {
@@ -42,6 +80,9 @@ func (d *DialResult) Close() {
 			if d.JumpClients[i] != nil {
 				_ = d.JumpClients[i].Close()
 			}
+		}
+		if d.doneCh != nil {
+			d.markDone()
 		}
 	})
 }
