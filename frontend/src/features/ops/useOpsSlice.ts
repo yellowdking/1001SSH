@@ -9,7 +9,7 @@ import type {
 import { api } from '../../wailsApi'
 import { copyToClipboard, errMsg } from '../../shared/utils/errors'
 
-export type OpsTab = 'ports' | 'processes' | 'containers'
+export type OpsTab = 'ports' | 'processes' | 'containers' | 'setip'
 
 export const EMPTY_OPS_SNAPSHOT: OpsSnapshot = {
   ports: [],
@@ -36,6 +36,7 @@ export interface OpsDeps {
   killProcess: (sessionId: string, pid: number, force?: boolean) => Promise<void>
   dockerAction: (sessionId: string, containerId: string, action: DockerAction) => Promise<void>
   dockerLogs: (sessionId: string, containerId: string, tail?: number) => Promise<string>
+  dockerProxyPullImage?: (sessionId: string, image: string) => Promise<void>
 }
 
 export function createOpsActions(deps: OpsDeps) {
@@ -66,6 +67,12 @@ export function createOpsActions(deps: OpsDeps) {
     fetchLogs: async (sessionId: string, containerId: string, tail = 120): Promise<string> => {
       return (await deps.dockerLogs(sessionId, containerId, tail)) || ''
     },
+    proxyPullImageAndRefresh: async (sessionId: string, image: string): Promise<OpsSnapshot> => {
+      if (deps.dockerProxyPullImage) {
+        await deps.dockerProxyPullImage(sessionId, image)
+      }
+      return inspect(sessionId, 'all')
+    },
   }
 }
 
@@ -74,14 +81,16 @@ const defaultDeps: OpsDeps = {
   killProcess: (sid, pid, force = false) => api.opsKillProcess(sid, pid, force),
   dockerAction: (sid, cid, action) => api.opsDockerAction(sid, cid, action),
   dockerLogs: (sid, cid, tail = 120) => api.opsDockerLogs(sid, cid, tail),
+  dockerProxyPullImage: (sid, image) => api.dockerProxyPullImage(sid, image),
 }
 
 export function useOpsSlice(
   open: boolean,
   sessionId: string | null,
-  onToast: (msg: string, type?: 'info' | 'error') => void
+  onToast: (msg: string, type?: 'info' | 'error') => void,
+  initialTab: OpsTab = 'ports'
 ) {
-  const [tab, setTab] = useState<OpsTab>('ports')
+  const [tab, setTab] = useState<OpsTab>(initialTab)
   const [snapshot, setSnapshot] = useState<OpsSnapshot>(EMPTY_OPS_SNAPSHOT)
   const [loading, setLoading] = useState(false)
   const [busyKey, setBusyKey] = useState<string | null>(null)
@@ -109,6 +118,12 @@ export function useOpsSlice(
       if (mountedRef.current) setLoading(false)
     }
   }, [sessionId, onToast])
+
+  useEffect(() => {
+    if (open) {
+      setTab(initialTab)
+    }
+  }, [open, initialTab])
 
   useEffect(() => {
     if (!open || !sessionId) {
@@ -141,6 +156,26 @@ export function useOpsSlice(
       try {
         const snap = await actionsRef.current.dockerActionAndRefresh(sessionId, containerId, action)
         if (mountedRef.current) setSnapshot(snap)
+      } catch (err) {
+        if (mountedRef.current) onToast(errMsg(err), 'error')
+      } finally {
+        if (mountedRef.current) setBusyKey(null)
+      }
+    },
+    [sessionId, onToast]
+  )
+
+  const runDockerProxyPull = useCallback(
+    async (image: string, keySuffix?: string) => {
+      const cleanImg = image.trim()
+      if (!sessionId || !cleanImg) return
+      setBusyKey(keySuffix ? `pull:${keySuffix}` : `pull:${cleanImg}`)
+      try {
+        const snap = await actionsRef.current.proxyPullImageAndRefresh(sessionId, cleanImg)
+        if (mountedRef.current) {
+          setSnapshot(snap)
+          onToast('镜像已导入')
+        }
       } catch (err) {
         if (mountedRef.current) onToast(errMsg(err), 'error')
       } finally {
@@ -203,6 +238,7 @@ export function useOpsSlice(
     refresh,
     killProcess,
     runDockerAction,
+    runDockerProxyPull,
     openLogs,
     refreshLogs,
     copyLogs,
