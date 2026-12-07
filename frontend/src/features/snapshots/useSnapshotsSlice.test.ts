@@ -4,19 +4,20 @@ import { createSnapshotsActions, formatSnapshotMeta } from './useSnapshotsSlice'
 
 const snap: VaultSnapshotInfo = {
   id: 'snap-1',
-  createdAt: '2026-12-07T06:00:00Z',
+  createdAt: '2026-12-07T06:00:05Z',
   reason: '手动快照',
   sizeBytes: 2048,
   serverCount: 4,
   keyCount: 2,
   shortcutCount: 8,
+  tunnelCount: 3,
 }
 
 describe('snapshots slice', () => {
-  it('formats snapshot summary concisely', () => {
+  it('formats snapshot summary concisely with HH:mm:ss, shortcutCount, and tunnelCount', () => {
     const text = formatSnapshotMeta(snap)
-    expect(text).toContain('· 主机 4 · 密钥 2')
-    expect(text).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2} · 主机 4 · 密钥 2$/)
+    expect(text).toContain('· 主机 4 · 密钥 2 · 快捷 8 · 隧道 3')
+    expect(text).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} · 主机 4 · 密钥 2 · 快捷 8 · 隧道 3$/)
   })
 
   it('lists, creates, restores, and deletes snapshots', async () => {
