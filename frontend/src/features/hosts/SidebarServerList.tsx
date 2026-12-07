@@ -9,10 +9,13 @@ interface Props {
   hasSearch: boolean
   connectedServerIds: Set<string>
   latencies: Record<string, ServerLatencyResult>
+  probingServerIds?: Set<string>
   onAddServer: () => void
   onConnectServer: (srv: ServerView) => void
   onEditServer: (srv: ServerView) => void
   onDeleteServer: (srv: ServerView) => void
+  onOpenServerTunnels?: (serverId: string) => void
+  onProbeSingleServer?: (serverId: string) => void
 }
 
 export const SidebarServerList: React.FC<Props> = ({
@@ -21,10 +24,13 @@ export const SidebarServerList: React.FC<Props> = ({
   hasSearch,
   connectedServerIds,
   latencies,
+  probingServerIds,
   onAddServer,
   onConnectServer,
   onEditServer,
   onDeleteServer,
+  onOpenServerTunnels,
+  onProbeSingleServer,
 }) => {
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
 
@@ -70,9 +76,12 @@ export const SidebarServerList: React.FC<Props> = ({
                     server={srv}
                     isLive={connectedServerIds.has(srv.id)}
                     latency={latencies[srv.id]}
+                    probing={probingServerIds?.has(srv.id)}
                     onConnect={onConnectServer}
                     onEdit={onEditServer}
                     onDelete={onDeleteServer}
+                    onOpenTunnels={onOpenServerTunnels}
+                    onProbe={onProbeSingleServer}
                   />
                 ))}
               </div>
