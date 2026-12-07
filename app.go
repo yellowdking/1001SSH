@@ -13,12 +13,15 @@ import (
 )
 
 type wailsEventSink struct {
-	ctx context.Context
+	app *App
 }
 
 func (w *wailsEventSink) Emit(eventName string, data ...any) {
-	if w.ctx != nil {
-		runtime.EventsEmit(w.ctx, eventName, data...)
+	if w == nil || w.app == nil {
+		return
+	}
+	if ctx := w.app.appContext(); ctx != nil {
+		runtime.EventsEmit(ctx, eventName, data...)
 	}
 }
 
@@ -70,7 +73,7 @@ func (a *App) startup(ctx context.Context) {
 		return
 	}
 	a.store = store
-	a.sshMgr = sshclient.NewManager(store, &wailsEventSink{ctx: ctx})
+	a.sshMgr = sshclient.NewManager(store, &wailsEventSink{app: a})
 	a.mu.Unlock()
 }
 
