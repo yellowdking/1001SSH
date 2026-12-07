@@ -86,7 +86,7 @@ export function pruneTransferMap(
   const doneIds: string[] = []
   for (const [id, tr] of entries) {
     if (tr.status === 'error') errorIds.push(id)
-    else if (tr.status === 'done') doneIds.push(id)
+    else if (tr.status === 'done' || tr.status === 'completed') doneIds.push(id)
   }
   const evict = new Set<string>()
   if (errorIds.length > maxErrors) {
