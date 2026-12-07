@@ -304,6 +304,7 @@ func (m *Manager) startOneShotSend(ctx context.Context, store *vault.Store, mode
 	keyCount := len(bundle.SSHKeys)
 	shortcutCount := len(bundle.Shortcuts)
 	templateCount := len(bundle.Templates)
+	tunnelCount := len(bundle.Tunnels)
 
 	parcel, cleanupParcel, err := BuildVaultParcel(bundle)
 	ZeroSyncBundle(&bundle)
@@ -359,6 +360,7 @@ func (m *Manager) startOneShotSend(ctx context.Context, store *vault.Store, mode
 		KeyCount:      keyCount,
 		ShortcutCount: shortcutCount,
 		TemplateCount: templateCount,
+		TunnelCount:   tunnelCount,
 	}, nil
 }
 
