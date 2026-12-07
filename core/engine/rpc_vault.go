@@ -24,6 +24,13 @@ func (e *Engine) dispatchVaultRPC(method, payloadJSON string) (any, bool, error)
 		}
 		return store.LockState(), true, nil
 
+	case "getVaultSecurityInfo":
+		store, _, err := e.readyDeps()
+		if err != nil {
+			return nil, true, err
+		}
+		return store.SecurityInfo(), true, nil
+
 	case "unlockVault":
 		var req struct {
 			Password string `json:"password"`
@@ -161,6 +168,7 @@ func (e *Engine) lockVaultInternal() error {
 	if sc != nil {
 		sc.clear("")
 	}
+	diag.DefaultRecorder().Clear()
 	e.events.pushEnvelope(CoreEventEnvelope{Type: "vault:locked"})
 	return nil
 }
@@ -205,6 +213,7 @@ func (e *Engine) resetVaultWithBackup() (string, error) {
 		_ = oldStore.Close()
 	}
 	e.events.clear()
+	diag.DefaultRecorder().Clear()
 
 	vaultPath := filepath.Join(dataDir, "gsshconfig", "vault.gsv")
 	restoreExisting := func() {
