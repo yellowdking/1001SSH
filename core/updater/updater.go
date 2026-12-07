@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/GravitySSH/core/netproxy"
 )
 
 const (
@@ -70,27 +71,57 @@ func defaultRepoSlugForGOOS(goos string) string {
 
 // CheckLatestRelease queries GitHub Releases API to see if a newer GravitySSH version exists.
 func CheckLatestRelease(ctx context.Context, currentVersion string) (models.UpdateCheckResult, error) {
+	return CheckLatestReleaseWithProxy(ctx, currentVersion, models.ProxyConfig{Type: models.ProxyNone})
+}
+
+// CheckLatestReleaseWithProxy queries GitHub Releases API using the configured App Proxy (if any).
+func CheckLatestReleaseWithProxy(ctx context.Context, currentVersion string, proxyCfg models.ProxyConfig) (models.UpdateCheckResult, error) {
+	return CheckLatestReleaseWithClient(ctx, currentVersion, releaseClientForProxy(proxyCfg))
+}
+
+// CheckLatestReleaseWithClient queries GitHub Releases API using an optional custom *http.Client.
+func CheckLatestReleaseWithClient(ctx context.Context, currentVersion string, client *http.Client) (models.UpdateCheckResult, error) {
 	if repo := defaultRepoSlugForGOOS(runtime.GOOS); repo != "" {
-		return CheckLatestReleaseForRepo(ctx, repo, currentVersion)
+		return CheckLatestReleaseForRepoWithClient(ctx, repo, currentVersion, client)
 	}
-	return checkReleaseAtURL(ctx, latestReleaseAPI, currentVersion)
+	return checkReleaseAtURLRepoWithClient(ctx, latestReleaseAPI, trustedReleasePathPrefix, currentVersion, client)
 }
 
 // CheckLatestReleaseForRepo checks the latest release of "owner/name" (e.g. the
 // platform-specific repo that ships .apk / .ipa assets).
 func CheckLatestReleaseForRepo(ctx context.Context, repoSlug, currentVersion string) (models.UpdateCheckResult, error) {
+	return CheckLatestReleaseForRepoWithClient(ctx, repoSlug, currentVersion, nil)
+}
+
+// CheckLatestReleaseForRepoWithProxy checks the latest release of "owner/name" using the configured App Proxy.
+func CheckLatestReleaseForRepoWithProxy(ctx context.Context, repoSlug, currentVersion string, proxyCfg models.ProxyConfig) (models.UpdateCheckResult, error) {
+	return CheckLatestReleaseForRepoWithClient(ctx, repoSlug, currentVersion, releaseClientForProxy(proxyCfg))
+}
+
+// CheckLatestReleaseForRepoWithClient checks the latest release of "owner/name" using an optional custom *http.Client.
+func CheckLatestReleaseForRepoWithClient(ctx context.Context, repoSlug, currentVersion string, client *http.Client) (models.UpdateCheckResult, error) {
 	repoSlug = strings.Trim(strings.TrimSpace(repoSlug), "/")
 	if repoSlug == "" {
 		repoSlug = defaultRepoSlugForGOOS(runtime.GOOS)
 	}
 	if repoSlug == "" {
-		return checkReleaseAtURL(ctx, latestReleaseAPI, currentVersion)
+		return checkReleaseAtURLRepoWithClient(ctx, latestReleaseAPI, trustedReleasePathPrefix, currentVersion, client)
 	}
 	parts := strings.Split(repoSlug, "/")
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" || strings.ContainsAny(repoSlug, " \\?#%") || strings.Contains(repoSlug, "..") {
 		return models.UpdateCheckResult{}, errors.New("invalid repo slug")
 	}
-	return checkReleaseAtURLRepo(ctx, "https://api.github.com/repos/"+repoSlug+"/releases/latest", "/"+repoSlug+"/releases/", currentVersion)
+	return checkReleaseAtURLRepoWithClient(ctx, "https://api.github.com/repos/"+repoSlug+"/releases/latest", "/"+repoSlug+"/releases/", currentVersion, client)
+}
+
+func releaseClientForProxy(proxyCfg models.ProxyConfig) *http.Client {
+	host := strings.TrimSpace(proxyCfg.Host)
+	if proxyCfg.Type == "" || proxyCfg.Type == models.ProxyNone || host == "" || proxyCfg.Port <= 0 {
+		return releaseHTTPClient
+	}
+	c := netproxy.NewHTTPClient(proxyCfg, 15*time.Second)
+	c.CheckRedirect = checkReleaseRedirect
+	return c
 }
 
 func isTrustedGitHubURL(raw string) bool {
@@ -133,10 +164,21 @@ func stripVersionPrefix(v string) string {
 }
 
 func checkReleaseAtURL(ctx context.Context, apiURL, currentVersion string) (models.UpdateCheckResult, error) {
-	return checkReleaseAtURLRepo(ctx, apiURL, trustedReleasePathPrefix, currentVersion)
+	return checkReleaseAtURLRepoWithClient(ctx, apiURL, trustedReleasePathPrefix, currentVersion, nil)
 }
 
 func checkReleaseAtURLRepo(ctx context.Context, apiURL, pathPrefix, currentVersion string) (models.UpdateCheckResult, error) {
+	return checkReleaseAtURLRepoWithClient(ctx, apiURL, pathPrefix, currentVersion, nil)
+}
+
+func checkReleaseAtURLRepoWithClient(ctx context.Context, apiURL, pathPrefix, currentVersion string, client *http.Client) (models.UpdateCheckResult, error) {
+	if client == nil {
+		client = releaseHTTPClient
+	} else if client.CheckRedirect == nil {
+		cp := *client
+		cp.CheckRedirect = checkReleaseRedirect
+		client = &cp
+	}
 	reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
@@ -149,7 +191,7 @@ func checkReleaseAtURLRepo(ctx context.Context, apiURL, pathPrefix, currentVersi
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "GravitySSH/"+cur)
 
-	resp, err := releaseHTTPClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return models.UpdateCheckResult{}, fmt.Errorf("检查更新失败: %w", err)
 	}
