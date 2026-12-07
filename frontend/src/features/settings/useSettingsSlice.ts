@@ -30,6 +30,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoSwitchEnglishIme: true,
   checkUpdatesOnStartup: true,
   syncRelayUrl: '',
+  appProxyEnabled: false,
+  appProxyType: 'http',
+  appProxyHost: '',
+  appProxyPort: 0,
+  appProxyUsername: '',
+  appProxyPassword: '',
 }
 
 export function useSettingsSlice(
