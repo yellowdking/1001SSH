@@ -424,7 +424,11 @@ func (m *Manager) ClearSSHHostCache(host string, port int) (SSHCacheClearResult,
 		return SSHCacheClearResult{Path: p, KnownHostsPath: p}, err
 	}
 	dc := m.clearSessionCaches(host)
-	return SSHCacheClearResult{Removed: n, RemovedKnownHosts: n, ClearedDirCaches: dc, Path: p, KnownHostsPath: p}, nil
+	return SSHCacheClearResult{Removed: n + dc, RemovedKnownHosts: n, ClearedDirCaches: dc, Path: p, KnownHostsPath: p}, nil
+}
+
+func (m *Manager) ClearKnownHosts(host string, port int) (SSHCacheClearResult, error) {
+	return m.ClearSSHHostCache(host, port)
 }
 
 func (m *Manager) ClearAllSSHCache() (SSHCacheClearResult, error) {
@@ -434,5 +438,9 @@ func (m *Manager) ClearAllSSHCache() (SSHCacheClearResult, error) {
 		return SSHCacheClearResult{Path: p, KnownHostsPath: p}, err
 	}
 	dc := m.clearSessionCaches("")
-	return SSHCacheClearResult{Removed: n, RemovedKnownHosts: n, ClearedDirCaches: dc, Path: p, KnownHostsPath: p}, nil
+	return SSHCacheClearResult{Removed: n + dc, RemovedKnownHosts: n, ClearedDirCaches: dc, Path: p, KnownHostsPath: p}, nil
+}
+
+func (m *Manager) ClearSSHCache() (SSHCacheClearResult, error) {
+	return m.ClearAllSSHCache()
 }
