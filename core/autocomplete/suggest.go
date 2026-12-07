@@ -14,6 +14,9 @@ type SuggestRequest struct {
 	Parsed                        *ParsedLine
 	CWDEntries, TargetEntries     []models.SFTPFileEntry
 	ContainerNames                []string
+	Env                           models.SessionAutocompleteEnv
+	Shortcuts                     []models.CommandShortcut
+	ServerHosts                   []string
 	History                       []models.CommandRecord
 	IncludeHistory                bool
 	Limit                         int
@@ -31,6 +34,27 @@ func mkItem(cmd, desc, cat, src, ins string, score int) models.CompletionItem {
 	return models.CompletionItem{Command: cmd, Description: desc, Category: cat, Source: src, InsertText: ins, Score: score}
 }
 
+func isHistorySource(src string) bool {
+	return src == "history" || src == "history_local"
+}
+
+func sortHistoryItems(out []models.CompletionItem, limit int) []models.CompletionItem {
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Score != out[j].Score {
+			return out[i].Score > out[j].Score
+		}
+		return out[i].Command < out[j].Command
+	})
+	if limit > 0 && len(out) > limit {
+		return out[:limit]
+	}
+	return out
+}
+
+// sortTopItems ranks candidates by Score descending while enforcing Source Diversity
+// so history + history_local items occupy at most maxHist slots when >= 3 smart completions exist
+// (maxHist = 1 when limit <= 5; maxHist = 2 when limit > 5). Only if fewer than 3 smart completions
+// exist can history fill the extra slots.
 func sortTopItems(out []models.CompletionItem, limit int) []models.CompletionItem {
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Score != out[j].Score {
@@ -38,10 +62,44 @@ func sortTopItems(out []models.CompletionItem, limit int) []models.CompletionIte
 		}
 		return out[i].Command < out[j].Command
 	})
-	if len(out) > limit {
-		return out[:limit]
+	if limit <= 0 {
+		limit = 8
 	}
-	return out
+
+	nonHistCount := 0
+	for _, it := range out {
+		if !isHistorySource(it.Source) {
+			nonHistCount++
+		}
+	}
+	if nonHistCount < 3 {
+		if len(out) > limit {
+			return out[:limit]
+		}
+		return out
+	}
+
+	maxHist := 2
+	if limit <= 5 {
+		maxHist = 1
+	}
+
+	selected := make([]models.CompletionItem, 0, min(limit, len(out)))
+	histUsed := 0
+	for _, it := range out {
+		if len(selected) >= limit {
+			break
+		}
+		if isHistorySource(it.Source) {
+			if histUsed < maxHist {
+				selected = append(selected, it)
+				histUsed++
+			}
+			continue
+		}
+		selected = append(selected, it)
+	}
+	return selected
 }
 
 func specInsert(prefix string, s SubcmdSpec) string {
@@ -51,13 +109,20 @@ func specInsert(prefix string, s SubcmdSpec) string {
 	return prefix + s.Token
 }
 
+func candidateDedupKey(it models.CompletionItem) string {
+	if it.Source == "file" || it.Source == "dir" {
+		return "fs:" + it.InsertText
+	}
+	return strings.ToLower(strings.TrimSpace(normWS(it.InsertText)))
+}
+
 func SuggestWithContext(req SuggestRequest) []models.CompletionItem {
 	if strings.TrimSpace(req.Input) == "" {
 		return nil
 	}
 	limit := req.Limit
 	if limit <= 0 {
-		limit = 5
+		limit = 8
 	}
 	var p ParsedLine
 	if req.Parsed != nil {
@@ -65,35 +130,72 @@ func SuggestWithContext(req SuggestRequest) []models.CompletionItem {
 	} else {
 		p = ParseLine(req.Input, req.CWD, req.HomeDir)
 	}
-	if len(p.Tokens) == 0 && strings.TrimSpace(p.ActiveSeg) == "" {
-		return nil
+
+	byKey := make(map[string]models.CompletionItem, limit*4)
+	add := func(it models.CompletionItem) {
+		k := candidateDedupKey(it)
+		if k == "" {
+			return
+		}
+		if prev, ok := byKey[k]; ok {
+			// History Deduplication Guard: if a history candidate matches an existing smart candidate,
+			// NEVER overwrite the smart candidate with "history_local" / "history"; boost the smart candidate +25 instead!
+			if isHistorySource(it.Source) && !isHistorySource(prev.Source) {
+				prev.Score = min(985, prev.Score+25)
+				byKey[k] = prev
+				return
+			}
+			// Conversely, if smart candidate arrives after history (shouldn't happen due to stage order, but safe):
+			if !isHistorySource(it.Source) && isHistorySource(prev.Source) {
+				it.Score = min(985, it.Score+25)
+				byKey[k] = it
+				return
+			}
+			if it.Score > prev.Score {
+				byKey[k] = it
+			}
+			return
+		}
+		byKey[k] = it
 	}
-	sig, cur := ScanFolderSignals(req.CWDEntries, req.CWD), p.CurTok.Unquoted
+
+	sig := ScanFolderSignals(req.CWDEntries, req.CWD)
+
+	// Stage 0: Pipe / Chain next-stage suggestions right after `|`, `|&`, `&&`, or `||` (works even when p.ActiveSeg is empty!)
+	pipeStageItems := suggestPipeStageCandidates(p, req.Input, sig)
+	for _, it := range pipeStageItems {
+		add(it)
+	}
+
+	if len(p.Tokens) == 0 && strings.TrimSpace(p.ActiveSeg) == "" {
+		if len(byKey) == 0 {
+			return nil
+		}
+		out := make([]models.CompletionItem, 0, len(byKey))
+		for _, it := range byKey {
+			out = append(out, it)
+		}
+		return sortTopItems(out, limit)
+	}
+
+	cur := p.CurTok.Unquoted
 	isFlag := len(p.Effective) >= 2 && !p.EndsWithSpace &&
 		(strings.HasPrefix(cur, "-") || (strings.HasPrefix(cur, "+") && cmdBase(p.Effective[0]) == "chmod")) &&
 		!strings.Contains(cur, "/")
 	isFirst := len(p.Effective) == 1 && !p.EndsWithSpace
 
-	byKey := make(map[string]models.CompletionItem, limit*4)
-	add := func(it models.CompletionItem) {
-		var k string
-		if it.Source == "file" || it.Source == "dir" {
-			k = it.InsertText
-		} else {
-			k = strings.ToLower(normWS(it.InsertText))
-		}
-		if k != "" {
-			if prev, ok := byKey[k]; !ok || it.Score > prev.Score {
-				byKey[k] = it
-			}
-		}
+	// Stage 1a: $ENV variable expansion (`$PA`, `${HO`, `echo $PA`, `export FOO=$PA`) -> Tier 1 (780..880)
+	envVarHits := 0
+	for _, it := range suggestEnvVarCandidates(p, req.Input, req.Env.EnvVars) {
+		add(it)
+		envVarHits++
 	}
 
-	// Stage 1: Files & ~ -> ~/ expansion
+	// Stage 1b: Files & ~ -> ~/ expansion -> Tier 1 (740..960, ~/ = 900)
 	fileHits := 0
-	if p.PathActive && !isFlag {
+	if p.PathActive && !isFlag && envVarHits == 0 {
 		if !p.EndsWithSpace && cur == "~" && p.CurTok.Raw == "~" && len(p.Effective) >= 2 {
-			add(mkItem("~/", "主目录", "目录", "dir", p.TokPrefix+"~/", 880))
+			add(mkItem("~/", "主目录", "目录", "dir", p.TokPrefix+"~/", 900))
 			fileHits++
 		} else {
 			cwd := req.CWD
@@ -111,72 +213,135 @@ func SuggestWithContext(req SuggestRequest) []models.CompletionItem {
 		}
 	}
 
-	// Stage 1b: Live cached Docker container names
-	if !isFlag && len(req.ContainerNames) > 0 && (len(p.Effective) >= 2 || (len(p.Effective) == 1 && p.EndsWithSpace)) {
-		for _, it := range suggestContainerCandidates(p, req.Input, req.ContainerNames) {
+	// Stage 1c: Live Semantic Arguments (containers, images, compose services, systemd services,
+	// git branches, tmux sessions, listening ports, setip 34-province regions, processes, SSH hosts) -> Tier 1 (770..920)
+	semanticHits := 0
+	if !isFlag && envVarHits == 0 {
+		for _, it := range suggestSemanticArgCandidates(req, p) {
 			add(it)
+			semanticHits++
 		}
 	}
 
-	// Stage 2: Flags
+	// Stage 2a: Flags -> Tier 2 (620..710)
 	if isFlag {
 		for i, s := range MatchFlags(p.Effective, cur) {
-			add(mkItem(s.Token, s.Desc, "参数", "flag", specInsert(p.TokPrefix, s), min(660, max(560, 640-i*6))))
+			add(mkItem(s.Token, s.Desc, "参数", "flag", specInsert(p.TokPrefix, s), min(710, max(620, 710-i*6))))
 		}
 	}
 
-	// Stage 3: Subcommands
-	if !isFlag && fileHits == 0 && !strings.Contains(cur, "/") && (len(p.Effective) >= 2 || (len(p.Effective) == 1 && p.EndsWithSpace)) {
+	// Stage 2b: Subcommands -> Tier 2 (610..730 + FolderSubcmdBoost)
+	if !isFlag && fileHits == 0 && envVarHits == 0 && !strings.Contains(cur, "/") && (len(p.Effective) >= 2 || (len(p.Effective) == 1 && p.EndsWithSpace)) {
 		cmdPath := NormalizedCmdPath(p.Effective, p.EndsWithSpace)
 		cat := rootDescByCmd[cmdBase(p.Effective[0])]
 		if cat == "" {
 			cat = "命令"
 		}
 		for i, s := range matchSubcommandsForPath(cmdPath, p.Effective, p.EndsWithSpace) {
-			sc := min(680, max(480, 560-i*5+FolderSubcmdBoost(cmdPath, s.Token, sig)))
+			boost := FolderSubcmdBoost(cmdPath, s.Token, sig)
+			sc := min(740, max(610, 700-i*5+boost))
 			add(mkItem(s.Token, s.Desc, cat, "subcmd", specInsert(p.TokPrefix, s), sc))
 		}
 	}
 
-	// Stage 4: History + Folder-Context 1st-word + Stage-1 root builtins
-	if req.IncludeHistory && len(req.History) > 0 {
-		for _, it := range rankHistoryCandidates(p, req.Input, req.ServerID, req.History, limit) {
-			add(it)
-		}
-	}
-	if isFirst && !p.PathActive && cur != "" {
+	// Stage 2c & Stage 3: 1st-token Smart Commands (Shortcuts, Folder-Context, RootCommandList, compoundRootL1, Remote $PATH bins, Fuzzy)
+	if isFirst && !p.PathActive && envVarHits == 0 && cur != "" {
 		loCur := strings.ToLower(cur)
-		for i, s := range FolderRootSuggestions(cur, sig) {
-			add(mkItem(s.Token, s.Desc, "目录上下文", "builtin", specInsert(p.TokPrefix, s), max(440, 470-i*10)))
+		qRunes := utf8.RuneCountInString(loCur)
+
+		// User Shortcuts -> Tier 2 (630..700, Source: "shortcut", Category: "快捷")
+		if len(req.Shortcuts) > 0 {
+			for _, it := range suggestShortcutCandidates(p, req.Input, loCur, req.Shortcuts) {
+				add(it)
+			}
 		}
+
+		// Folder-Context smart commands -> Tier 2 (640..720, matching from 1+ char when folder signal matches!)
+		for i, s := range FolderRootSuggestions(cur, sig) {
+			add(mkItem(s.Token, s.Desc, "目录上下文", "builtin", specInsert(p.TokPrefix, s), min(720, max(640, 720-i*12))))
+		}
+
+		// RootCommandList -> Tier 3 (545..630 + rootFolderBonus)
 		rank := 0
 		for _, s := range RootCommandList {
 			loTok := strings.ToLower(s.Token)
 			if !strings.HasPrefix(loTok, loCur) || (loTok == loCur && !s.AppendSpace) {
 				continue
 			}
-			sc := 310 - rank*4 + rootFolderBonus(loTok, sig)
+			sc := 615 - rank*4 + rootFolderBonus(loTok, sig)
 			if loTok == loCur {
 				sc += 15
 			}
-			add(mkItem(s.Token, s.Desc, "命令", "builtin", specInsert(p.TokPrefix, s), min(340, max(240, sc))))
+			add(mkItem(s.Token, s.Desc, "命令", "builtin", specInsert(p.TokPrefix, s), min(645, max(545, sc))))
 			rank++
 		}
-		if qRunes := utf8.RuneCountInString(loCur); qRunes >= 2 {
-			cRank := 0
-			for _, s := range compoundRootL1 {
-				loTok := strings.ToLower(s.Token)
-				if !strings.HasPrefix(loTok, loCur) || (loTok == loCur && !s.AppendSpace) {
+
+		// compoundRootL1 -> Tier 3 (525..605): 2+ chars generally, or 1+ char when folder signal matches!
+		cRank := 0
+		for _, s := range compoundRootL1 {
+			loTok := strings.ToLower(s.Token)
+			if !strings.HasPrefix(loTok, loCur) || (loTok == loCur && !s.AppendSpace) {
+				continue
+			}
+			folderMatched := compoundMatchesFolderSignal(loTok, sig)
+			if qRunes < 2 && !folderMatched {
+				continue
+			}
+			excess := min(45, max(0, utf8.RuneCountInString(loTok)-qRunes))
+			base := 595
+			if folderMatched {
+				base = 605
+			}
+			sc := min(605, max(525, base-excess-cRank))
+			add(mkItem(s.Token, s.Desc, "命令", "builtin", specInsert(p.TokPrefix, s), sc))
+			cRank++
+		}
+
+		// Remote $PATH binaries not already in RootCommandList -> Tier 3 (515..575)
+		if len(req.Env.PathBins) > 0 {
+			bRank := 0
+			for _, rawBin := range req.Env.PathBins {
+				bin := strings.TrimSpace(rawBin)
+				if bin == "" {
 					continue
 				}
-				excess := min(40, max(0, utf8.RuneCountInString(loTok)-qRunes))
-				sc := min(280, max(240, 280-excess-cRank))
-				add(mkItem(s.Token, s.Desc, "命令", "builtin", specInsert(p.TokPrefix, s), sc))
-				cRank++
+				loBin := strings.ToLower(bin)
+				if _, inRoot := rootDescByCmd[loBin]; inRoot {
+					continue
+				}
+				if !strings.HasPrefix(loBin, loCur) || loBin == loCur {
+					continue
+				}
+				ins := p.TokPrefix + bin + " "
+				if ins == req.Input {
+					continue
+				}
+				excess := min(30, max(0, utf8.RuneCountInString(loBin)-qRunes))
+				sc := min(575, max(515, 575-excess-bRank*2))
+				add(mkItem(bin, "服务器已装命令", "远端命令", "builtin", ins, sc))
+				bRank++
+				if bRank >= 20 {
+					break
+				}
+			}
+		}
+
+		// Multi-token abbreviation & subsequence fuzzy matches (`dcu`, `sysr`, `jxe`, `gst`, `gco`, `ngrel`) -> Tier 3 (520..595)
+		if qRunes >= 3 {
+			for _, it := range suggestFuzzyRootCandidates(p.TokPrefix, cur, sig) {
+				add(it)
 			}
 		}
 	}
 
+	// Stage 4: History -> Tier 4 (`history_local`: 420..510, `history`: 360..430)
+	if req.IncludeHistory && len(req.History) > 0 {
+		for _, it := range rankHistoryCandidates(p, req.Input, req.ServerID, req.History, limit) {
+			add(it)
+		}
+	}
+
+	_ = semanticHits
 	out := make([]models.CompletionItem, 0, len(byKey))
 	for _, it := range byKey {
 		out = append(out, it)
@@ -184,72 +349,68 @@ func SuggestWithContext(req SuggestRequest) []models.CompletionItem {
 	return sortTopItems(out, limit)
 }
 
+func suggestShortcutCandidates(p ParsedLine, input, loCur string, shortcuts []models.CommandShortcut) []models.CompletionItem {
+	if len(shortcuts) == 0 || loCur == "" {
+		return nil
+	}
+	out := make([]models.CompletionItem, 0, 8)
+	rank := 0
+	for _, sc := range shortcuts {
+		cmd := strings.TrimSpace(sc.Command)
+		if cmd == "" || strings.ContainsAny(cmd, "\r\n") {
+			continue
+		}
+		loCmd := strings.ToLower(cmd)
+		loName := strings.ToLower(strings.TrimSpace(sc.Name))
+		matchCmd := strings.HasPrefix(loCmd, loCur)
+		matchName := utf8.RuneCountInString(loCur) >= 2 && loName != "" && strings.HasPrefix(loName, loCur)
+		if !matchCmd && !matchName {
+			continue
+		}
+		ins := p.TokPrefix + cmd
+		if strings.EqualFold(strings.TrimSpace(ins), strings.TrimSpace(input)) {
+			continue
+		}
+		desc := strings.TrimSpace(sc.Description)
+		if desc == "" {
+			desc = strings.TrimSpace(sc.Name)
+		}
+		if desc == "" {
+			desc = "快捷命令"
+		}
+		score := 675 - rank*6
+		if sc.Pinned {
+			score += 15
+		}
+		if sc.UseCount > 0 {
+			score += min(10, sc.UseCount)
+		}
+		score = min(700, max(630, score))
+		out = append(out, mkItem(cmd, desc, "快捷", "shortcut", ins, score))
+		rank++
+		if rank >= 10 {
+			break
+		}
+	}
+	return out
+}
+
+func compoundMatchesFolderSignal(loTok string, sig FolderSignals) bool {
+	if sig == 0 {
+		return false
+	}
+	return (strings.HasPrefix(loTok, "docker compose") && sig&HasCompose != 0) ||
+		(strings.HasPrefix(loTok, "docker ") && sig&HasDockerfile != 0) ||
+		(strings.HasPrefix(loTok, "git ") && sig&HasGit != 0) ||
+		(strings.HasPrefix(loTok, "pm2 ") && sig&HasNode != 0) ||
+		(strings.HasPrefix(loTok, "nginx ") && sig&HasNginx != 0)
+}
+
 func rootFolderBonus(c string, s FolderSignals) int {
-	if (c == "docker" && s&(HasCompose|HasDockerfile) != 0) || (c == "git" && s&HasGit != 0) ||
+	if ((c == "docker" || c == "podman") && s&(HasCompose|HasDockerfile) != 0) || (c == "git" && s&HasGit != 0) ||
 		((c == "npm" || c == "node" || c == "pm2") && s&HasNode != 0) ||
 		(c == "make" && s&HasMake != 0) || (c == "go" && s&HasGo != 0) || (c == "nginx" && s&HasNginx != 0) {
 		return 30
 	}
 	return 0
-}
-
-func suggestContainerCandidates(p ParsedLine, input string, names []string) []models.CompletionItem {
-	if len(names) == 0 || len(p.Effective) < 2 {
-		return nil
-	}
-	pre := p.Effective
-	cur := ""
-	if !p.EndsWithSpace {
-		pre = p.Effective[:len(p.Effective)-1]
-		cur = p.CurTok.Unquoted
-	}
-	if strings.Contains(cur, "/") {
-		return nil
-	}
-	nf := collectNonFlags(pre)
-	if len(nf) < 2 {
-		return nil
-	}
-	cmdKey := nf[0] + " " + nf[1]
-	if !dockerContainerCmdPaths[cmdKey] {
-		return nil
-	}
-	if len(pre) >= 2 && isValueFlagForNonFlags(nf, pre[len(pre)-1]) {
-		return nil
-	}
-	// For `docker exec`, only suggest container names for the 1st positional target after `docker exec`
-	// (e.g. `docker exec -it <container>`), not for the command executed inside the container (`sh`, `bash`).
-	if cmdKey == "docker exec" && len(nf) > 2 {
-		return nil
-	}
-	alreadyUsed := make(map[string]bool, len(nf))
-	for _, arg := range nf[2:] {
-		alreadyUsed[strings.ToLower(arg)] = true
-	}
-	loCur := strings.ToLower(cur)
-	appendSp := cmdKey == "docker exec"
-	out := make([]models.CompletionItem, 0, len(names))
-	for i, rawName := range names {
-		name := strings.TrimSpace(rawName)
-		if name == "" {
-			continue
-		}
-		loName := strings.ToLower(name)
-		if alreadyUsed[loName] || (loCur != "" && !strings.HasPrefix(loName, loCur)) {
-			continue
-		}
-		if loName == loCur && !appendSp {
-			continue
-		}
-		ins := p.TokPrefix + name
-		if appendSp {
-			ins += " "
-		}
-		if ins == input {
-			continue
-		}
-		score := min(740, max(620, 720-i*6))
-		out = append(out, mkItem(name, "运行容器", "容器", "subcmd", ins, score))
-	}
-	return out
 }
