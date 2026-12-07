@@ -1,4 +1,97 @@
 import type { Terminal } from '@xterm/xterm'
+import type { CompletionItem } from '../../types'
+
+export const MAX_AUTOCOMPLETE_SUGGESTIONS = 8
+
+export type CompletionBadgeCategory =
+  | '目录'
+  | '文件'
+  | '容器'
+  | '镜像'
+  | '服务'
+  | '编排'
+  | '分支'
+  | '会话'
+  | '端口'
+  | '区域'
+  | '参数'
+  | '命令'
+  | '快捷'
+  | '远端命令'
+  | '本机历史'
+  | '历史'
+
+/**
+ * Resolves a concise category badge label for a CompletionItem.
+ */
+export function resolveCompletionCategoryBadge(item: Pick<CompletionItem, 'source' | 'category'>): CompletionBadgeCategory {
+  if (item.source === 'dir') return '目录'
+  if (item.source === 'file') return '文件'
+  if (item.source === 'flag') return '参数'
+  if (item.source === 'shortcut') return '快捷'
+  if (item.source === 'history_local') return '本机历史'
+  if (item.source === 'history') return '历史'
+
+  const cat = (item.category || '').trim()
+  if (cat === '目录') return '目录'
+  if (cat === '文件') return '文件'
+  if (cat === '容器' || cat.includes('容器')) return '容器'
+  if (cat === '镜像' || cat.includes('镜像')) return '镜像'
+  if (cat === '服务' || cat.includes('服务')) {
+    if (cat.includes('编排')) return '编排'
+    return '服务'
+  }
+  if (cat === '编排' || cat.toLowerCase().includes('compose') || cat.includes('编排')) return '编排'
+  if (cat === '分支' || cat.includes('分支')) return '分支'
+  if (cat === '会话' || cat.includes('会话')) return '会话'
+  if (cat === '端口' || cat.includes('端口')) return '端口'
+  if (cat === '区域' || cat === '地区' || cat === '区域限制' || cat.includes('地区') || cat.includes('区域')) return '区域'
+  if (cat === '参数') return '参数'
+  if (cat === '快捷') return '快捷'
+  if (cat === '远端命令') return '远端命令'
+  return '命令'
+}
+
+/**
+ * Computes the inline ghost suffix hint that `Tab` will complete when `item` is applied
+ * on top of `inputLine`. Returns `{ typed, ghost, replacesToken }`.
+ */
+export function computeGhostCompletionPreview(
+  inputLine: string | undefined,
+  item: Pick<CompletionItem, 'command' | 'insertText'> | null | undefined
+): { typed: string; ghost: string; replacesToken: boolean } {
+  if (!item) return { typed: '', ghost: '', replacesToken: false }
+  const target = item.insertText || item.command || ''
+  const cur = inputLine ?? ''
+  if (!cur.trim()) {
+    return { typed: '', ghost: target, replacesToken: false }
+  }
+  const hasLeadingWs = cur.length > 0 && /^\s/.test(cur)
+  const leadingWs = hasLeadingWs ? /^\s+/.exec(cur)?.[0] || '' : ''
+  const base = hasLeadingWs && !/^\s/.test(target) ? cur.trimStart() : cur
+  const delta = computeCompletionInsert(cur, target)
+  if (delta.backspaces === 0) {
+    return {
+      typed: cur,
+      ghost: delta.insertText,
+      replacesToken: false,
+    }
+  }
+  // Case-insensitive prefix match (e.g. `DOC` -> `docker `)
+  if (target.toLowerCase().startsWith(base.toLowerCase()) && [...target].length >= [...base].length) {
+    return {
+      typed: leadingWs + [...target].slice(0, [...base].length).join(''),
+      ghost: [...target].slice([...base].length).join(''),
+      replacesToken: true,
+    }
+  }
+  // Fuzzy / abbreviation / replacement match (e.g. `dcu` -> `docker compose up -d`)
+  return {
+    typed: cur,
+    ghost: ` → ${target}`,
+    replacesToken: true,
+  }
+}
 
 /**
  * Computes exact backspaces and suffix text to write into the terminal when selecting
