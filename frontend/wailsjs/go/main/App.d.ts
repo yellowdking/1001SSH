@@ -207,3 +207,31 @@ export function TestSyncRelay(arg1:string):Promise<any>;
 export function UnlockVault(arg1:string):Promise<void>;
 
 export function WriteTerminal(arg1:string,arg2:string):Promise<void>;
+
+export function TestAppProxy(arg1:models.ProxyConfig):Promise<models.ProxyTestResult>;
+
+export function SetipGetCacheStatus():Promise<models.SetipListCacheStatus>;
+
+export function SetipRefreshLists():Promise<models.SetipListCacheStatus>;
+
+export function SetipSaveCombo(arg1:models.SetipComboPreset):Promise<models.SetipComboPreset>;
+
+export function SetipDeleteCombo(arg1:string):Promise<void>;
+
+export function SetipGetServerConfig(arg1:string):Promise<models.SetipServerConfig>;
+
+export function SetipSaveServerConfig(arg1:models.SetipServerConfig):Promise<models.SetipServerConfig>;
+
+export function SetipInspect(arg1:string,arg2:string):Promise<models.SetipInspectResult>;
+
+export function SetipApply(arg1:string,arg2:models.SetipServerConfig):Promise<models.SetipServerConfig>;
+
+export function SetipPushLists(arg1:string,arg2:string):Promise<models.SetipServerConfig>;
+
+export function SetipTogglePause(arg1:string,arg2:boolean):Promise<void>;
+
+export function ComposeCheckDir(arg1:string,arg2:string):Promise<models.ComposeUpdatePrompt>;
+
+export function ComposeRunUpdate(arg1:string,arg2:string,arg3:string,arg4:Array<string>):Promise<void>;
+
+export function DockerProxyPullImage(arg1:string,arg2:string):Promise<void>;
