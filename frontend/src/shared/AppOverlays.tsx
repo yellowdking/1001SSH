@@ -19,6 +19,7 @@ interface Props {
   tunnelInitialServerId: string
   opsSession: SessionInfo | null
   batchModalOpen: boolean
+  batchInitialCommand?: string
   batchRunning: boolean
   batchResults: BatchExecResult[]
   toast: { text: string; type: 'info' | 'error' } | null
@@ -26,7 +27,11 @@ interface Props {
     servers: ServerView[]
     sessions: SessionInfo[]
     sshKeys: import('../types').SSHKeyMeta[]
+    shortcuts: import('../types').CommandShortcut[]
+    tunnels: import('../types').TunnelView[]
+    setTunnels: (updater: import('../types').TunnelView[] | ((prev: import('../types').TunnelView[]) => import('../types').TunnelView[])) => void
     settings: import('../types').AppSettings
+    settingsReloadSeq?: number
     securityInfo: import('../types').VaultSecurityInfo | null
     lockState: import('../types').VaultLockState | null
     appVersion: string
@@ -51,7 +56,7 @@ interface Props {
 
 export const AppOverlays: React.FC<Props> = ({
   serverModalOpen, editingServer, settingsOpen, syncModalOpen,
-  tunnelModalOpen, tunnelInitialServerId, opsSession, batchModalOpen, batchRunning, batchResults,
+  tunnelModalOpen, tunnelInitialServerId, opsSession, batchModalOpen, batchInitialCommand = '', batchRunning, batchResults,
   toast, data,
   onCloseServerModal, onCloseSettings, onOpenSync, onCloseSync,
   onCloseTunnels, onCloseOps, onCloseBatch, onRunBatch,
@@ -81,6 +86,7 @@ export const AppOverlays: React.FC<Props> = ({
           <SettingsModal
             open
             settings={data.settings}
+            settingsReloadSeq={data.settingsReloadSeq}
             securityInfo={data.securityInfo}
             lockState={data.lockState}
             activeSessionCount={activeSessionCount}
@@ -107,6 +113,8 @@ export const AppOverlays: React.FC<Props> = ({
             open
             servers={data.servers}
             initialServerId={tunnelInitialServerId}
+            tunnels={data.tunnels}
+            onTunnelsChange={data.setTunnels}
             onClose={onCloseTunnels}
             onToast={onToast}
           />
@@ -123,6 +131,8 @@ export const AppOverlays: React.FC<Props> = ({
           <BatchExecModal
             open
             servers={data.servers}
+            shortcuts={data.shortcuts}
+            initialCommand={batchInitialCommand}
             running={batchRunning}
             results={batchResults}
             onRun={onRunBatch}
