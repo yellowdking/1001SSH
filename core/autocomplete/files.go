@@ -72,7 +72,7 @@ func suggestFileCandidates(p ParsedLine, input string, entries []models.SFTPFile
 		}
 
 		extDelta := FileExtDelta(cmd, p.PrevTok, entry, isFirstTok)
-		score := min(960, max(550, 700+dirBonus+matchBonus+extDelta))
+		score := min(960, max(740, 740+dirBonus+matchBonus+extDelta))
 
 		displayName := name
 		if entry.IsDir {
