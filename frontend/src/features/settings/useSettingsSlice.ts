@@ -19,6 +19,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoOpenSftp: true,
   terminalFontFamily: DEFAULT_TERMINAL_FONT,
   terminalFontSize: 14,
+  scrollbackLines: 8000,
   defaultKeepAliveSeconds: 30,
   maxHistoryEntries: 2000,
   recordCommands: true,
