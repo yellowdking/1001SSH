@@ -292,7 +292,11 @@ func (m *Manager) initSessionSFTP(sess *sessionState, client *ssh.Client, defaul
 	sess.mu.Unlock()
 
 	if m.emitSessionStatus(sess, infoSnap, false, nil) && cwd != "" {
-		m.emit("session:cwd", map[string]string{"sessionId": infoSnap.SessionID, "path": cwd})
+		m.warmDirCacheAsync(infoSnap.SessionID, homeDir)
+		if cwd != homeDir {
+			m.warmDirCacheAsync(infoSnap.SessionID, cwd)
+		}
+		m.emitSessionCWD(infoSnap.SessionID, cwd)
 	}
 }
 
