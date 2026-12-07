@@ -1,5 +1,5 @@
 import React from 'react'
-import { Archive, Download, Edit2, File, FileArchive, FileCode2, FileEdit, Folder, FolderDown, Loader2, ShieldCheck, Trash2 } from 'lucide-react'
+import { Archive, ArrowRightLeft, Download, Edit2, File, FileArchive, FileCode2, FileEdit, Folder, FolderDown, Loader2, ShieldCheck, Trash2 } from 'lucide-react'
 import type { SFTPFileEntry } from '../../types'
 import { formatBytes } from '../terminal/autocomplete'
 import { isMacPlatform } from '../../shared/utils/errors'
@@ -16,6 +16,7 @@ interface Props {
   onAlignPerms: (entry: SFTPFileEntry) => void
   onRename: (entry: SFTPFileEntry) => void
   onDelete: (entry: SFTPFileEntry) => void
+  onPeerTransfer?: (entry: SFTPFileEntry) => void
 }
 
 function isArchiveFile(name: string): boolean {
@@ -42,7 +43,7 @@ const actBtn = 'p-1 rounded text-ag-muted disabled:opacity-40'
 const badgeCls = 'text-[9px] px-1 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/25 shrink-0'
 
 export const SftpFileList: React.FC<Props> = React.memo(({
-  entries, busyPaths, onOpenDir, onEditFile, onDownload, onDownloadFolder, onCompress, onExtract, onAlignPerms, onRename, onDelete,
+  entries, busyPaths, onOpenDir, onEditFile, onDownload, onDownloadFolder, onCompress, onExtract, onAlignPerms, onRename, onDelete, onPeerTransfer,
 }) => (
   <div className="divide-y divide-ag-border/40">
     {entries.map((entry) => {
@@ -91,6 +92,11 @@ export const SftpFileList: React.FC<Props> = React.memo(({
               ) : (
                 <button onClick={() => onDownload(entry)} disabled={isBusy} title="下载到本地" className={`${actBtn} hover:bg-sky-500/20 hover:text-sky-300`}>
                   <Download className="w-3.5 h-3.5" />
+                </button>
+              )}
+              {onPeerTransfer && (
+                <button onClick={() => onPeerTransfer(entry)} disabled={isBusy} title="跨机传输" className={`${actBtn} hover:bg-cyan-500/20 hover:text-cyan-300`}>
+                  <ArrowRightLeft className="w-3.5 h-3.5" />
                 </button>
               )}
               <button onClick={() => onCompress(entry)} disabled={isBusy} title="压缩" className={`${actBtn} hover:bg-amber-500/20 hover:text-amber-300`}>
