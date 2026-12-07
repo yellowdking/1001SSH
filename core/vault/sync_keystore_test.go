@@ -557,7 +557,7 @@ func TestV050DeviceCardFieldsAndManifestCacheParity(t *testing.T) {
 		IssuedAt:             1760000100,
 		CardSig:              strings.Repeat("C", 86),
 		RelayOrigin:          "https://62.234.66.51:36125",
-		RelayID:              "rel_official_01",
+		RelayID:              "relay_official_01",
 		MailboxID:            strings.Repeat("b2", 16),
 		OutboundDepositToken: "dep_tok_active_0123456789abcdef0123456789",
 		InboundTokenID:       "dt_active_00112233",
