@@ -24,7 +24,8 @@ export function selectGroupServers(servers: ServerView[], group: string): string
 }
 
 export function formatBatchResultBadge(r: BatchExecResult): string {
-  return r.ok ? `成功 ${r.durationMs}ms` : '失败'
+  if (r.ok) return `成功 ${r.durationMs}ms`
+  return r.exitCode && r.exitCode !== 0 ? `失败 (${r.exitCode})` : '失败'
 }
 
 export function getBroadcastTargetIds(sessions: SessionInfo[], broadcastEnabled: boolean): string[] {
@@ -78,6 +79,7 @@ export function useBatchSlice(
   onToast: (msg: string, type?: 'info' | 'error') => void
 ) {
   const [batchOpen, setBatchOpen] = useState(false)
+  const [initialCommand, setInitialCommand] = useState('')
   const [broadcastEnabled, setBroadcastEnabled] = useState(false)
   const [running, setRunning] = useState(false)
   const [results, setResults] = useState<BatchExecResult[]>([])
@@ -97,6 +99,7 @@ export function useBatchSlice(
     }
     if (locked) {
       setBatchOpen(false)
+      setInitialCommand('')
       setResults([])
     }
   }, [locked, sessions.length])
@@ -121,10 +124,19 @@ export function useBatchSlice(
     setBroadcastEnabled((prev) => !prev)
   }, [sessions.length])
 
+  const openBatch = useCallback((prefillCommand?: string) => {
+    setInitialCommand(typeof prefillCommand === 'string' ? prefillCommand : '')
+    setBatchOpen(true)
+  }, [])
+
   return {
     batchOpen,
-    openBatch: () => setBatchOpen(true),
-    closeBatch: () => setBatchOpen(false),
+    initialCommand,
+    openBatch,
+    closeBatch: () => {
+      setBatchOpen(false)
+      setInitialCommand('')
+    },
     broadcastEnabled,
     setBroadcastEnabled,
     toggleBroadcast,
