@@ -1,19 +1,22 @@
 import React from 'react'
 import { Edit3, Globe, KeyRound, Trash2, Waypoints } from 'lucide-react'
-import type { ServerView } from '../../types'
+import type { ServerLatencyResult, ServerView } from '../../types'
+import { formatLatencyBadge } from './useHostsSlice'
 
 interface Props {
   server: ServerView
   isLive: boolean
+  latency?: ServerLatencyResult
   onConnect: (srv: ServerView) => void
   onEdit: (srv: ServerView) => void
   onDelete: (srv: ServerView) => void
 }
 
-export const ServerListItem: React.FC<Props> = React.memo(({ server, isLive, onConnect, onEdit, onDelete }) => {
+export const ServerListItem: React.FC<Props> = React.memo(({ server, isLive, latency, onConnect, onEdit, onDelete }) => {
   const hasProxy = server.proxy?.type && server.proxy.type !== 'none'
   const hasJump = server.jumpHost?.mode && server.jumpHost.mode !== 'none'
   const hasKey = !!server.sshKeyId
+  const latencyLabel = formatLatencyBadge(latency)
 
   return (
     <div
@@ -39,7 +42,20 @@ export const ServerListItem: React.FC<Props> = React.memo(({ server, isLive, onC
             style={!isLive && server.color ? { backgroundColor: server.color } : undefined}
           />
           <div className="min-w-0 flex-1">
-            <div className="text-[13px] font-medium text-ag-text truncate leading-snug">{server.name}</div>
+            <div className="flex items-center gap-1.5 min-w-0">
+              <div className="text-[13px] font-medium text-ag-text truncate leading-snug">{server.name}</div>
+              {latencyLabel && (
+                <span
+                  className={`text-[10px] font-mono px-1.5 py-0.5 rounded border shrink-0 leading-none ${
+                    latency?.reachable
+                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25'
+                      : 'bg-amber-500/15 text-amber-300 border-amber-500/25'
+                  }`}
+                >
+                  {latencyLabel}
+                </span>
+              )}
+            </div>
             <div className="text-[11px] font-mono text-ag-muted truncate mt-0.5">
               {server.username}@{server.host}:{server.port}
             </div>
