@@ -1,5 +1,5 @@
 import React from 'react'
-import { ArrowUpCircle, Terminal, X } from 'lucide-react'
+import { ArrowUpCircle, Radio, Terminal, X } from 'lucide-react'
 import type { SessionInfo, UpdateCheckResult } from '../../types'
 import { api } from '../../wailsApi'
 
@@ -7,18 +7,22 @@ interface Props {
   sessions: SessionInfo[]
   activeSessionId: string | null
   isServersView: boolean
+  broadcastEnabled?: boolean
   updateInfo: UpdateCheckResult | null
   onSelectSession: (sessionId: string) => void
   onCloseSession: (sessionId: string) => void
+  onToggleBroadcast?: () => void
 }
 
 export const SessionTabsBar: React.FC<Props> = React.memo(({
   sessions,
   activeSessionId,
   isServersView,
+  broadcastEnabled = false,
   updateInfo,
   onSelectSession,
   onCloseSession,
+  onToggleBroadcast,
 }) => (
   <div className="h-10 bg-[#0d1017] border-b border-ag-border flex items-center justify-between px-2 gap-2 shrink-0 select-none">
     <div role="tablist" className="flex items-center gap-1 overflow-x-auto min-w-0 flex-1">
@@ -80,16 +84,33 @@ export const SessionTabsBar: React.FC<Props> = React.memo(({
       )}
     </div>
 
-    {updateInfo?.hasUpdate && (
-      <button
-        type="button"
-        onClick={() => void api.openExternalURL(updateInfo.releaseUrl || updateInfo.downloadUrl).catch(() => {})}
-        title={`新版本 v${updateInfo.latestVersion}`}
-        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-[11px] font-medium shrink-0 transition"
-      >
-        <ArrowUpCircle className="w-3.5 h-3.5" />
-        <span>新版本 v{updateInfo.latestVersion}</span>
-      </button>
-    )}
+    <div className="flex items-center gap-1.5 shrink-0">
+      {sessions.length >= 2 && onToggleBroadcast && (
+        <button
+          type="button"
+          onClick={onToggleBroadcast}
+          aria-pressed={broadcastEnabled}
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition ${
+            broadcastEnabled
+              ? 'bg-amber-500/20 border-amber-500/45 text-amber-200'
+              : 'bg-ag-panel border-ag-border text-ag-muted hover:text-ag-text hover:bg-ag-elevated'
+          }`}
+        >
+          <Radio className={`w-3.5 h-3.5 ${broadcastEnabled ? 'text-amber-300' : ''}`} />
+          <span>广播</span>
+        </button>
+      )}
+      {updateInfo?.hasUpdate && (
+        <button
+          type="button"
+          onClick={() => void api.openExternalURL(updateInfo.releaseUrl || updateInfo.downloadUrl).catch(() => {})}
+          title={`新版本 v${updateInfo.latestVersion}`}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-[11px] font-medium shrink-0 transition"
+        >
+          <ArrowUpCircle className="w-3.5 h-3.5" />
+          <span>新版本 v{updateInfo.latestVersion}</span>
+        </button>
+      )}
+    </div>
   </div>
 ))
