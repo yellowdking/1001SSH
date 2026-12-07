@@ -1,0 +1,431 @@
+package sshclient
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/yellowdking/GravitySSH/core/diag"
+	"github.com/yellowdking/GravitySSH/core/models"
+	"golang.org/x/crypto/ssh"
+)
+
+const (
+	opsInspectTimeout   = 12 * time.Second
+	opsActionTimeout    = 15 * time.Second
+	maxDockerLogBytes   = 64 * 1024
+	defaultDockerTail   = 120
+	minDockerTail       = 10
+	maxDockerTail       = 500
+	opsSectionPortsMark = "---GSSH_OPS_PORTS---"
+	opsSectionProcsMark = "---GSSH_OPS_PROCS---"
+	opsSectionDockMark  = "---GSSH_OPS_DOCKER---"
+)
+
+var (
+	dockerContainerIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
+	ssUsersProcPattern       = regexp.MustCompile(`\("([^"]+)",pid=(\d+)`)
+)
+
+func (m *Manager) sessionSSHClientForOps(ctx context.Context, sessionID string, timeout time.Duration) (*ssh.Client, context.Context, context.CancelFunc, error) {
+	sess := m.getSession(strings.TrimSpace(sessionID))
+	if sess == nil {
+		return nil, nil, nil, errors.New("会话不存在或已断开")
+	}
+	sess.mu.Lock()
+	var cli *ssh.Client
+	if !sess.closed && !sess.userClosed && sess.dialRes != nil {
+		cli = sess.dialRes.Client
+	}
+	sess.mu.Unlock()
+	if cli == nil {
+		return nil, nil, nil, errors.New("SSH 连接尚未就绪")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	execCtx, cancelBase := m.sessionExecContext(sessionID, timeout)
+	mergedCtx, cancelMerged := context.WithCancel(execCtx)
+	stopParent := context.AfterFunc(ctx, cancelMerged)
+	cleanup := func() {
+		_ = stopParent()
+		cancelMerged()
+		cancelBase()
+	}
+	return cli, mergedCtx, cleanup, nil
+}
+
+func buildOpsInspectCommand(section string) (string, error) {
+	sec := strings.ToLower(strings.TrimSpace(section))
+	if sec == "" {
+		sec = "all"
+	}
+	if sec != "all" && sec != "ports" && sec != "processes" && sec != "docker" {
+		return "", fmt.Errorf("无效的巡检模块: %s", section)
+	}
+
+	var parts []string
+	if sec == "all" || sec == "ports" {
+		parts = append(parts,
+			fmt.Sprintf("echo '%s'", opsSectionPortsMark),
+			"(ss -H -tulpn 2>/dev/null || netstat -tulpn 2>/dev/null || lsof -iTCP -sTCP:LISTEN -P -n 2>/dev/null || true)",
+		)
+	}
+	if sec == "all" || sec == "processes" {
+		parts = append(parts,
+			fmt.Sprintf("echo '%s'", opsSectionProcsMark),
+			"((LC_ALL=C ps -eo pid=,user=,pcpu=,pmem=,comm= --sort=-pcpu 2>/dev/null || LC_ALL=C ps -Ao pid=,user=,pcpu=,pmem=,comm= -r 2>/dev/null) | head -n 30 || true)",
+		)
+	}
+	if sec == "all" || sec == "docker" {
+		parts = append(parts,
+			fmt.Sprintf("echo '%s'", opsSectionDockMark),
+			"if command -v docker >/dev/null 2>&1; then echo '__DOCKER_AVAILABLE=1__'; docker ps -a --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Ports}}' 2>/dev/null || true; else echo '__DOCKER_AVAILABLE=0__'; fi",
+		)
+	}
+	return strings.Join(parts, "\n"), nil
+}
+
+// OpsInspect inspects listening ports, top processes, and/or Docker containers on sessionID.
+func (m *Manager) OpsInspect(ctx context.Context, sessionID, section string) (models.OpsSnapshot, error) {
+	start := time.Now()
+	snap := models.OpsSnapshot{
+		Ports:       []models.ListeningPortItem{},
+		Processes:   []models.ProcessItem{},
+		Containers:  []models.DockerContainerItem{},
+		CollectedAt: time.Now().UTC().Format(time.RFC3339),
+	}
+	cmd, err := buildOpsInspectCommand(section)
+	if err != nil {
+		return snap, codedErr(diag.ErrRPCArgs, diagDomainOps, "inspect.args", start, err)
+	}
+	cli, execCtx, cancel, err := m.sessionSSHClientForOps(ctx, sessionID, opsInspectTimeout)
+	if err != nil {
+		return snap, codedErr(diag.ErrSSHOps, diagDomainOps, "inspect.session", start, err)
+	}
+	defer cancel()
+
+	out, runErr := runSSHExec(execCtx, cli, cmd, opsInspectTimeout, false)
+	if runErr != nil && len(out) == 0 {
+		return snap, codedErr(diag.ErrSSHOps, diagDomainOps, "inspect.exec", start, runErr)
+	}
+
+	parseOpsInspectOutput(string(out), &snap)
+	snap.CollectedAt = time.Now().UTC().Format(time.RFC3339)
+	diagInfo(diagDomainOps, "inspect.ok", start, diagDetailf("section=%s ports=%d procs=%d containers=%d", section, len(snap.Ports), len(snap.Processes), len(snap.Containers)))
+	return snap, nil
+}
+
+func parseOpsInspectOutput(raw string, snap *models.OpsSnapshot) {
+	var (
+		curSection string
+		portsBuf   []string
+		procsBuf   []string
+		dockerBuf  []string
+	)
+	for _, line := range strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
+		trimmed := strings.TrimSpace(line)
+		switch trimmed {
+		case opsSectionPortsMark:
+			curSection = "ports"
+			continue
+		case opsSectionProcsMark:
+			curSection = "procs"
+			continue
+		case opsSectionDockMark:
+			curSection = "docker"
+			continue
+		}
+		switch curSection {
+		case "ports":
+			portsBuf = append(portsBuf, line)
+		case "procs":
+			procsBuf = append(procsBuf, line)
+		case "docker":
+			dockerBuf = append(dockerBuf, line)
+		}
+	}
+	if len(portsBuf) > 0 {
+		snap.Ports = parseListeningPorts(strings.Join(portsBuf, "\n"))
+	}
+	if len(procsBuf) > 0 {
+		snap.Processes = parseProcessLines(strings.Join(procsBuf, "\n"))
+	}
+	if len(dockerBuf) > 0 {
+		containers, avail := parseDockerLines(strings.Join(dockerBuf, "\n"))
+		snap.Containers = containers
+		snap.DockerAvailable = avail
+	}
+}
+
+func splitAddrPort(addrPort string) (string, int, bool) {
+	s := strings.TrimSpace(addrPort)
+	if s == "" {
+		return "", 0, false
+	}
+	idx := strings.LastIndex(s, ":")
+	if idx < 0 {
+		return "", 0, false
+	}
+	host := s[:idx]
+	portStr := s[idx+1:]
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port <= 0 || port > 65535 {
+		return "", 0, false
+	}
+	host = strings.Trim(host, "[]")
+	if pct := strings.Index(host, "%"); pct > 0 {
+		host = host[:pct]
+	}
+	if host == "" || host == "*" {
+		host = "0.0.0.0"
+	}
+	return host, port, true
+}
+
+func parseListeningPorts(raw string) []models.ListeningPortItem {
+	out := make([]models.ListeningPortItem, 0)
+	seen := make(map[string]bool)
+
+	for _, line := range strings.Split(raw, "\n") {
+		t := strings.TrimSpace(line)
+		if t == "" || strings.HasPrefix(t, "Active ") || strings.HasPrefix(t, "Proto ") || strings.HasPrefix(t, "COMMAND ") || strings.HasPrefix(t, "Netid ") {
+			continue
+		}
+		fields := strings.Fields(t)
+		if len(fields) < 4 {
+			continue
+		}
+
+		low0 := strings.ToLower(fields[0])
+		var item models.ListeningPortItem
+		var matched bool
+
+		if strings.HasPrefix(low0, "tcp") || strings.HasPrefix(low0, "udp") {
+			proto := "tcp"
+			if strings.HasPrefix(low0, "udp") {
+				proto = "udp"
+			}
+			// ss -H -tulpn: Netid State Recv-Q Send-Q Local_Address:Port Peer_Address:Port [Process]
+			if len(fields) >= 5 && (fields[1] == "LISTEN" || fields[1] == "UNCONN" || fields[1] == "ESTAB") {
+				if fields[1] == "ESTAB" {
+					continue
+				}
+				if addr, port, ok := splitAddrPort(fields[4]); ok {
+					item = models.ListeningPortItem{Proto: proto, LocalAddr: addr, Port: port}
+					if m := ssUsersProcPattern.FindStringSubmatch(t); len(m) == 3 {
+						item.Process = m[1]
+						item.PID, _ = strconv.Atoi(m[2])
+					}
+					matched = true
+				}
+			}
+			// netstat -tulpn: Proto Recv-Q Send-Q Local_Address Foreign_Address [State] PID/Program
+			if !matched && len(fields) >= 6 {
+				if proto == "tcp" && !strings.Contains(t, "LISTEN") {
+					continue
+				}
+				if addr, port, ok := splitAddrPort(fields[3]); ok {
+					item = models.ListeningPortItem{Proto: proto, LocalAddr: addr, Port: port}
+					last := fields[len(fields)-1]
+					if slash := strings.Index(last, "/"); slash > 0 {
+						if pid, err := strconv.Atoi(last[:slash]); err == nil {
+							item.PID = pid
+							item.Process = strings.TrimSuffix(last[slash+1:], ":")
+						}
+					}
+					matched = true
+				}
+			}
+		} else if len(fields) >= 9 && strings.Contains(t, "(LISTEN)") {
+			// macOS lsof -iTCP -sTCP:LISTEN -P -n: COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME (LISTEN)
+			pid, pErr := strconv.Atoi(fields[1])
+			nameField := fields[len(fields)-2]
+			if addr, port, ok := splitAddrPort(nameField); ok && pErr == nil {
+				item = models.ListeningPortItem{
+					Proto:     "tcp",
+					LocalAddr: addr,
+					Port:      port,
+					PID:       pid,
+					Process:   fields[0],
+				}
+				matched = true
+			}
+		}
+
+		if matched {
+			key := fmt.Sprintf("%s|%s|%d|%d", item.Proto, item.LocalAddr, item.Port, item.PID)
+			if !seen[key] {
+				seen[key] = true
+				out = append(out, item)
+			}
+		}
+	}
+	return out
+}
+
+func parseProcessLines(raw string) []models.ProcessItem {
+	out := make([]models.ProcessItem, 0)
+	for _, line := range strings.Split(raw, "\n") {
+		t := strings.TrimSpace(line)
+		if t == "" {
+			continue
+		}
+		fields := strings.Fields(t)
+		if len(fields) < 5 {
+			continue
+		}
+		pid, err := strconv.Atoi(fields[0])
+		if err != nil || pid <= 0 {
+			continue
+		}
+		cpuPct, err1 := strconv.ParseFloat(fields[2], 64)
+		memPct, err2 := strconv.ParseFloat(fields[3], 64)
+		if err1 != nil || err2 != nil {
+			continue
+		}
+		cmd := strings.Join(fields[4:], " ")
+		out = append(out, models.ProcessItem{
+			PID:        pid,
+			User:       fields[1],
+			CPUPercent: cpuPct,
+			MemPercent: memPct,
+			Command:    cmd,
+		})
+	}
+	return out
+}
+
+func parseDockerLines(raw string) ([]models.DockerContainerItem, bool) {
+	out := make([]models.DockerContainerItem, 0)
+	available := false
+	for _, line := range strings.Split(raw, "\n") {
+		t := strings.TrimRight(line, "\r")
+		if strings.TrimSpace(t) == "" {
+			continue
+		}
+		if strings.TrimSpace(t) == "__DOCKER_AVAILABLE=1__" {
+			available = true
+			continue
+		}
+		if strings.TrimSpace(t) == "__DOCKER_AVAILABLE=0__" {
+			available = false
+			continue
+		}
+		parts := strings.Split(t, "\t")
+		if len(parts) < 5 {
+			continue
+		}
+		available = true
+		id := strings.TrimSpace(parts[0])
+		if len(id) > 12 {
+			id = id[:12]
+		}
+		var ports string
+		if len(parts) >= 6 {
+			ports = strings.TrimSpace(parts[5])
+		}
+		out = append(out, models.DockerContainerItem{
+			ID:     id,
+			Name:   strings.TrimSpace(parts[1]),
+			Image:  strings.TrimSpace(parts[2]),
+			State:  strings.ToLower(strings.TrimSpace(parts[3])),
+			Status: strings.TrimSpace(parts[4]),
+			Ports:  ports,
+		})
+	}
+	return out, available
+}
+
+func validateContainerID(raw string) (string, error) {
+	clean := strings.TrimSpace(raw)
+	if !dockerContainerIDPattern.MatchString(clean) {
+		return "", errors.New("容器标识无效")
+	}
+	return clean, nil
+}
+
+// OpsKillProcess sends SIGTERM (or SIGKILL when force=true) to pid > 1 on sessionID.
+func (m *Manager) OpsKillProcess(ctx context.Context, sessionID string, pid int, force bool) error {
+	start := time.Now()
+	if pid <= 1 {
+		return codedErr(diag.ErrSSHOps, diagDomainOps, "kill.args", start, errors.New("禁止终止 PID <= 1 的进程"))
+	}
+	cli, execCtx, cancel, err := m.sessionSSHClientForOps(ctx, sessionID, opsActionTimeout)
+	if err != nil {
+		return codedErr(diag.ErrSSHOps, diagDomainOps, "kill.session", start, err)
+	}
+	defer cancel()
+
+	sig := "TERM"
+	if force {
+		sig = "KILL"
+	}
+	cmd := fmt.Sprintf("kill -%s %d", sig, pid)
+	out, runErr := runSSHExec(execCtx, cli, cmd, opsActionTimeout, true)
+	if runErr != nil {
+		return codedErr(diag.ErrSSHOps, diagDomainOps, "kill.exec", start, formatExecError("终止进程失败", out, runErr, 256))
+	}
+	diagInfo(diagDomainOps, "kill.ok", start, diagDetailf("pid=%d sig=%s", pid, sig))
+	return nil
+}
+
+// OpsDockerAction runs start/stop/restart against a validated Docker container on sessionID.
+func (m *Manager) OpsDockerAction(ctx context.Context, sessionID, containerID, action string) error {
+	start := time.Now()
+	cid, err := validateContainerID(containerID)
+	if err != nil {
+		return codedErr(diag.ErrRPCArgs, diagDomainOps, "docker.args", start, err)
+	}
+	act := strings.ToLower(strings.TrimSpace(action))
+	if act != "start" && act != "stop" && act != "restart" {
+		return codedErr(diag.ErrRPCArgs, diagDomainOps, "docker.args", start, fmt.Errorf("不支持的容器操作: %s", action))
+	}
+	cli, execCtx, cancel, err := m.sessionSSHClientForOps(ctx, sessionID, 25*time.Second)
+	if err != nil {
+		return codedErr(diag.ErrSSHOps, diagDomainOps, "docker.session", start, err)
+	}
+	defer cancel()
+
+	cmd := fmt.Sprintf("docker %s -- '%s'", act, cid)
+	out, runErr := runSSHExec(execCtx, cli, cmd, 25*time.Second, true)
+	if runErr != nil {
+		return codedErr(diag.ErrSSHOps, diagDomainOps, "docker.exec", start, formatExecError("容器操作失败", out, runErr, 256))
+	}
+	diagInfo(diagDomainOps, "docker.action", start, diagDetailf("action=%s id=%s", act, cid))
+	return nil
+}
+
+// OpsDockerLogs fetches the latest tail lines ([10..500], default 120, capped at 64 KiB UTF-8 safe).
+func (m *Manager) OpsDockerLogs(ctx context.Context, sessionID, containerID string, tail int) (string, error) {
+	start := time.Now()
+	cid, err := validateContainerID(containerID)
+	if err != nil {
+		return "", codedErr(diag.ErrRPCArgs, diagDomainOps, "docker.logs.args", start, err)
+	}
+	if tail <= 0 {
+		tail = defaultDockerTail
+	} else if tail < minDockerTail {
+		tail = minDockerTail
+	} else if tail > maxDockerTail {
+		tail = maxDockerTail
+	}
+	cli, execCtx, cancel, err := m.sessionSSHClientForOps(ctx, sessionID, opsActionTimeout)
+	if err != nil {
+		return "", codedErr(diag.ErrSSHOps, diagDomainOps, "docker.logs.session", start, err)
+	}
+	defer cancel()
+
+	cmd := fmt.Sprintf("docker logs --tail %d -- '%s' 2>&1", tail, cid)
+	out, runErr := runSSHExec(execCtx, cli, cmd, opsActionTimeout, true)
+	if runErr != nil && len(out) == 0 {
+		return "", codedErr(diag.ErrSSHOps, diagDomainOps, "docker.logs.exec", start, runErr)
+	}
+	logs := tailUTF8Safe(string(out), maxDockerLogBytes)
+	diagInfo(diagDomainOps, "docker.logs", start, diagDetailf("id=%s tail=%d bytes=%d", cid, tail, len(logs)))
+	return logs, nil
+}
