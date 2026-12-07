@@ -236,7 +236,17 @@ func (m *Manager) SFTPTransferBetweenServers(ctx context.Context, req models.SFT
 
 	var doneBytes atomic.Int64
 	heartbeatStop := make(chan struct{})
+	var heartbeatWg sync.WaitGroup
+	var stopHeartbeatOnce sync.Once
+	stopHeartbeat := func() {
+		stopHeartbeatOnce.Do(func() {
+			close(heartbeatStop)
+		})
+		heartbeatWg.Wait()
+	}
+	heartbeatWg.Add(1)
 	go func() {
+		defer heartbeatWg.Done()
 		ticker := time.NewTicker(peerSFTPMaxProgressInterval)
 		defer ticker.Stop()
 		for {
@@ -250,13 +260,14 @@ func (m *Manager) SFTPTransferBetweenServers(ctx context.Context, req models.SFT
 			}
 		}
 	}()
-	defer close(heartbeatStop)
+	defer stopHeartbeat()
 
 	var res models.SFTPPeerTransferResult
 	res.DstDir = dstDir
 
 	for _, item := range plan {
 		if err := tracker.checkCanceled(); err != nil {
+			stopHeartbeat()
 			if dstSessionID != "" {
 				m.invalidateDirTreeCache(dstSessionID, dstDir)
 			}
@@ -264,6 +275,7 @@ func (m *Manager) SFTPTransferBetweenServers(ctx context.Context, req models.SFT
 		}
 		if item.isDir {
 			if err := dstSC.MkdirAll(item.dstPath); err != nil {
+				stopHeartbeat()
 				return res, m.emitTransferError(tracker.snapshot(), fmt.Errorf("创建远程目录 %s 失败: %w", item.dstPath, err))
 			}
 			if perm := item.mode.Perm(); perm != 0 {
@@ -276,6 +288,7 @@ func (m *Manager) SFTPTransferBetweenServers(ctx context.Context, req models.SFT
 
 		nBytes, fErr := streamPeerRegularFile(xferCtx, srcSC, dstSC, item, &doneBytes, tracker)
 		if fErr != nil {
+			stopHeartbeat()
 			if dstSessionID != "" {
 				m.invalidateDirTreeCache(dstSessionID, dstDir)
 			}
@@ -285,6 +298,7 @@ func (m *Manager) SFTPTransferBetweenServers(ctx context.Context, req models.SFT
 		res.BytesTransferred += nBytes
 	}
 
+	stopHeartbeat()
 	if dstSessionID != "" {
 		m.invalidateDirTreeCache(dstSessionID, dstDir)
 	}
@@ -303,7 +317,7 @@ func (m *Manager) SFTPTransferBetweenServers(ctx context.Context, req models.SFT
 		m.emitTransfer(dstSnap)
 	}
 	m.emit("sftp:peer-done", map[string]any{
-		"transferId":       prog.TransferID,
+		"transferId":       xferID,
 		"srcSessionId":     srcSessionID,
 		"dstSessionId":     dstSessionID,
 		"dstServerId":      dstHostKey.serverID,
