@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/GravitySSH/core/schema"
 	"github.com/yellowdking/GravitySSH/core/sshkey"
 	"golang.org/x/crypto/ssh"
 )
@@ -221,7 +222,7 @@ func sameCustomJumpEndpoint(a, b models.JumpHostConfig) bool {
 		strings.TrimSpace(a.Username) == strings.TrimSpace(b.Username)
 }
 
-func (s *Store) mergeServers(incoming []models.ServerConfig, keyMap map[string]string, sum *models.SyncImportSummary) {
+func (s *Store) mergeServers(incoming []models.ServerConfig, keyMap map[string]string, sum *models.SyncImportSummary) map[string]string {
 	srvIDMap := make(map[string]string, len(incoming))
 	importedIndices := make([]int, 0, len(incoming))
 	defaultKeepAlive := s.data.Settings.DefaultKeepAliveSeconds
@@ -250,6 +251,10 @@ func (s *Store) mergeServers(incoming []models.ServerConfig, keyMap map[string]s
 			if sameCustomJumpEndpoint(srv.JumpHost, local.JumpHost) && srv.JumpHost.AuthType != models.AuthKey {
 				fillEmptyString(&srv.JumpHost.Password, local.JumpHost.Password)
 			}
+			if !srv.TmuxAutoAttach {
+				fillEmptyString(&srv.TmuxSessionName, local.TmuxSessionName)
+			}
+			srv.TmuxSessionName = schema.SanitizeTmuxSessionName(srv.TmuxSessionName, srv.TmuxAutoAttach)
 			if srv.LastConnectedAt == nil && local.LastConnectedAt != nil {
 				t := *local.LastConnectedAt
 				srv.LastConnectedAt = &t
@@ -278,6 +283,7 @@ func (s *Store) mergeServers(incoming []models.ServerConfig, keyMap map[string]s
 		}
 	}
 	breakJumpCycles(s.data.Servers, importedIndices)
+	return srvIDMap
 }
 
 func breakJumpCycles(servers []models.ServerConfig, indices []int) {
@@ -370,173 +376,4 @@ func (s *Store) mergeTemplates(incoming []models.BuiltinTemplate, sum *models.Sy
 			sum.TemplatesAdded++
 		}
 	}
-}
-
-func sanitizeKeys(in []models.SSHKeyRecord) []models.SSHKeyRecord {
-	keys, _, _ := sanitizeKeysWithMap(in)
-	return keys
-}
-
-func sanitizeKeysWithMap(in []models.SSHKeyRecord) ([]models.SSHKeyRecord, map[string]string, map[string]bool) {
-	seenID := make(map[string]bool, len(in))
-	byFP := make(map[string]string, len(in))
-	keyMap := make(map[string]string, len(in))
-	validIDs := make(map[string]bool, len(in))
-	out := make([]models.SSHKeyRecord, 0, len(in))
-	for _, rawKey := range in {
-		origID := strings.TrimSpace(rawKey.ID)
-		k, hasPEM, ok := sanitizeIncomingSSHKey(rawKey)
-		if !ok || !hasPEM {
-			continue
-		}
-		if k.Fingerprint != "" {
-			if existingID, dupFP := byFP[k.Fingerprint]; dupFP {
-				if origID != "" {
-					keyMap[origID] = existingID
-				}
-				continue
-			}
-		}
-		k.ID = recordIDOrNew(origID)
-		if seenID[k.ID] {
-			k.ID = uuid.NewString()
-		}
-		if k.Name == "" {
-			k.Name = defaultGeneratedKeyName(k.KeyType, out)
-		}
-		seenID[k.ID] = true
-		validIDs[k.ID] = true
-		if k.Fingerprint != "" {
-			byFP[k.Fingerprint] = k.ID
-		}
-		if origID != "" {
-			if _, exists := keyMap[origID]; !exists {
-				keyMap[origID] = k.ID
-			}
-		}
-		out = append(out, k)
-	}
-	return out, keyMap, validIDs
-}
-
-func sanitizeServer(srv models.ServerConfig, defaultKeepAlive int) (models.ServerConfig, bool) {
-	srv.ID = recordIDOrNew(srv.ID)
-	if !normalizeServerConfig(&srv, defaultKeepAlive) {
-		return models.ServerConfig{}, false
-	}
-	return srv, true
-}
-
-func sanitizeServers(in []models.ServerConfig, defaultKeepAlive int) []models.ServerConfig {
-	return sanitizeServersWithMaps(in, defaultKeepAlive, nil, nil)
-}
-
-func sanitizeServersWithMaps(
-	in []models.ServerConfig,
-	defaultKeepAlive int,
-	keyMap map[string]string,
-	validKeyIDs map[string]bool,
-) []models.ServerConfig {
-	out := make([]models.ServerConfig, 0, len(in))
-	indices := make([]int, 0, len(in))
-	seenID := make(map[string]bool, len(in))
-	srvIDMap := make(map[string]string, len(in))
-
-	for _, rawSrv := range in {
-		origID := strings.TrimSpace(rawSrv.ID)
-		clean, ok := sanitizeServer(rawSrv, defaultKeepAlive)
-		if !ok {
-			continue
-		}
-		if seenID[clean.ID] {
-			clean.ID = uuid.NewString()
-		}
-		seenID[clean.ID] = true
-		if origID != "" {
-			if _, exists := srvIDMap[origID]; !exists {
-				srvIDMap[origID] = clean.ID
-			}
-		}
-		if keyMap != nil {
-			clean.SSHKeyID = remapID(keyMap, clean.SSHKeyID)
-			clean.JumpHost.SSHKeyID = remapID(keyMap, clean.JumpHost.SSHKeyID)
-		}
-		if validKeyIDs != nil {
-			if clean.SSHKeyID != "" && !validKeyIDs[clean.SSHKeyID] {
-				clean.SSHKeyID = ""
-				if clean.AuthType == models.AuthKey || clean.AuthType == models.AuthBoth {
-					clean.AuthType = models.AuthPassword
-				}
-			}
-			if clean.JumpHost.SSHKeyID != "" && !validKeyIDs[clean.JumpHost.SSHKeyID] {
-				clean.JumpHost.SSHKeyID = ""
-				if clean.JumpHost.AuthType == models.AuthKey || clean.JumpHost.AuthType == models.AuthBoth {
-					clean.JumpHost.AuthType = models.AuthPassword
-				}
-			}
-		}
-		indices = append(indices, len(out))
-		out = append(out, clean)
-	}
-	for i := range out {
-		if out[i].JumpHost.Mode == models.JumpServer {
-			out[i].JumpHost.ServerID = remapID(srvIDMap, out[i].JumpHost.ServerID)
-		}
-	}
-	breakJumpCycles(out, indices)
-	return out
-}
-
-func sanitizeShortcuts(in []models.CommandShortcut) []models.CommandShortcut {
-	out := make([]models.CommandShortcut, 0, len(in))
-	for _, sc := range in {
-		sc.Command = strings.TrimSpace(sc.Command)
-		if sc.Command == "" {
-			continue
-		}
-		sc.Name = strings.TrimSpace(sc.Name)
-		if sc.Name == "" {
-			sc.Name = sc.Command
-		}
-		sc.Category = strings.TrimSpace(sc.Category)
-		sc.Description = strings.TrimSpace(sc.Description)
-		sc.ID = recordIDOrNew(sc.ID)
-		out = append(out, sc)
-	}
-	return out
-}
-
-func sanitizeTemplates(in []models.BuiltinTemplate) []models.BuiltinTemplate {
-	validPresets := builtinPresetIDSet()
-	seenPreset := make(map[string]bool)
-	seenID := make(map[string]bool)
-	out := make([]models.BuiltinTemplate, 0, len(in))
-	for _, tpl := range in {
-		tpl.Name = strings.TrimSpace(tpl.Name)
-		tpl.Command = strings.TrimSpace(tpl.Command)
-		if tpl.Name == "" || tpl.Command == "" {
-			continue
-		}
-		tpl.ID = strings.TrimSpace(tpl.ID)
-		tpl.PresetID = strings.TrimSpace(tpl.PresetID)
-		if tpl.PresetID != "" {
-			// Accept a preset identity only if it matches a genuine built-in preset, is not duplicated,
-			// and its ID is either empty or matches that preset ID (prevents forging PresetID on custom IDs).
-			if !validPresets[tpl.PresetID] || seenPreset[tpl.PresetID] || (tpl.ID != "" && tpl.ID != tpl.PresetID) {
-				tpl.PresetID = ""
-			} else {
-				seenPreset[tpl.PresetID] = true
-				tpl.ID = tpl.PresetID
-			}
-		}
-		if tpl.PresetID == "" {
-			// Custom templates must never retain a built-in preset ID or duplicate another template's ID.
-			if tpl.ID == "" || validPresets[tpl.ID] || seenID[tpl.ID] {
-				tpl.ID = uuid.NewString()
-			}
-		}
-		seenID[tpl.ID] = true
-		out = append(out, tpl)
-	}
-	return out
 }
