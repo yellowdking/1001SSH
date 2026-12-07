@@ -75,8 +75,8 @@ func TestCoreEngineVaultLifecycleLockUnlockResetAndBiometricLock(t *testing.T) {
 	if err := json.Unmarshal([]byte(initRaw), &initResp); err != nil || !initResp.OK {
 		t.Fatalf("Init failed: %s (err=%v)", initRaw, err)
 	}
-	if gotVer := eng.getAppVersion(); gotVer != "2.2.1" {
-		t.Fatalf("expected default getAppVersion() == 2.2.1, got %q", gotVer)
+	if gotVer := eng.getAppVersion(); gotVer != "2.2.2" {
+		t.Fatalf("expected default getAppVersion() == 2.2.2, got %q", gotVer)
 	}
 	if initResp.Data.Locked || initResp.Data.HasPassword {
 		t.Fatalf("expected fresh vault unlocked without password, got %+v", initResp.Data)
@@ -283,25 +283,32 @@ func TestCoreEngineSessionCWDTerminalDataSinkAndDeployPortValidation(t *testing.
 		t.Fatalf("Init failed: %s", raw)
 	}
 
-	// 1. EmitTerminalData fast-path & session:cwd forwarding contract
+	// 1. EmitTerminalData fast-path, session:cwd, and autocomplete:dir-ready forwarding contract
 	eng.EmitTerminalData("sess-cwd-1", []byte("PROMPT$ "))
 	eng.Emit("session:cwd", map[string]string{
 		"sessionId": "sess-cwd-1",
 		"path":      "/var/www/app",
+	})
+	eng.Emit("autocomplete:dir-ready", map[string]string{
+		"sessionId": "sess-cwd-1",
+		"path":      "/var/www/app/logs",
 	})
 	rawEv := eng.WaitEvents(50, 16)
 	var batch []CoreEventEnvelope
 	if err := json.Unmarshal([]byte(rawEv), &batch); err != nil {
 		t.Fatalf("unmarshal events: %v", err)
 	}
-	if len(batch) != 2 {
-		t.Fatalf("expected 2 events (terminal:data, session:cwd), got %d: %s", len(batch), rawEv)
+	if len(batch) != 3 {
+		t.Fatalf("expected 3 events (terminal:data, session:cwd, autocomplete:dir-ready), got %d: %s", len(batch), rawEv)
 	}
 	if batch[0].Type != "terminal:data" || batch[0].SessionID != "sess-cwd-1" {
 		t.Fatalf("unexpected terminal:data envelope: %+v", batch[0])
 	}
 	if batch[1].Type != "session:cwd" || batch[1].SessionID != "sess-cwd-1" || batch[1].Path != "/var/www/app" {
 		t.Fatalf("unexpected session:cwd envelope: %+v", batch[1])
+	}
+	if batch[2].Type != "autocomplete:dir-ready" || batch[2].SessionID != "sess-cwd-1" || batch[2].Path != "/var/www/app/logs" {
+		t.Fatalf("unexpected autocomplete:dir-ready envelope: %+v", batch[2])
 	}
 
 	// 2. deploySSHKey accepts { keyId, serverIds, newPort, clearOldKeys } and renameSSHKey + sequential naming
