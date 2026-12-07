@@ -1,5 +1,5 @@
 import React from 'react'
-import { Bookmark, FolderTree, History, RefreshCw, Search, Sparkles, Waypoints } from 'lucide-react'
+import { Activity, Bookmark, FolderTree, History, RefreshCw, Search, Sparkles, Waypoints } from 'lucide-react'
 import type { SessionInfo } from '../../types'
 import { isMacPlatform } from '../../shared/utils/errors'
 
@@ -14,6 +14,8 @@ interface Props {
   onToggleSearch: () => void
   onToggleSftp: () => void
   onToggleRightDrawer: (mode: 'history' | 'shortcuts') => void
+  onOpenTunnels?: (serverId: string) => void
+  onOpenOps?: () => void
 }
 
 function formatViaBadge(raw?: string): string {
@@ -49,6 +51,8 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
   onToggleSearch,
   onToggleSftp,
   onToggleRightDrawer,
+  onOpenTunnels,
+  onOpenOps,
 }) => {
   const statusColor =
     session.status === 'connected'
@@ -106,6 +110,29 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
         >
           <Search className="w-3.5 h-3.5" />
         </button>
+
+        {onOpenTunnels && (
+          <button
+            onClick={() => onOpenTunnels(session.serverId)}
+            title="隧道"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-transparent text-ag-muted hover:text-indigo-300 hover:bg-ag-hover/70 transition"
+          >
+            <Waypoints className="w-3.5 h-3.5" />
+            隧道
+          </button>
+        )}
+
+        {onOpenOps && (
+          <button
+            onClick={onOpenOps}
+            disabled={session.status !== 'connected'}
+            title="运维"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-transparent text-ag-muted hover:text-emerald-300 hover:bg-ag-hover/70 transition disabled:opacity-40"
+          >
+            <Activity className="w-3.5 h-3.5" />
+            运维
+          </button>
+        )}
 
         <button
           onClick={onToggleSftp}
