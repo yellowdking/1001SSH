@@ -244,6 +244,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({ open, onClose, onSynced, o
           <div className={tab === 'send' ? '' : 'hidden'}>
             <SyncSendTab
               relay={overview?.relay ?? null}
+              overview={overview}
               onBusyChange={handleSendBusyChange}
               onToast={onToast}
             />
