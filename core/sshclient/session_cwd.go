@@ -20,6 +20,46 @@ func (m *Manager) getSession(id string) *sessionState {
 	return s
 }
 
+var closedWarmupCh = func() chan struct{} {
+	ch := make(chan struct{})
+	close(ch)
+	return ch
+}()
+
+func (m *Manager) emitSessionCWD(sessionID, cleanPath string) {
+	if sessionID == "" || cleanPath == "" {
+		return
+	}
+	m.emit("session:cwd", map[string]string{
+		"sessionId": sessionID,
+		"path":      cleanPath,
+		"cwd":       cleanPath,
+	})
+}
+
+func (m *Manager) handleOSC7CWD(s *sessionState, cwd string) {
+	if m == nil || s == nil || strings.TrimSpace(cwd) == "" {
+		return
+	}
+	clean := cleanAbsPath(cwd)
+	s.mu.Lock()
+	if s.closed || s.userClosed {
+		s.mu.Unlock()
+		return
+	}
+	s.osc7Active = true
+	s.cwdSeq++
+	changed := s.currentDir != clean
+	s.currentDir = clean
+	sid := s.info.SessionID
+	s.mu.Unlock()
+
+	if changed && sid != "" {
+		m.warmDirCacheAsync(sid, clean)
+		m.emitSessionCWD(sid, clean)
+	}
+}
+
 func (m *Manager) SetSessionCWD(sid, remote string) {
 	p := strings.TrimSpace(remote)
 	s := m.getSession(sid)
@@ -28,8 +68,13 @@ func (m *Manager) SetSessionCWD(sid, remote string) {
 	}
 	clean := cleanAbsPath(p)
 	s.mu.Lock()
+	changed := s.currentDir != clean
 	s.currentDir = clean
+	s.cwdSeq++
 	s.mu.Unlock()
+	if changed {
+		m.warmDirCacheAsync(sid, clean)
+	}
 }
 
 func (m *Manager) GetSessionCWD(sid string) string {
@@ -150,6 +195,53 @@ func (m *Manager) getDirCacheGen(sid string) (uint64, bool) {
 	return gen, true
 }
 
+func (m *Manager) warmDirCacheAsync(sid, dirPath string) <-chan struct{} {
+	if m == nil || sid == "" {
+		return nil
+	}
+	m.mu.RLock()
+	s := m.sessions[sid]
+	hasDialHook := m.sftpDial != nil
+	m.mu.RUnlock()
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	target := sessionDirTargetLocked(s, dirPath)
+	if _, ok := peekCacheLocked(s, target); ok {
+		s.mu.Unlock()
+		return closedWarmupCh
+	}
+	canWarm := !s.closed && !s.userClosed && (s.sftpClient != nil || (s.dialRes != nil && s.dialRes.Client != nil) || hasDialHook)
+	if canWarm {
+		s.bgWg.Add(1)
+	}
+	s.mu.Unlock()
+	if !canWarm {
+		return nil
+	}
+
+	key := sid + "\x00" + target
+	ch := make(chan struct{})
+	actual, loaded := m.dirWarmupInFlight.LoadOrStore(key, ch)
+	if !loaded {
+		go func() {
+			defer s.bgWg.Done()
+			defer func() {
+				m.dirWarmupInFlight.Delete(key)
+				close(ch)
+			}()
+			_ = m.CachedDirEntries(sid, target)
+		}()
+		return ch
+	}
+	s.bgWg.Done()
+	if waitCh, ok := actual.(chan struct{}); ok {
+		return waitCh
+	}
+	return nil
+}
+
 // PeekCachedDirEntries returns fresh cached entries without blocking on SFTP,
 // and triggers a deduped background warm-up on miss when connected.
 func (m *Manager) PeekCachedDirEntries(sid, dirPath string) []models.SFTPFileEntry {
@@ -163,24 +255,45 @@ func (m *Manager) PeekCachedDirEntries(sid, dirPath string) []models.SFTPFileEnt
 		s.mu.Unlock()
 		return out
 	}
-	canWarm := !s.closed && !s.userClosed && s.sftpClient != nil
-	if canWarm {
-		s.bgWg.Add(1)
-	}
 	s.mu.Unlock()
-	if canWarm {
-		key := sid + "\x00" + target
-		if _, loaded := m.dirWarmupInFlight.LoadOrStore(key, struct{}{}); !loaded {
-			go func() {
-				defer s.bgWg.Done()
-				defer m.dirWarmupInFlight.Delete(key)
-				_ = m.CachedDirEntries(sid, target)
-			}()
-		} else {
-			s.bgWg.Done()
-		}
-	}
+	_ = m.warmDirCacheAsync(sid, target)
 	return nil
+}
+
+// WaitCachedDirEntries returns cached directory entries immediately on hit, or triggers
+// background SFTP warmup (including lazy SFTP initialization) and waits up to maxWait.
+func (m *Manager) WaitCachedDirEntries(sid, remoteDir string, maxWait time.Duration) []models.SFTPFileEntry {
+	s := m.getSession(sid)
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	target := sessionDirTargetLocked(s, remoteDir)
+	if out, ok := peekCacheLocked(s, target); ok {
+		s.mu.Unlock()
+		return out
+	}
+	stopCh := s.stopCh
+	s.mu.Unlock()
+
+	waitCh := m.warmDirCacheAsync(sid, target)
+	if waitCh == nil || maxWait <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(maxWait)
+	defer timer.Stop()
+	select {
+	case <-waitCh:
+	case <-stopCh:
+		return nil
+	case <-timer.C:
+		return nil
+	}
+
+	s.mu.Lock()
+	out, _ := peekCacheLocked(s, target)
+	s.mu.Unlock()
+	return out
 }
 
 // CachedDirEntries returns SFTP entries (including dotfiles) with a 20s cache.
@@ -191,6 +304,8 @@ func (m *Manager) CachedDirEntries(sid, dir string) []models.SFTPFileEntry {
 	}
 	s.mu.Lock()
 	sc := s.sftpClient
+	stopCh := s.stopCh
+	closed := s.closed || s.userClosed
 	target := sessionDirTargetLocked(s, dir)
 	if out, ok := peekCacheLocked(s, target); ok {
 		s.mu.Unlock()
@@ -198,8 +313,22 @@ func (m *Manager) CachedDirEntries(sid, dir string) []models.SFTPFileEntry {
 	}
 	gen := s.dirCacheGen
 	s.mu.Unlock()
-	if sc == nil {
+	if closed {
 		return nil
+	}
+	if sc == nil {
+		if stopCh != nil {
+			select {
+			case <-stopCh:
+				return nil
+			default:
+			}
+		}
+		var err error
+		sc, err = m.getSFTP(sid)
+		if err != nil || sc == nil {
+			return nil
+		}
 	}
 	infos, err := sc.ReadDir(target)
 	if err != nil {
