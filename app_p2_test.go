@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/sshclient"
 	"github.com/yellowdking/GravitySSH/core/vault"
 )
 
@@ -37,7 +36,7 @@ func newTestAppWithVault(t *testing.T) (*App, *vault.Store) {
 	app := NewApp()
 	app.mu.Lock()
 	app.store = store
-	app.sshMgr = sshclient.NewManager(store, nil)
+	app.sshMgr = app.newSSHManager(store, nil)
 	app.mu.Unlock()
 	t.Cleanup(func() { app.shutdown(nil) })
 	return app, store
