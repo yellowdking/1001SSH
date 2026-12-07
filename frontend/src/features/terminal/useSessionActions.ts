@@ -34,6 +34,7 @@ interface ActionDeps {
   reloadServers: () => Promise<void>
   confirm: (opts: ConfirmOptions) => Promise<boolean>
   showToast: (text: string, type?: 'info' | 'error') => void
+  getBroadcastSessionIds?: () => string[]
 }
 
 export function createSessionActions(d: ActionDeps) {
@@ -174,11 +175,18 @@ export function createSessionActions(d: ActionDeps) {
     if (!execute) {
       return fillActiveTerminal(cmd)
     }
+    const bTargets = d.getBroadcastSessionIds?.()
     try {
-      d.terminalActionsRef.current.get(activeSid)?.resetInputLine()
       const normalized = cmd.replace(/\r\n|\r|\n/g, '\r')
       const payload = normalized.endsWith('\r') ? normalized : normalized + '\r'
-      await api.writeTerminal(activeSid, payload)
+      if (bTargets && bTargets.length > 0) {
+        const merged = bTargets.includes(activeSid) ? bTargets : [activeSid, ...bTargets]
+        for (const id of merged) d.terminalActionsRef.current.get(id)?.resetInputLine()
+        await api.broadcastTerminalInput(merged, payload)
+      } else {
+        d.terminalActionsRef.current.get(activeSid)?.resetInputLine()
+        await api.writeTerminal(activeSid, payload)
+      }
       if (getActiveNav() !== 'servers') d.setActiveNav('servers')
       return true
     } catch (err) {
@@ -194,9 +202,16 @@ export function createSessionActions(d: ActionDeps) {
       fillActiveTerminal(sc.command)
       return
     }
+    const bTargets = d.getBroadcastSessionIds?.()
     try {
-      d.terminalActionsRef.current.get(activeSid)?.resetInputLine()
-      await api.runShortcut(activeSid, sc.id, true)
+      if (bTargets && bTargets.length > 0) {
+        const merged = bTargets.includes(activeSid) ? bTargets : [activeSid, ...bTargets]
+        for (const id of merged) d.terminalActionsRef.current.get(id)?.resetInputLine()
+        await Promise.all(merged.map((id) => api.runShortcut(id, sc.id, true)))
+      } else {
+        d.terminalActionsRef.current.get(activeSid)?.resetInputLine()
+        await api.runShortcut(activeSid, sc.id, true)
+      }
       if (getActiveNav() !== 'servers') d.setActiveNav('servers')
       d.setShortcuts((await api.listShortcuts()) || [])
     } catch (err) {
