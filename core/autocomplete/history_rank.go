@@ -314,14 +314,14 @@ func rankHistoryCandidates(p ParsedLine, input, srvID string, history []models.C
 		}
 		cmdRunes := utf8.RuneCountInString(a.cmd)
 		raw := int(math.Round(100*math.Exp(-ageH/72))) + min(60, int(math.Round(20*math.Log(float64(1+freq))))) + 90 - min(max(0, cmdRunes-qRunes), 60)
-		src, cat, desc, sc := "history", "历史", "历史", min(370, max(250, 250+int(math.Round(float64(raw)*120/250))))
+		src, cat, desc, sc := "history", "历史", "历史", min(430, max(360, 360+int(math.Round(float64(raw)*70/250))))
 		if a.local {
-			src, cat, desc, sc = "history_local", "本机历史", "本机历史", min(495, max(400, 400+int(math.Round(float64(raw)*95/250))))
+			src, cat, desc, sc = "history_local", "本机历史", "本机历史", min(510, max(420, 420+int(math.Round(float64(raw)*90/250))))
 		}
 		if a.srv != "" {
 			desc += " · " + a.srv
 		}
 		out = append(out, mkItem(a.cmd, desc, cat, src, ins, sc))
 	}
-	return sortTopItems(out, limit)
+	return sortHistoryItems(out, max(limit*3, 12))
 }
