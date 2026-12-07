@@ -291,12 +291,13 @@ export const SyncPairedTab: React.FC<Props> = ({
                     )}
                   </div>
 
-                  <div className="grid grid-cols-4 gap-1.5 text-center">
+                  <div className="grid grid-cols-5 gap-1.5 text-center">
                     {[
                       ['主机', item.serverCount],
                       ['密钥', item.keyCount],
                       ['快捷', item.shortcutCount],
                       ['模板', item.templateCount],
+                      ['隧道', item.tunnelCount ?? 0],
                     ].map(([k, v]) => (
                       <div key={String(k)} className="rounded-lg bg-ag-panel border border-ag-border py-1">
                         <span className="text-xs font-bold font-mono text-ag-text">{v}</span>
