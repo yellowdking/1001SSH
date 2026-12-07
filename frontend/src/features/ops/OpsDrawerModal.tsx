@@ -1,18 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Activity, Copy, FileText, Play, RefreshCw, RotateCw, Search, Square, X } from 'lucide-react'
-import type { ListeningPortItem, ProcessItem, SessionInfo } from '../../types'
+import { Activity, Copy, Download, FileText, Loader2, Play, RefreshCw, RotateCw, Search, Square, X } from 'lucide-react'
+import type { ComposeUpdateProgressEvent, ListeningPortItem, ProcessItem, SessionInfo } from '../../types'
+import { api } from '../../wailsApi'
 import { ModalShell } from '../../shared/ModalShell'
 import { useActionDialogs } from '../../shared/hooks/useActionDialogs'
+import { SetipPanel } from './SetipPanel'
 import { formatPortProcess, isContainerRunning, useOpsSlice, type OpsTab } from './useOpsSlice'
 
 interface Props {
   open: boolean
   session: SessionInfo | null
+  initialTab?: OpsTab
   onClose: () => void
   onToast: (msg: string, type?: 'info' | 'error') => void
 }
 
-export const OpsDrawerModal: React.FC<Props> = ({ open, session, onClose, onToast }) => {
+export const OpsDrawerModal: React.FC<Props> = ({ open, session, initialTab = 'ports', onClose, onToast }) => {
   const {
     tab,
     setTab,
@@ -25,16 +28,34 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, onClose, onToas
     refresh,
     killProcess,
     runDockerAction,
+    runDockerProxyPull,
     openLogs,
     refreshLogs,
     copyLogs,
-  } = useOpsSlice(open, session?.sessionId || null, onToast)
+  } = useOpsSlice(open, session?.sessionId || null, onToast, initialTab)
   const { confirm, dialogNode } = useActionDialogs()
   const [search, setSearch] = useState('')
+  const [pullImageInput, setPullImageInput] = useState('')
+  const [pullProgress, setPullProgress] = useState<ComposeUpdateProgressEvent | null>(null)
 
   useEffect(() => {
-    if (!open) setSearch('')
+    if (!open) {
+      setSearch('')
+      setPullProgress(null)
+    }
   }, [open])
+
+  useEffect(() => {
+    if (!open || !session?.sessionId) return
+    return api.onEvent<ComposeUpdateProgressEvent>('compose:update-progress', (ev) => {
+      if (!ev || ev.sessionId !== session.sessionId) return
+      if (ev.done) {
+        setPullProgress(null)
+      } else {
+        setPullProgress(ev)
+      }
+    })
+  }, [open, session?.sessionId])
 
   const handleKill = async (p: Pick<ProcessItem, 'pid' | 'command'>, force = false) => {
     const ok = await confirm({
@@ -84,10 +105,11 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, onClose, onToas
     )
   }, [snapshot.containers, q])
 
-  const tabs: { id: OpsTab; label: string; count: number }[] = [
+  const tabs: { id: OpsTab; label: string; count?: number }[] = [
     { id: 'ports', label: '端口', count: snapshot.ports.length },
     { id: 'processes', label: '进程', count: snapshot.processes.length },
     { id: 'containers', label: '容器', count: snapshot.containers.length },
+    { id: 'setip', label: '区域限制' },
   ]
 
   return (
@@ -106,16 +128,18 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, onClose, onToas
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              <div className="relative w-36">
-                <Search className="w-3.5 h-3.5 text-ag-subtle absolute left-2.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="搜索"
-                  className="w-full rounded-lg bg-[#0d1017] border border-ag-border pl-7 pr-2 py-1 text-xs text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-indigo-500/60"
-                />
-              </div>
+              {tab !== 'setip' && (
+                <div className="relative w-32">
+                  <Search className="w-3.5 h-3.5 text-ag-subtle absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="搜索"
+                    className="w-full rounded-lg bg-[#0d1017] border border-ag-border pl-7 pr-2 py-1 text-xs text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-indigo-500/60"
+                  />
+                </div>
+              )}
               <div className="flex items-center bg-[#0d1017] border border-ag-border rounded-lg p-0.5">
                 {tabs.map((t) => (
                   <button
@@ -128,7 +152,7 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, onClose, onToas
                         : 'text-ag-muted hover:text-ag-text'
                     }`}
                   >
-                    {t.label} ({t.count})
+                    {t.count !== undefined ? `${t.label} (${t.count})` : t.label}
                   </button>
                 ))}
               </div>
@@ -256,82 +280,144 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, onClose, onToas
             {tab === 'containers' && (
               !snapshot.dockerAvailable ? (
                 <div className="py-12 text-center text-xs text-ag-subtle">未检测到容器服务</div>
-              ) : filteredContainers.length === 0 ? (
-                <div className="py-12 text-center text-xs text-ag-subtle">暂无容器</div>
               ) : (
-                <div className="space-y-2">
-                  {filteredContainers.map((c) => {
-                    const running = isContainerRunning(c)
-                    const isBusy = busyKey === `docker:${c.id}`
-                    return (
-                      <div
-                        key={c.id}
-                        className="rounded-xl bg-[#0d1017] border border-ag-border px-3.5 py-2.5 flex items-center justify-between gap-3"
-                      >
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={`w-2 h-2 rounded-full shrink-0 ${
-                                running ? 'bg-emerald-400' : 'bg-ag-subtle'
-                              }`}
-                            />
-                            <span className="text-xs font-semibold text-ag-text truncate">{c.name}</span>
-                            <span className="text-[11px] font-mono text-ag-muted truncate">{c.image}</span>
-                          </div>
-                          <div className="flex items-center gap-3 text-[11px] text-ag-subtle font-mono truncate">
-                            <span>状态: {c.status || c.state}</span>
-                            {c.ports && <span className="truncate">端口: {c.ports}</span>}
-                          </div>
-                        </div>
+                <div className="space-y-3">
+                  {/* Proxy Docker Pull Bar */}
+                  <div className="rounded-xl bg-[#0d1017] border border-ag-border p-2.5 flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={pullImageInput}
+                      onChange={(e) => setPullImageInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && pullImageInput.trim() && !busyKey) {
+                          e.preventDefault()
+                          const img = pullImageInput.trim()
+                          void runDockerProxyPull(img, 'manual').then(() => setPullImageInput(''))
+                        }
+                      }}
+                      placeholder="镜像名称"
+                      className="flex-1 rounded-lg bg-[#090c12] border border-ag-border px-2.5 py-1.5 text-xs font-mono text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-cyan-500/60"
+                    />
+                    {pullProgress && (
+                      <span className="text-[11px] font-mono text-cyan-300 shrink-0">
+                        {pullProgress.message}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      disabled={!pullImageInput.trim() || Boolean(busyKey)}
+                      onClick={() => {
+                        const img = pullImageInput.trim()
+                        if (!img) return
+                        void runDockerProxyPull(img, 'manual').then(() => setPullImageInput(''))
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 text-xs font-medium shrink-0 transition disabled:opacity-45"
+                    >
+                      {busyKey === 'pull:manual' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Download className="w-3.5 h-3.5" />
+                      )}
+                      代理拉取
+                    </button>
+                  </div>
 
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => void openLogs(c)}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-ag-elevated hover:bg-ag-hover border border-ag-border text-ag-text text-xs transition"
+                  {filteredContainers.length === 0 ? (
+                    <div className="py-10 text-center text-xs text-ag-subtle">暂无容器</div>
+                  ) : (
+                    <div className="space-y-2">
+                      {filteredContainers.map((c) => {
+                        const running = isContainerRunning(c)
+                        const isPulling = busyKey === `pull:${c.id}`
+                        const isBusy = busyKey === `docker:${c.id}` || isPulling
+                        return (
+                          <div
+                            key={c.id}
+                            className="rounded-xl bg-[#0d1017] border border-ag-border px-3.5 py-2.5 flex items-center justify-between gap-3"
                           >
-                            <FileText className="w-3 h-3" />
-                            日志
-                          </button>
-                          {running ? (
-                            <>
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={`w-2 h-2 rounded-full shrink-0 ${
+                                    running ? 'bg-emerald-400' : 'bg-ag-subtle'
+                                  }`}
+                                />
+                                <span className="text-xs font-semibold text-ag-text truncate">{c.name}</span>
+                                <span className="text-[11px] font-mono text-ag-muted truncate">{c.image}</span>
+                              </div>
+                              <div className="flex items-center gap-3 text-[11px] text-ag-subtle font-mono truncate">
+                                <span>状态: {c.status || c.state}</span>
+                                {c.ports && <span className="truncate">端口: {c.ports}</span>}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
                               <button
                                 type="button"
-                                disabled={isBusy}
-                                onClick={() => void runDockerAction(c.id, 'restart')}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-indigo-300 text-xs transition"
+                                disabled={isBusy || !c.image}
+                                onClick={() => void runDockerProxyPull(c.image, c.id)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-xs transition disabled:opacity-45"
                               >
-                                <RotateCw className="w-3 h-3" />
-                                重启
+                                {isPulling ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <Download className="w-3 h-3" />
+                                )}
+                                代理更新
                               </button>
                               <button
                                 type="button"
                                 disabled={isBusy}
-                                onClick={() => void runDockerAction(c.id, 'stop')}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-200 text-xs transition"
+                                onClick={() => void openLogs(c)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-ag-elevated hover:bg-ag-hover border border-ag-border text-ag-text text-xs transition disabled:opacity-45"
                               >
-                                <Square className="w-3 h-3" />
-                                停止
+                                <FileText className="w-3 h-3" />
+                                日志
                               </button>
-                            </>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => void runDockerAction(c.id, 'start')}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-200 text-xs transition"
-                            >
-                              <Play className="w-3 h-3" />
-                              启动
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    )
-                  })}
+                              {running ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => void runDockerAction(c.id, 'restart')}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-indigo-300 text-xs transition disabled:opacity-45"
+                                  >
+                                    <RotateCw className="w-3 h-3" />
+                                    重启
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => void runDockerAction(c.id, 'stop')}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-200 text-xs transition disabled:opacity-45"
+                                  >
+                                    <Square className="w-3 h-3" />
+                                    停止
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => void runDockerAction(c.id, 'start')}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-200 text-xs transition disabled:opacity-45"
+                                >
+                                  <Play className="w-3 h-3" />
+                                  启动
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
                 </div>
               )
+            )}
+
+            {tab === 'setip' && (
+              <SetipPanel session={session} onToast={onToast} />
             )}
           </div>
         </div>
