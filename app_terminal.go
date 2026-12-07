@@ -53,6 +53,14 @@ func (a *App) SetSessionCWD(sessionID, remotePath string) error {
 	return nil
 }
 
+func (a *App) GetSessionCWD(sessionID string) string {
+	_, sshMgr, _, err := a.unlockedDeps()
+	if err != nil {
+		return ""
+	}
+	return sshMgr.GetSessionCWD(sessionID)
+}
+
 func (a *App) GetSessionMetrics(sessionID string) (models.HostMetrics, error) {
 	_, sshMgr, _, err := a.unlockedDeps()
 	if err != nil {
