@@ -21,19 +21,6 @@ func (s *Store) SaveSettings(settings models.AppSettings) (models.AppSettings, e
 		return models.AppSettings{}, errVaultLocked
 	}
 	settings = schema.SanitizeSettings(settings)
-	d := models.DefaultSettings()
-	if settings.TerminalFontFamily == "" {
-		settings.TerminalFontFamily = d.TerminalFontFamily
-	}
-	if settings.TerminalFontSize < 10 || settings.TerminalFontSize > 28 {
-		settings.TerminalFontSize = d.TerminalFontSize
-	}
-	if settings.DefaultKeepAliveSeconds < 5 {
-		settings.DefaultKeepAliveSeconds = d.DefaultKeepAliveSeconds
-	}
-	if settings.MaxHistoryEntries < 100 {
-		settings.MaxHistoryEntries = 100
-	}
 	settings.SyncRelayURL = ""
 
 	prev := s.data.Settings
