@@ -241,5 +241,17 @@ func (s *Store) SecurityInfo() models.VaultSecurityInfo {
 		KeyCount:      len(s.data.SSHKeys),
 		ShortcutCount: len(s.data.Shortcuts),
 		ServerCount:   len(s.data.Servers),
+		TemplateCount: len(s.data.Templates),
+		TunnelCount:   len(s.data.Tunnels),
 	}
+}
+
+func (s *Store) GetSecurityInfo() models.VaultSecurityInfo {
+	return s.SecurityInfo()
+}
+
+func (s *Store) ItemCounts() (servers, keys, shortcuts, templates, tunnels int) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.data.Servers), len(s.data.SSHKeys), len(s.data.Shortcuts), len(s.data.Templates), len(s.data.Tunnels)
 }
