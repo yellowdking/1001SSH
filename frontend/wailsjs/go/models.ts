@@ -808,6 +808,68 @@ export namespace models {
 	        this.templateCount = source["templateCount"];
 	    }
 	}
+	export class DiagnosticEntry {
+	    seq: number;
+	    timestamp: string;
+	    level: string;
+	    domain: string;
+	    stage: string;
+	    code: string;
+	    durationMs: number;
+	    source: string;
+	    detail: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DiagnosticEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.seq = source["seq"];
+	        this.timestamp = source["timestamp"];
+	        this.level = source["level"];
+	        this.domain = source["domain"];
+	        this.stage = source["stage"];
+	        this.code = source["code"];
+	        this.durationMs = source["durationMs"];
+	        this.source = source["source"];
+	        this.detail = source["detail"];
+	    }
+	}
+	export class DiagnosticSummary {
+	    totalRecorded: number;
+	    errorCount: number;
+	    entries: DiagnosticEntry[];
+	
+	    static createFrom(source: any = {}) {
+	        return new DiagnosticSummary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.totalRecorded = source["totalRecorded"];
+	        this.errorCount = source["errorCount"];
+	        this.entries = this.convertValues(source["entries"], DiagnosticEntry);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 	export class UpdateCheckResult {
 	    currentVersion: string;
 	    latestVersion: string;
@@ -916,3 +978,73 @@ export namespace sshclient {
 
 }
 
+export namespace schema {
+	
+	export class FieldSpec {
+	    name: string;
+	    jsonKey: string;
+	    type: string;
+	    default?: any;
+	    min?: number;
+	    max?: number;
+	    enumValues?: string[];
+	    required?: boolean;
+	    trim?: boolean;
+	    secret?: boolean;
+	    mergePolicy?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new FieldSpec(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.jsonKey = source["jsonKey"];
+	        this.type = source["type"];
+	        this.default = source["default"];
+	        this.min = source["min"];
+	        this.max = source["max"];
+	        this.enumValues = source["enumValues"];
+	        this.required = source["required"];
+	        this.trim = source["trim"];
+	        this.secret = source["secret"];
+	        this.mergePolicy = source["mergePolicy"];
+	    }
+	}
+	export class EntitySchema {
+	    entity: string;
+	    version: number;
+	    fields: FieldSpec[];
+	
+	    static createFrom(source: any = {}) {
+	        return new EntitySchema(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.entity = source["entity"];
+	        this.version = source["version"];
+	        this.fields = this.convertValues(source["fields"], FieldSpec);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
