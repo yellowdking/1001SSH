@@ -14,8 +14,13 @@ import (
 )
 
 func (m *Manager) findConnectedServerClient(serverID string) (*ssh.Client, <-chan struct{}) {
+	_, cli, stopCh := m.findConnectedServerDial(serverID)
+	return cli, stopCh
+}
+
+func (m *Manager) findConnectedServerDial(serverID string) (*DialResult, *ssh.Client, <-chan struct{}) {
 	if m == nil || serverID == "" {
-		return nil, nil
+		return nil, nil, nil
 	}
 	m.mu.RLock()
 	sessions := make([]*sessionState, 0, len(m.sessions))
@@ -26,18 +31,20 @@ func (m *Manager) findConnectedServerClient(serverID string) (*ssh.Client, <-cha
 
 	for _, s := range sessions {
 		s.mu.Lock()
+		var dr *DialResult
 		var cli *ssh.Client
 		var stopCh <-chan struct{}
 		if !s.closed && !s.userClosed && s.info.ServerID == serverID && s.dialRes != nil && s.dialRes.Client != nil {
+			dr = s.dialRes
 			cli = s.dialRes.Client
 			stopCh = s.stopCh
 		}
 		s.mu.Unlock()
 		if cli != nil {
-			return cli, stopCh
+			return dr, cli, stopCh
 		}
 	}
-	return nil, nil
+	return nil, nil, nil
 }
 
 func (m *Manager) emitTunnelStatus(view models.TunnelView) {
@@ -186,7 +193,7 @@ func (m *Manager) StartTunnel(ctx context.Context, ruleID string) (models.Tunnel
 	epoch := m.tunnelEpoch.Load()
 	m.tunnelMu.Unlock()
 
-	sshCli, sessStopCh := m.findConnectedServerClient(rule.ServerID)
+	borrowedDial, sshCli, sessStopCh := m.findConnectedServerDial(rule.ServerID)
 	var ownDial *DialResult
 	if sshCli == nil {
 		dialRes, dErr := DialServer(ctx, srv, m.store)
@@ -224,24 +231,37 @@ func (m *Manager) StartTunnel(ctx context.Context, ruleID string) (models.Tunnel
 		lAddr = actualAddr.String()
 	}
 
+	var transportDone <-chan struct{}
+	if ownDial != nil {
+		transportDone = ownDial.Done()
+	} else if borrowedDial != nil {
+		transportDone = borrowedDial.Done()
+	}
+
+	tunCtx, cancelTun := context.WithCancel(context.Background())
 	tun := &activeTunnel{
-		m:             m,
-		rule:          *rule,
-		serverName:    srvName,
-		listenAddr:    lAddr,
-		targetAddr:    tAddr,
-		ln:            ln,
-		sshClient:     sshCli,
-		ownDial:       ownDial,
-		sessionStopCh: sessStopCh,
-		stopCh:        make(chan struct{}),
-		conns:         make(map[io.Closer]struct{}),
-		status:        models.TunnelStatusRunning,
+		m:               m,
+		rule:            *rule,
+		serverName:      srvName,
+		listenAddr:      lAddr,
+		targetAddr:      tAddr,
+		ln:              ln,
+		sshClient:       sshCli,
+		ownDial:         ownDial,
+		transportDoneCh: transportDone,
+		sessionStopCh:   sessStopCh,
+		ctx:             tunCtx,
+		cancel:          cancelTun,
+		stopCh:          make(chan struct{}),
+		resumeProbeCh:   make(chan struct{}, 1),
+		conns:           make(map[io.Closer]struct{}),
+		status:          models.TunnelStatusRunning,
 	}
 
 	m.tunnelMu.Lock()
 	if m.tunnelEpoch.Load() != epoch {
 		m.tunnelMu.Unlock()
+		cancelTun()
 		_ = ln.Close()
 		if ownDial != nil {
 			ownDial.Close()
@@ -251,6 +271,7 @@ func (m *Manager) StartTunnel(ctx context.Context, ruleID string) (models.Tunnel
 	if cur := m.tunnels[rule.ID]; cur != nil && cur.getStatus() == models.TunnelStatusRunning {
 		view := cur.snapshotView()
 		m.tunnelMu.Unlock()
+		cancelTun()
 		_ = ln.Close()
 		if ownDial != nil {
 			ownDial.Close()
@@ -348,6 +369,59 @@ func (m *Manager) StopAllTunnels() {
 	}
 	for _, tun := range targets {
 		tun.wg.Wait()
+	}
+}
+
+// ReconcileTunnels stops any active tunnel whose rule was deleted, whose server no longer
+// exists, or whose forwarding configuration (server, mode, bindHost, listenPort, targetHost, targetPort) changed.
+func (m *Manager) ReconcileTunnels(validRules []models.TunnelRule, validServerIDs map[string]bool) {
+	if m == nil {
+		return
+	}
+	ruleMap := make(map[string]models.TunnelRule, len(validRules))
+	for _, r := range validRules {
+		if r.ID == "" {
+			continue
+		}
+		if validServerIDs != nil && !validServerIDs[r.ServerID] {
+			continue
+		}
+		ruleMap[r.ID] = r
+	}
+
+	m.tunnelMu.Lock()
+	var targets []*activeTunnel
+	for id, tun := range m.tunnels {
+		next, ok := ruleMap[id]
+		if !ok {
+			targets = append(targets, tun)
+			delete(m.tunnels, id)
+			continue
+		}
+		tun.stateMu.RLock()
+		cur := tun.rule
+		tun.stateMu.RUnlock()
+		if cur.ServerID != next.ServerID || cur.Mode != next.Mode ||
+			cur.BindHost != next.BindHost || cur.ListenPort != next.ListenPort ||
+			cur.TargetHost != next.TargetHost || cur.TargetPort != next.TargetPort {
+			targets = append(targets, tun)
+			delete(m.tunnels, id)
+			continue
+		}
+		tun.stateMu.Lock()
+		tun.rule = next
+		tun.stateMu.Unlock()
+	}
+	m.tunnelMu.Unlock()
+
+	for _, tun := range targets {
+		tun.shutdown(true, "")
+	}
+	for _, tun := range targets {
+		tun.wg.Wait()
+		view := tun.snapshotView()
+		view.ActiveConns = 0
+		m.emitTunnelStatus(view)
 	}
 }
 
