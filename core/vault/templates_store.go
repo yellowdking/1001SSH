@@ -68,6 +68,7 @@ func (s *Store) SaveTemplate(tpl models.BuiltinTemplate) (models.BuiltinTemplate
 		s.data.Templates = prevTemplates
 		return models.BuiltinTemplate{}, err
 	}
+	s.resetAutoSnapshotThrottleLocked()
 	return tpl, nil
 }
 
@@ -92,6 +93,7 @@ func (s *Store) DeleteTemplate(id string) error {
 	if !found {
 		return nil
 	}
+	s.autoSnapshotBeforeMutationLocked("删除运维模板前备份")
 	prevTemplates := cloneTemplates(s.data.Templates)
 	s.data.Templates = next
 	if err := s.saveLocked(); err != nil {
