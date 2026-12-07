@@ -43,6 +43,24 @@ func (m *Manager) SetSuspended(suspended bool) {
 			}(sess)
 		}
 	}
+
+	m.tunnelMu.Lock()
+	dedicatedTunnels := make([]*activeTunnel, 0, len(m.tunnels))
+	for _, tun := range m.tunnels {
+		if tun != nil && tun.ownDial != nil && tun.resumeProbeCh != nil {
+			dedicatedTunnels = append(dedicatedTunnels, tun)
+		}
+	}
+	m.tunnelMu.Unlock()
+
+	for _, tun := range dedicatedTunnels {
+		if tun.getStatus() == "running" {
+			select {
+			case tun.resumeProbeCh <- struct{}{}:
+			default:
+			}
+		}
+	}
 }
 
 func (m *Manager) IsSuspended() bool {
