@@ -68,16 +68,17 @@ func (m *Manager) listInbox(ctx context.Context, store *vault.Store) ([]models.S
 		if pv.Manifest.Schema != Schema {
 			item.ErrorMessage = "不支持的数据格式"
 		} else {
-			sc, kc, shc, tc, _, plat, dev := ParseManifestSummary(pv.Manifest)
-			item.ServerCount = sc
-			item.KeyCount = kc
-			item.ShortcutCount = shc
-			item.TemplateCount = tc
+			ps := ParseManifestParcelSummary(pv.Manifest)
+			item.ServerCount = ps.ServerCount
+			item.KeyCount = ps.KeyCount
+			item.ShortcutCount = ps.ShortcutCount
+			item.TemplateCount = ps.TemplateCount
+			item.TunnelCount = ps.TunnelCount
 			if item.SenderPlatform == "" {
-				item.SenderPlatform = plat
+				item.SenderPlatform = ps.SourcePlatform
 			}
 			if item.SenderLabel == "" {
-				item.SenderLabel = dev
+				item.SenderLabel = ps.SourceDevice
 			}
 		}
 		out = append(out, item)
