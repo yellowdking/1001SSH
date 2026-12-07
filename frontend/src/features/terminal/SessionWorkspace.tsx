@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef } from 'react'
 import type { AppSettings, ServerView, SessionInfo } from '../../types'
+import type { OpsTab } from '../ops/useOpsSlice'
 import type { TerminalActions } from './terminalStream'
 import { api } from '../../wailsApi'
 import { TerminalPane } from './TerminalPane'
@@ -24,7 +25,7 @@ interface SessionWorkspaceProps {
   onToggleAutocomplete: () => void
   onReconnect: (serverId: string) => void
   onOpenTunnels: (serverId: string) => void
-  onOpenOps: (sessionId: string) => void
+  onOpenOps: (sessionId: string, initialTab?: OpsTab) => void
   getBroadcastSessionIds?: () => string[]
   onRegisterTerminal?: (sessionId: string, actions: TerminalActions | null) => void
   onToast: (msg: string, type?: 'info' | 'error') => void
@@ -61,7 +62,8 @@ export const SessionWorkspace: React.FC<SessionWorkspaceProps> = React.memo(({
   )
 
   const handleToggleSftp = useCallback(() => onToggleSftp(session.sessionId), [onToggleSftp, session.sessionId])
-  const handleOpenOps = useCallback(() => onOpenOps(session.sessionId), [onOpenOps, session.sessionId])
+  const handleOpenOps = useCallback(() => onOpenOps(session.sessionId, 'ports'), [onOpenOps, session.sessionId])
+  const handleOpenSetip = useCallback(() => onOpenOps(session.sessionId, 'setip'), [onOpenOps, session.sessionId])
   const handleCdInTerminal = useCallback(
     (d: string) => {
       localTerminalRef.current?.resetInputLine()
@@ -93,6 +95,8 @@ export const SessionWorkspace: React.FC<SessionWorkspaceProps> = React.memo(({
         onReconnect={onReconnect}
         onOpenTunnels={onOpenTunnels}
         onOpenOps={handleOpenOps}
+        onOpenSetip={handleOpenSetip}
+        onToast={onToast}
         getBroadcastSessionIds={getBroadcastSessionIds}
         onRegisterTerminal={handleRegisterTerminal}
       />
