@@ -1,0 +1,84 @@
+package models
+
+type ListeningPortItem struct {
+	Proto     string `json:"proto"`
+	LocalAddr string `json:"localAddr"`
+	Port      int    `json:"port"`
+	PID       int    `json:"pid"`
+	Process   string `json:"process"`
+}
+
+type ProcessItem struct {
+	PID        int     `json:"pid"`
+	User       string  `json:"user"`
+	CPUPercent float64 `json:"cpuPercent"`
+	MemPercent float64 `json:"memPercent"`
+	Command    string  `json:"command"`
+}
+
+type DockerContainerItem struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Image  string `json:"image"`
+	State  string `json:"state"`
+	Status string `json:"status"`
+	Ports  string `json:"ports"`
+}
+
+type OpsSnapshot struct {
+	Ports           []ListeningPortItem   `json:"ports"`
+	Processes       []ProcessItem         `json:"processes"`
+	Containers      []DockerContainerItem `json:"containers"`
+	DockerAvailable bool                  `json:"dockerAvailable"`
+	CollectedAt     string                `json:"collectedAt"`
+}
+
+type BatchExecRequest struct {
+	ServerIDs  []string `json:"serverIds"`
+	Group      string   `json:"group,omitempty"`
+	Command    string   `json:"command"`
+	TimeoutSec int      `json:"timeoutSec,omitempty"`
+}
+
+type BatchExecResult struct {
+	ServerID   string `json:"serverId"`
+	ServerName string `json:"serverName"`
+	Host       string `json:"host"`
+	OK         bool   `json:"ok"`
+	ExitCode   int    `json:"exitCode"`
+	DurationMs int64  `json:"durationMs"`
+	Output     string `json:"output"`
+	Error      string `json:"error,omitempty"`
+}
+
+type ServerLatencyResult struct {
+	ServerID  string `json:"serverId"`
+	Reachable bool   `json:"reachable"`
+	LatencyMs int64  `json:"latencyMs"`
+	CheckedAt string `json:"checkedAt"`
+	Error     string `json:"error,omitempty"`
+}
+
+type SFTPPeerTransferRequest struct {
+	SrcSessionID string   `json:"srcSessionId"`
+	SrcPaths     []string `json:"srcPaths"`
+	DstSessionID string   `json:"dstSessionId,omitempty"`
+	DstServerID  string   `json:"dstServerId,omitempty"`
+	DstDir       string   `json:"dstDir"`
+}
+
+type SFTPPeerTransferResult struct {
+	FilesTransferred int    `json:"filesTransferred"`
+	BytesTransferred int64  `json:"bytesTransferred"`
+	DstDir           string `json:"dstDir"`
+}
+
+type VaultSnapshotInfo struct {
+	ID            string `json:"id"`
+	CreatedAt     string `json:"createdAt"`
+	Reason        string `json:"reason"`
+	SizeBytes     int64  `json:"sizeBytes"`
+	ServerCount   int    `json:"serverCount"`
+	KeyCount      int    `json:"keyCount"`
+	ShortcutCount int    `json:"shortcutCount"`
+}
