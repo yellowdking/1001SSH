@@ -495,11 +495,17 @@ func (m *Manager) GetOverview(store *vault.Store) (models.SyncOverview, error) {
 	for _, c := range cards {
 		devices = append(devices, toSyncPairedDevice(c))
 	}
+	srvCnt, keyCnt, scCnt, tplCnt, tunCnt := store.ItemCounts()
 	return models.SyncOverview{
 		LocalDeviceID:    deviceID,
 		LocalDeviceLabel: label,
 		Relay:            relayStatus,
 		PairedDevices:    devices,
+		ServerCount:      srvCnt,
+		KeyCount:         keyCnt,
+		ShortcutCount:    scCnt,
+		TemplateCount:    tplCnt,
+		TunnelCount:      tunCnt,
 	}, nil
 }
 
