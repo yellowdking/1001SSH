@@ -52,6 +52,26 @@ export const ServerAdvancedTab: React.FC<Props> = ({ form, defaultKeepAliveSecon
         onChange={(e) => onChange({ ...form, startupCommand: e.target.value })}
       />
     </div>
+    <div className="rounded-xl bg-[#0d1017] border border-ag-border p-3 space-y-2.5">
+      <label className="flex items-center justify-between cursor-pointer">
+        <span className="text-xs text-ag-text">tmux 自动续接</span>
+        <input
+          type="checkbox"
+          checked={form.tmuxAutoAttach}
+          onChange={(e) => onChange({ ...form, tmuxAutoAttach: e.target.checked })}
+          className="w-4 h-4 accent-indigo-500 shrink-0"
+        />
+      </label>
+      {form.tmuxAutoAttach && (
+        <input
+          className="ag-input font-mono py-1.5 text-xs"
+          placeholder="gssh"
+          maxLength={32}
+          value={form.tmuxSessionName}
+          onChange={(e) => onChange({ ...form, tmuxSessionName: e.target.value })}
+        />
+      )}
+    </div>
     <div>
       <label className="block text-xs text-ag-muted mb-1.5">备注</label>
       <textarea
