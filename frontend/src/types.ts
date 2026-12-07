@@ -278,3 +278,21 @@ export interface SSHCacheClearResult {
   clearedDirCaches: number
   knownHostsPath: string
 }
+
+export interface DiagnosticEntry {
+  seq: number
+  timestamp: string
+  level: string
+  domain: string
+  stage: string
+  code: string
+  durationMs: number
+  source: string
+  detail: string
+}
+
+export interface DiagnosticSummary {
+  totalRecorded: number
+  errorCount: number
+  entries: DiagnosticEntry[]
+}
