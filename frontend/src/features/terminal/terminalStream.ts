@@ -106,3 +106,18 @@ export function clearAllTerminalBuffers() {
   earlyBuffers.clear()
   listeners.clear()
 }
+
+const osc7Listeners = new Set<(ev: { sessionId: string; path: string }) => void>()
+
+export function subscribeOsc7Cwd(cb: (ev: { sessionId: string; path: string }) => void): () => void {
+  osc7Listeners.add(cb)
+  return () => {
+    osc7Listeners.delete(cb)
+  }
+}
+
+export function notifyOsc7Cwd(sessionId: string, path: string) {
+  for (const cb of Array.from(osc7Listeners)) {
+    cb({ sessionId, path })
+  }
+}
