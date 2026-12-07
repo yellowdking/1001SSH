@@ -9,14 +9,16 @@ interface Options {
   sessionId: string
   inputLineRef: MutableRefObject<string>
   onFocusTerminal: () => void
+  getBroadcastSessionIds?: () => string[]
 }
 
-export function useAutocomplete({ enabled, serverId, sessionId, inputLineRef, onFocusTerminal }: Options) {
+export function useAutocomplete({ enabled, serverId, sessionId, inputLineRef, onFocusTerminal, getBroadcastSessionIds }: Options) {
   const dismissedLineRef = useRef<string | null>(null)
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const reqSeqRef = useRef(0)
   const applyingRef = useRef(false)
   const focusRef = useRef(onFocusTerminal); focusRef.current = onFocusTerminal
+  const broadcastRef = useRef(getBroadcastSessionIds); broadcastRef.current = getBroadcastSessionIds
   const [suggestions, setSuggestions] = useState<CompletionItem[]>([])
   const [queryLine, setQueryLine] = useState('')
   const [selectedIdx, setSelectedIdx] = useState(0)
@@ -104,7 +106,14 @@ export function useAutocomplete({ enabled, serverId, sessionId, inputLineRef, on
     dismissedLineRef.current = null
     clearSuggestions(false)
     try {
-      if (payload) await api.writeTerminal(sessionId, payload)
+      if (payload) {
+        const targets = broadcastRef.current?.()
+        if (targets && targets.length >= 2 && targets.includes(sessionId)) {
+          await api.broadcastTerminalInput(targets, payload)
+        } else {
+          await api.writeTerminal(sessionId, payload)
+        }
+      }
       focusRef.current()
       if (inputLineRef.current === target && (target.endsWith('/') || target.endsWith(' '))) {
         requestSuggestions(target, true)
