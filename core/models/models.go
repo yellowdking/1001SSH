@@ -63,6 +63,8 @@ type ServerConfig struct {
 	KeepAliveSeconds  int            `json:"keepAliveSeconds"`
 	DefaultRemotePath string         `json:"defaultRemotePath"`
 	StartupCommand    string         `json:"startupCommand"`
+	TmuxAutoAttach    bool           `json:"tmuxAutoAttach"`
+	TmuxSessionName   string         `json:"tmuxSessionName"`
 	Notes             string         `json:"notes"`
 	CreatedAt         time.Time      `json:"createdAt"`
 	UpdatedAt         time.Time      `json:"updatedAt"`
@@ -106,6 +108,8 @@ type ServerView struct {
 	KeepAliveSeconds  int          `json:"keepAliveSeconds"`
 	DefaultRemotePath string       `json:"defaultRemotePath"`
 	StartupCommand    string       `json:"startupCommand"`
+	TmuxAutoAttach    bool         `json:"tmuxAutoAttach"`
+	TmuxSessionName   string       `json:"tmuxSessionName"`
 	Notes             string       `json:"notes"`
 	CreatedAt         time.Time    `json:"createdAt"`
 	UpdatedAt         time.Time    `json:"updatedAt"`
@@ -152,5 +156,7 @@ type ServerSaveRequest struct {
 	KeepAliveSeconds     int          `json:"keepAliveSeconds"`
 	DefaultRemotePath    string       `json:"defaultRemotePath"`
 	StartupCommand       string       `json:"startupCommand"`
+	TmuxAutoAttach       bool         `json:"tmuxAutoAttach"`
+	TmuxSessionName      string       `json:"tmuxSessionName"`
 	Notes                string       `json:"notes"`
 }
