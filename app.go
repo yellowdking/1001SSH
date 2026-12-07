@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"github.com/yellowdking/GravitySSH/core/sshclient"
@@ -30,29 +33,75 @@ type App struct {
 	ctx             context.Context
 	store           *vault.Store
 	sshMgr          *sshclient.Manager
+	eventSink       sshclient.EventSink
+	cacheDir        string
 	initErr         error
 	closing         bool
 	syncCache       *syncPreviewCache
 	syncMgr         *syncsvc.Manager
 	shortcutMu      sync.Mutex
 	shortcutRunners map[string]*sessionShortcutRunner
+	composeCheckMu  sync.Mutex
+	composeChecked  map[string]time.Time
 }
 
 func NewApp() *App {
 	app := &App{
 		syncCache:       newSyncPreviewCache(),
 		shortcutRunners: make(map[string]*sessionShortcutRunner),
+		composeChecked:  make(map[string]time.Time),
 	}
+	app.eventSink = &wailsEventSink{app: app}
 	app.syncMgr = syncsvc.NewManager(
 		func(eventName string, payload any) {
-			if ctx := app.appContext(); ctx != nil {
-				runtime.EventsEmit(ctx, eventName, payload)
-			}
+			app.emitEvent(eventName, payload)
 		},
 		app.buildSyncPreview,
 	)
 	app.syncMgr.SetPreviewDiscarder(app.ClearSyncPreview)
 	return app
+}
+
+func (a *App) emitEvent(eventName string, data ...any) {
+	a.mu.RLock()
+	sink := a.eventSink
+	a.mu.RUnlock()
+	if sink != nil {
+		sink.Emit(eventName, data...)
+		return
+	}
+	if ctx := a.appContext(); ctx != nil {
+		runtime.EventsEmit(ctx, eventName, data...)
+	}
+}
+
+func (a *App) newSSHManager(store *vault.Store, sink sshclient.EventSink) *sshclient.Manager {
+	if sink == nil {
+		sink = &wailsEventSink{app: a}
+	}
+	mgr := sshclient.NewManager(store, sink)
+	mgr.SetLifecycleHooks(a.onSessionConnectedHook, a.onCWDDiscoveredHook)
+	return mgr
+}
+
+func (a *App) setipCacheDir() string {
+	a.mu.RLock()
+	override := strings.TrimSpace(a.cacheDir)
+	store := a.store
+	a.mu.RUnlock()
+	if override != "" {
+		return override
+	}
+	if store != nil {
+		vp := strings.TrimSpace(store.LockState().VaultPath)
+		if vp != "" {
+			return filepath.Join(filepath.Dir(vp), "setip-cache")
+		}
+	}
+	if dp, err := vault.DefaultVaultPath(); err == nil && strings.TrimSpace(dp) != "" {
+		return filepath.Join(filepath.Dir(dp), "setip-cache")
+	}
+	return ""
 }
 
 func (a *App) startup(ctx context.Context) {
@@ -73,7 +122,10 @@ func (a *App) startup(ctx context.Context) {
 		return
 	}
 	a.store = store
-	a.sshMgr = sshclient.NewManager(store, &wailsEventSink{app: a})
+	if a.eventSink == nil {
+		a.eventSink = &wailsEventSink{app: a}
+	}
+	a.sshMgr = a.newSSHManager(store, a.eventSink)
 	a.mu.Unlock()
 }
 
@@ -88,6 +140,7 @@ func (a *App) shutdown(ctx context.Context) {
 	a.mu.Unlock()
 
 	a.cancelAllShortcutRuns()
+	a.resetComposeThrottle()
 	if syncMgr != nil {
 		syncMgr.CloseAllOnLock()
 	}
