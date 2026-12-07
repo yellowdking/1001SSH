@@ -23,11 +23,14 @@ type DiagnosticSummary struct {
 // LegacyAndroidImportRequest carries decrypted legacy Android data (including
 // plaintext secrets) for one-time migration into the Go vault.
 // Existing IDs are never overwritten.
+type LegacyAndroidServer = ServerConfig
+
 type LegacyAndroidImportRequest struct {
 	Servers   []ServerConfig    `json:"servers"`
 	SSHKeys   []SSHKeyRecord    `json:"sshKeys"`
 	Shortcuts []CommandShortcut `json:"shortcuts"`
 	Templates []BuiltinTemplate `json:"templates"`
+	Tunnels   []TunnelRule      `json:"tunnels,omitempty"`
 	History   []CommandRecord   `json:"history"`
 	Settings  *AppSettings      `json:"settings,omitempty"`
 	Sync      *VaultSyncState   `json:"sync,omitempty"`
