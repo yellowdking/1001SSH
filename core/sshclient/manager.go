@@ -97,6 +97,9 @@ type Manager struct {
 	knownHostsPathFn  func() string
 	transferMu        sync.Mutex
 	transferCancel    map[string]transferEntry
+	tunnelMu          sync.Mutex
+	tunnels           map[string]*activeTunnel
+	tunnelEpoch       atomic.Uint64
 	suspended         atomic.Bool
 	resumeSeq         atomic.Uint64
 }
@@ -107,6 +110,7 @@ func NewManager(store *vault.Store, events EventSink) *Manager {
 		events:         events,
 		sessions:       make(map[string]*sessionState),
 		transferCancel: make(map[string]transferEntry),
+		tunnels:        make(map[string]*activeTunnel),
 	}
 }
 
