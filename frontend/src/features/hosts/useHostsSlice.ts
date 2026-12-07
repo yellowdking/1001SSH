@@ -21,6 +21,7 @@ export function useHostsSlice({ mountedRef, lockedRef, showToast }: SliceContext
   const [servers, setServers] = useState<ServerView[]>([])
   const [latencies, setLatencies] = useState<Record<string, ServerLatencyResult>>({})
   const [probingLatency, setProbingLatency] = useState(false)
+  const [probingServerIds, setProbingServerIds] = useState<Set<string>>(() => new Set())
 
   const reloadServers = useCallback(async () => {
     try {
@@ -46,10 +47,39 @@ export function useHostsSlice({ mountedRef, lockedRef, showToast }: SliceContext
     }
   }, [mountedRef, lockedRef, showToast])
 
+  const probeSingleServerLatency = useCallback(async (serverId: string) => {
+    if (lockedRef.current || !serverId) return
+    setProbingServerIds((prev) => {
+      const next = new Set(prev)
+      next.add(serverId)
+      return next
+    })
+    try {
+      const res = await api.probeServersLatency([serverId])
+      if (!mountedRef.current || lockedRef.current) return
+      const mapped = toLatencyMap(res || [])
+      if (mapped[serverId]) {
+        setLatencies((prev) => ({ ...prev, [serverId]: mapped[serverId] }))
+      }
+    } catch (err) {
+      if (mountedRef.current && !lockedRef.current) showToast(errMsg(err), 'error')
+    } finally {
+      if (mountedRef.current) {
+        setProbingServerIds((prev) => {
+          if (!prev.has(serverId)) return prev
+          const next = new Set(prev)
+          next.delete(serverId)
+          return next
+        })
+      }
+    }
+  }, [mountedRef, lockedRef, showToast])
+
   const resetServers = useCallback(() => {
     setServers([])
     setLatencies({})
     setProbingLatency(false)
+    setProbingServerIds(new Set())
   }, [])
 
   return {
@@ -57,7 +87,9 @@ export function useHostsSlice({ mountedRef, lockedRef, showToast }: SliceContext
     setServers,
     latencies,
     probingLatency,
+    probingServerIds,
     probeServersLatency,
+    probeSingleServerLatency,
     reloadServers,
     resetServers,
   }
