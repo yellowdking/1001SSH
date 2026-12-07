@@ -1,5 +1,5 @@
 import React from 'react'
-import { Edit3, Pin, Play, Terminal, Trash2 } from 'lucide-react'
+import { Edit3, Pin, Play, Terminal, TerminalSquare, Trash2 } from 'lucide-react'
 import type { CommandShortcut } from '../../types'
 
 interface Props {
@@ -9,9 +9,10 @@ interface Props {
   onEdit: (sc: CommandShortcut) => void
   onDelete: (sc: CommandShortcut) => void
   onRun: (sc: CommandShortcut, execute: boolean) => void
+  onBatch?: (command: string) => void
 }
 
-export const ShortcutCard: React.FC<Props> = React.memo(({ sc, hasActiveSession, onTogglePin, onEdit, onDelete, onRun }) => {
+export const ShortcutCard: React.FC<Props> = React.memo(({ sc, hasActiveSession, onTogglePin, onEdit, onDelete, onRun, onBatch }) => {
   const lines = sc.command.replace(/\r\n/g, '\n').trimEnd().split('\n')
   const nonEmptyCount = lines.filter((l) => l.trim().length > 0).length
   const lineCount = nonEmptyCount || lines.length
@@ -50,6 +51,16 @@ export const ShortcutCard: React.FC<Props> = React.memo(({ sc, hasActiveSession,
       <div className="flex items-center justify-between pt-1">
         <span className="text-[10px] text-ag-subtle">{sc.useCount > 0 ? `已调用 ${sc.useCount} 次` : '就绪'}</span>
         <div className="flex items-center gap-1.5">
+          {onBatch && (
+            <button
+              type="button"
+              title="批量执行"
+              onClick={() => onBatch(sc.command)}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-ag-elevated hover:bg-ag-hover border border-ag-border text-[11px] text-ag-muted hover:text-violet-300 transition"
+            >
+              <TerminalSquare className="w-3 h-3" />批量
+            </button>
+          )}
           <button
             type="button"
             disabled={!hasActiveSession}
