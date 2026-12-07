@@ -142,6 +142,7 @@ func (s *Store) ImportSSHKey(name, pemContent, passphrase, comment string) (mode
 		s.data.SSHKeys = prevKeys
 		return models.SSHKeyMeta{}, err
 	}
+	s.resetAutoSnapshotThrottleLocked()
 	recInfo("key-import", time.Time{}, "type="+rec.KeyType)
 	return keyMetaFromRecord(rec, 0), nil
 }
@@ -189,6 +190,7 @@ func (s *Store) GenerateSSHKey(name, algorithm, passphrase, comment string) (mod
 		s.data.SSHKeys = prevKeys
 		return models.SSHKeyMeta{}, err
 	}
+	s.resetAutoSnapshotThrottleLocked()
 	recInfo("key-generate", time.Time{}, "type="+rec.KeyType)
 	return keyMetaFromRecord(rec, 0), nil
 }
@@ -263,6 +265,7 @@ func (s *Store) DeleteSSHKey(id string) error {
 	}
 	for i, k := range s.data.SSHKeys {
 		if k.ID == id {
+			s.autoSnapshotBeforeMutationLocked("删除密钥前备份")
 			prevKeys := cloneSSHKeys(s.data.SSHKeys)
 			prevServers := cloneServers(s.data.Servers)
 			s.data.SSHKeys = append(s.data.SSHKeys[:i], s.data.SSHKeys[i+1:]...)
