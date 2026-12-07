@@ -164,9 +164,17 @@ func (m *Manager) getSFTP(sessionID string) (*sftp.Client, error) {
 		}
 		sess.sftpClient = sc
 		sess.info.SFTPReady = true
+		warmHome := sess.info.HomeDir
+		warmCWD := sess.currentDir
 		sess.mu.Unlock()
 		flight.client = sc
 		close(flight.done)
+		if warmHome != "" {
+			m.warmDirCacheAsync(sessionID, warmHome)
+		}
+		if warmCWD != "" && warmCWD != warmHome {
+			m.warmDirCacheAsync(sessionID, warmCWD)
+		}
 		return sc, nil
 	}
 }
