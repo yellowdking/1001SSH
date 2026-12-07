@@ -2,6 +2,7 @@ import React, { Suspense, lazy } from 'react'
 import { createPortal } from 'react-dom'
 import type { BatchExecResult, ServerView, SessionInfo, UpdateCheckResult } from '../types'
 import type { SidebarTab } from '../features/hosts/Sidebar'
+import type { OpsTab } from '../features/ops/useOpsSlice'
 
 const ServerModal = lazy(() => import('../features/hosts/ServerModal').then((m) => ({ default: m.ServerModal })))
 const SettingsModal = lazy(() => import('../features/settings/SettingsModal').then((m) => ({ default: m.SettingsModal })))
@@ -18,6 +19,7 @@ interface Props {
   tunnelModalOpen: boolean
   tunnelInitialServerId: string
   opsSession: SessionInfo | null
+  opsInitialTab?: OpsTab
   batchModalOpen: boolean
   batchInitialCommand?: string
   batchRunning: boolean
@@ -56,7 +58,7 @@ interface Props {
 
 export const AppOverlays: React.FC<Props> = ({
   serverModalOpen, editingServer, settingsOpen, syncModalOpen,
-  tunnelModalOpen, tunnelInitialServerId, opsSession, batchModalOpen, batchInitialCommand = '', batchRunning, batchResults,
+  tunnelModalOpen, tunnelInitialServerId, opsSession, opsInitialTab = 'ports', batchModalOpen, batchInitialCommand = '', batchRunning, batchResults,
   toast, data,
   onCloseServerModal, onCloseSettings, onOpenSync, onCloseSync,
   onCloseTunnels, onCloseOps, onCloseBatch, onRunBatch,
@@ -123,6 +125,7 @@ export const AppOverlays: React.FC<Props> = ({
           <OpsDrawerModal
             open
             session={opsSession}
+            initialTab={opsInitialTab}
             onClose={onCloseOps}
             onToast={onToast}
           />
