@@ -357,7 +357,11 @@ func (s *Store) DeleteServer(id string) error {
 			prevServers := cloneServers(s.data.Servers)
 			prevTunnels := cloneTunnels(s.data.Tunnels)
 			prevTombstones := cloneTombstones(s.data.Tombstones)
+			prevSetip := cloneSetipProfiles(s.data.SetipProfiles)
 			s.data.Servers = append(s.data.Servers[:i], s.data.Servers[i+1:]...)
+			if s.data.SetipProfiles != nil {
+				delete(s.data.SetipProfiles, id)
+			}
 			for j := range s.data.Servers {
 				if s.data.Servers[j].JumpHost.Mode == models.JumpServer && s.data.Servers[j].JumpHost.ServerID == id {
 					s.data.Servers[j].JumpHost.Mode = models.JumpNone
@@ -378,6 +382,7 @@ func (s *Store) DeleteServer(id string) error {
 				s.data.Servers = prevServers
 				s.data.Tunnels = prevTunnels
 				s.data.Tombstones = prevTombstones
+				s.data.SetipProfiles = prevSetip
 				return err
 			}
 			return nil
