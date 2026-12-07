@@ -22,11 +22,15 @@ func clearVaultDataSecrets(d *models.VaultData) {
 	clear(d.SSHKeys)
 	clear(d.Shortcuts)
 	clear(d.Templates)
+	clear(d.Tunnels)
+	clear(d.Tombstones)
 	clear(d.History)
 	d.Servers = []models.ServerConfig{}
 	d.SSHKeys = []models.SSHKeyRecord{}
 	d.Shortcuts = []models.CommandShortcut{}
 	d.Templates = []models.BuiltinTemplate{}
+	d.Tunnels = []models.TunnelRule{}
+	d.Tombstones = nil
 	d.History = []models.CommandRecord{}
 	d.Settings.SyncRelayURL = ""
 
@@ -301,6 +305,7 @@ func (s *Store) SetPassword(currentPassword, newPassword string) error {
 		clear(newSalt)
 		return err
 	}
+	s.reencryptSnapshotsLocked(prevHasPassword, prevSalt, prevKey)
 	clear(prevKey)
 	clear(prevSalt)
 	if newPassword == "" {
