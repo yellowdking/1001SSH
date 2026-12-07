@@ -556,6 +556,8 @@ export namespace models {
 	    keepAliveSeconds: number;
 	    defaultRemotePath: string;
 	    startupCommand: string;
+	    tmuxAutoAttach: boolean;
+	    tmuxSessionName: string;
 	    notes: string;
 	
 	    static createFrom(source: any = {}) {
@@ -581,6 +583,8 @@ export namespace models {
 	        this.keepAliveSeconds = source["keepAliveSeconds"];
 	        this.defaultRemotePath = source["defaultRemotePath"];
 	        this.startupCommand = source["startupCommand"];
+	        this.tmuxAutoAttach = source["tmuxAutoAttach"];
+	        this.tmuxSessionName = source["tmuxSessionName"];
 	        this.notes = source["notes"];
 	    }
 	
@@ -619,6 +623,8 @@ export namespace models {
 	    keepAliveSeconds: number;
 	    defaultRemotePath: string;
 	    startupCommand: string;
+	    tmuxAutoAttach: boolean;
+	    tmuxSessionName: string;
 	    notes: string;
 	    // Go type: time
 	    createdAt: any;
@@ -649,6 +655,8 @@ export namespace models {
 	        this.keepAliveSeconds = source["keepAliveSeconds"];
 	        this.defaultRemotePath = source["defaultRemotePath"];
 	        this.startupCommand = source["startupCommand"];
+	        this.tmuxAutoAttach = source["tmuxAutoAttach"];
+	        this.tmuxSessionName = source["tmuxSessionName"];
 	        this.notes = source["notes"];
 	        this.createdAt = this.convertValues(source["createdAt"], null);
 	        this.updatedAt = this.convertValues(source["updatedAt"], null);
@@ -936,6 +944,310 @@ export namespace models {
 	        this.keyCount = source["keyCount"];
 	        this.shortcutCount = source["shortcutCount"];
 	        this.serverCount = source["serverCount"];
+	    }
+	}
+	export class TunnelRule {
+	    id: string;
+	    serverId: string;
+	    name: string;
+	    mode: string;
+	    bindHost: string;
+	    listenPort: number;
+	    targetHost: string;
+	    targetPort: number;
+	    autoStart: boolean;
+	    createdAt: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TunnelRule(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.serverId = source["serverId"];
+	        this.name = source["name"];
+	        this.mode = source["mode"];
+	        this.bindHost = source["bindHost"];
+	        this.listenPort = source["listenPort"];
+	        this.targetHost = source["targetHost"];
+	        this.targetPort = source["targetPort"];
+	        this.autoStart = source["autoStart"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	    }
+	}
+	export class TunnelView {
+	    id: string;
+	    serverId: string;
+	    name: string;
+	    mode: string;
+	    bindHost: string;
+	    listenPort: number;
+	    targetHost: string;
+	    targetPort: number;
+	    autoStart: boolean;
+	    createdAt: string;
+	    updatedAt: string;
+	    serverName: string;
+	    status: string;
+	    listenAddr: string;
+	    targetAddr: string;
+	    activeConns: number;
+	    bytesTx: number;
+	    bytesRx: number;
+	    lastError?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TunnelView(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.serverId = source["serverId"];
+	        this.name = source["name"];
+	        this.mode = source["mode"];
+	        this.bindHost = source["bindHost"];
+	        this.listenPort = source["listenPort"];
+	        this.targetHost = source["targetHost"];
+	        this.targetPort = source["targetPort"];
+	        this.autoStart = source["autoStart"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	        this.serverName = source["serverName"];
+	        this.status = source["status"];
+	        this.listenAddr = source["listenAddr"];
+	        this.targetAddr = source["targetAddr"];
+	        this.activeConns = source["activeConns"];
+	        this.bytesTx = source["bytesTx"];
+	        this.bytesRx = source["bytesRx"];
+	        this.lastError = source["lastError"];
+	    }
+	}
+	export class ListeningPortItem {
+	    proto: string;
+	    localAddr: string;
+	    port: number;
+	    pid: number;
+	    process: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ListeningPortItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.proto = source["proto"];
+	        this.localAddr = source["localAddr"];
+	        this.port = source["port"];
+	        this.pid = source["pid"];
+	        this.process = source["process"];
+	    }
+	}
+	export class ProcessItem {
+	    pid: number;
+	    user: string;
+	    cpuPercent: number;
+	    memPercent: number;
+	    command: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProcessItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.pid = source["pid"];
+	        this.user = source["user"];
+	        this.cpuPercent = source["cpuPercent"];
+	        this.memPercent = source["memPercent"];
+	        this.command = source["command"];
+	    }
+	}
+	export class DockerContainerItem {
+	    id: string;
+	    name: string;
+	    image: string;
+	    state: string;
+	    status: string;
+	    ports: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DockerContainerItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.image = source["image"];
+	        this.state = source["state"];
+	        this.status = source["status"];
+	        this.ports = source["ports"];
+	    }
+	}
+	export class OpsSnapshot {
+	    ports: ListeningPortItem[];
+	    processes: ProcessItem[];
+	    containers: DockerContainerItem[];
+	    dockerAvailable: boolean;
+	    collectedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new OpsSnapshot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.ports = this.convertValues(source["ports"], ListeningPortItem);
+	        this.processes = this.convertValues(source["processes"], ProcessItem);
+	        this.containers = this.convertValues(source["containers"], DockerContainerItem);
+	        this.dockerAvailable = source["dockerAvailable"];
+	        this.collectedAt = source["collectedAt"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class BatchExecRequest {
+	    serverIds: string[];
+	    group?: string;
+	    command: string;
+	    timeoutSec?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new BatchExecRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.serverIds = source["serverIds"];
+	        this.group = source["group"];
+	        this.command = source["command"];
+	        this.timeoutSec = source["timeoutSec"];
+	    }
+	}
+	export class BatchExecResult {
+	    serverId: string;
+	    serverName: string;
+	    host: string;
+	    ok: boolean;
+	    exitCode: number;
+	    durationMs: number;
+	    output: string;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new BatchExecResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.serverId = source["serverId"];
+	        this.serverName = source["serverName"];
+	        this.host = source["host"];
+	        this.ok = source["ok"];
+	        this.exitCode = source["exitCode"];
+	        this.durationMs = source["durationMs"];
+	        this.output = source["output"];
+	        this.error = source["error"];
+	    }
+	}
+	export class ServerLatencyResult {
+	    serverId: string;
+	    reachable: boolean;
+	    latencyMs: number;
+	    checkedAt: string;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ServerLatencyResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.serverId = source["serverId"];
+	        this.reachable = source["reachable"];
+	        this.latencyMs = source["latencyMs"];
+	        this.checkedAt = source["checkedAt"];
+	        this.error = source["error"];
+	    }
+	}
+	export class SFTPPeerTransferRequest {
+	    srcSessionId: string;
+	    srcPaths: string[];
+	    dstSessionId?: string;
+	    dstServerId?: string;
+	    dstDir: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SFTPPeerTransferRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.srcSessionId = source["srcSessionId"];
+	        this.srcPaths = source["srcPaths"];
+	        this.dstSessionId = source["dstSessionId"];
+	        this.dstServerId = source["dstServerId"];
+	        this.dstDir = source["dstDir"];
+	    }
+	}
+	export class SFTPPeerTransferResult {
+	    filesTransferred: number;
+	    bytesTransferred: number;
+	    dstDir: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SFTPPeerTransferResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.filesTransferred = source["filesTransferred"];
+	        this.bytesTransferred = source["bytesTransferred"];
+	        this.dstDir = source["dstDir"];
+	    }
+	}
+	export class VaultSnapshotInfo {
+	    id: string;
+	    createdAt: string;
+	    reason: string;
+	    sizeBytes: number;
+	    serverCount: number;
+	    keyCount: number;
+	    shortcutCount: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new VaultSnapshotInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.createdAt = source["createdAt"];
+	        this.reason = source["reason"];
+	        this.sizeBytes = source["sizeBytes"];
+	        this.serverCount = source["serverCount"];
+	        this.keyCount = source["keyCount"];
+	        this.shortcutCount = source["shortcutCount"];
 	    }
 	}
 
