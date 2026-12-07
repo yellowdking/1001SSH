@@ -151,7 +151,7 @@ export const VaultPasswordSection: React.FC<Props> = ({
         </span>
       </div>
 
-      <div className="rounded-xl bg-[#0d1017] border border-ag-border p-3.5 space-y-3">
+      <div className="rounded-xl bg-ag-input border border-ag-border p-3.5 space-y-3">
         {vaultPath && (
           <div className="flex items-center gap-2 text-[11px] font-mono text-ag-muted" title={vaultPath}>
             <FolderLock className="w-3.5 h-3.5 text-ag-subtle shrink-0" />
