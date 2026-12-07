@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yellowdking/GravitySSH/internal/models"
-	"github.com/yellowdking/GravitySSH/internal/syncsvc"
+	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/GravitySSH/core/syncsvc"
 )
 
 const (
