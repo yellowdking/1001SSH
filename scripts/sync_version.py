@@ -8,8 +8,9 @@ and syncs (or checks with `--check`) all version declarations across:
   - build/windows/info.json
   - build/windows/wails.exe.manifest (4-part X.Y.Z.0)
   - main.go
+  - core/engine/engine.go
   - frontend/package.json
-  - frontend/src/hooks/useAppData.ts
+  - frontend/src/features/lock/useLockSlice.ts
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ MANIFEST_RE = re.compile(
     re.MULTILINE,
 )
 MAIN_GO_RE = re.compile(r'(var\s+AppVersion\s*=\s*")([^"]+)(")')
+CORE_ENGINE_RE = re.compile(r'(defaultAppVersion\s*=\s*")([^"]+)(")')
 USE_APP_DATA_RE = re.compile(
     r"(const\s+\[appVersion,\s*setAppVersion\]\s*=\s*useState\(\s*')([^']+)('\s*\))"
 )
@@ -160,13 +162,24 @@ def run(repo_root: Path, check: bool, set_version: str | None) -> int:
         )
     )
 
-    # 7. frontend/src/hooks/useAppData.ts
+    # 7. frontend/src/features/lock/useLockSlice.ts
     diffs.extend(
         sync_regex_file(
-            repo_root / "frontend" / "src" / "hooks" / "useAppData.ts",
+            repo_root / "frontend" / "src" / "features" / "lock" / "useLockSlice.ts",
             USE_APP_DATA_RE,
             version,
-            "useAppData appVersion fallback",
+            "useLockSlice appVersion fallback",
+            check=check,
+        )
+    )
+
+    # 8. core/engine/engine.go
+    diffs.extend(
+        sync_regex_file(
+            repo_root / "core" / "engine" / "engine.go",
+            CORE_ENGINE_RE,
+            version,
+            "core/engine defaultAppVersion",
             check=check,
         )
     )
@@ -177,7 +190,7 @@ def run(repo_root: Path, check: bool, set_version: str | None) -> int:
             for d in diffs:
                 print(f"  - {d}", file=sys.stderr)
             return 1
-        print(f"OK: all 7 version targets match VERSION={version} (manifest={manifest_ver})")
+        print(f"OK: all 8 version targets match VERSION={version} (manifest={manifest_ver})")
         return 0
 
     if diffs:
