@@ -7,6 +7,7 @@ import {
   makeInitialServerForm,
   wouldCreateJumpCycle,
 } from './serverForm'
+import { formatLatencyBadge, toLatencyMap } from './useHostsSlice'
 
 function makeServer(id: string, jumpServerId = ''): ServerView {
   return {
@@ -153,5 +154,32 @@ describe('isServerFormDirty', () => {
     expect(
       isServerFormDirty({ ...base, jumpHost: { ...base.jumpHost, mode: 'custom', host: '10.0.0.1' } }, srv, 30)
     ).toBe(true)
+  })
+
+  it('initializes and tracks tmuxAutoAttach and tmuxSessionName fields', () => {
+    const fresh = makeInitialServerForm(null, 30)
+    expect(fresh.tmuxAutoAttach).toBe(false)
+    expect(fresh.tmuxSessionName).toBe('')
+
+    const srvWithTmux: ServerView = { ...makeServer('T'), tmuxAutoAttach: true, tmuxSessionName: 'prod' }
+    const loaded = makeInitialServerForm(srvWithTmux, 30)
+    expect(loaded.tmuxAutoAttach).toBe(true)
+    expect(loaded.tmuxSessionName).toBe('prod')
+    expect(isServerFormDirty(loaded, srvWithTmux, 30)).toBe(false)
+    expect(isServerFormDirty({ ...loaded, tmuxAutoAttach: false }, srvWithTmux, 30)).toBe(true)
+    expect(isServerFormDirty({ ...loaded, tmuxSessionName: 'gssh' }, srvWithTmux, 30)).toBe(true)
+    expect(isServerConnectionDirty({ ...loaded, tmuxSessionName: 'gssh' }, srvWithTmux, 30)).toBe(false)
+  })
+})
+
+describe('hosts latency helpers', () => {
+  it('maps latency probe results and formats minimalist badges', () => {
+    const map = toLatencyMap([
+      { serverId: 'A', reachable: true, latencyMs: 38, checkedAt: '2026-12-07T00:00:00Z' },
+      { serverId: 'B', reachable: false, latencyMs: 0, checkedAt: '2026-12-07T00:00:00Z', error: 'timeout' },
+    ])
+    expect(formatLatencyBadge(map.A)).toBe('38ms')
+    expect(formatLatencyBadge(map.B)).toBe('超时')
+    expect(formatLatencyBadge(undefined)).toBe('')
   })
 })
