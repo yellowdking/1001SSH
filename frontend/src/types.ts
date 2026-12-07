@@ -139,6 +139,12 @@ export interface AppSettings {
   autoSwitchEnglishIme: boolean
   checkUpdatesOnStartup: boolean
   syncRelayUrl?: string
+  appProxyEnabled?: boolean
+  appProxyType?: ProxyType
+  appProxyHost?: string
+  appProxyPort?: number
+  appProxyUsername?: string
+  appProxyPassword?: string
 }
 
 export interface VaultSecurityInfo {
@@ -269,7 +275,7 @@ export interface CompletionItem {
   command: string
   description: string
   category: string
-  source: 'dir' | 'file' | 'subcmd' | 'flag' | 'history_local' | 'history' | 'builtin'
+  source: 'dir' | 'file' | 'subcmd' | 'flag' | 'shortcut' | 'history_local' | 'history' | 'builtin' | string
   insertText: string
   score: number
 }
@@ -418,4 +424,133 @@ export interface VaultSnapshotInfo {
   shortcutCount: number
   templateCount?: number
   tunnelCount?: number
+}
+
+export interface ProxyConfig {
+  type: ProxyType
+  host: string
+  port: number
+  username: string
+  password?: string
+}
+
+export interface ProxyTestResult {
+  ok: boolean
+  latencyMs: number
+  message: string
+}
+
+export type SetipRunMode = 'local' | 'server'
+
+export interface SetipProvinceInfo {
+  index: number
+  code: string
+  name: string
+  short: string
+}
+
+export interface SetipComboPreset {
+  id: string
+  name: string
+  regions: string[]
+  comboKey: string
+  updatedAt?: string
+}
+
+export interface SetipRuleSpec {
+  ports: string
+  regions: string
+  enabled: boolean
+  label?: string
+}
+
+export interface SetipPortForwardSpec {
+  listenPort: string
+  targetHost: string
+  targetPort: string
+  proto: string
+  geoip?: string
+  label?: string
+  enabled: boolean
+}
+
+export interface SetipServerConfig {
+  serverId: string
+  mode: SetipRunMode
+  rules: SetipRuleSpec[]
+  forwards?: SetipPortForwardSpec[]
+  whitelistV4?: string
+  whitelistV6?: string
+  enableNpm: boolean
+  npmGroups?: string[]
+  npmCfRealIp: boolean
+  lastPushedListAt?: string
+  lastAppliedAt?: string
+}
+
+export interface SetipListCacheStatus {
+  ready: boolean
+  updatedAt?: string
+  fileCount: number
+  comboCount: number
+  totalBytes: number
+  combos: SetipComboPreset[]
+  provinces: SetipProvinceInfo[]
+}
+
+export interface SetipInspectResult {
+  serverId: string
+  installed: boolean
+  version?: string
+  mode: SetipRunMode
+  paused: boolean
+  enableCron: boolean
+  rules: SetipRuleSpec[]
+  forwards?: SetipPortForwardSpec[]
+  whitelistV4?: string
+  whitelistV6?: string
+  enableNpm: boolean
+  npmGroups?: string[]
+  npmCfRealIp: boolean
+  cacheFileCount: number
+  serverListUpdatedAt?: string
+  localListUpdatedAt?: string
+  needsListPush: boolean
+}
+
+export interface SetipSyncPromptEvent {
+  sessionId: string
+  serverId: string
+  serverName: string
+  serverListAt?: string
+  localListAt?: string
+  needsListRefresh: boolean
+}
+
+export interface ComposeImageUpdateItem {
+  service: string
+  image: string
+  localDigest?: string
+  remoteDigest?: string
+  hasUpdate: boolean
+}
+
+export interface ComposeUpdatePrompt {
+  sessionId: string
+  serverId: string
+  dir: string
+  composeFile: string
+  images: ComposeImageUpdateItem[]
+  checkedAt: string
+}
+
+export interface ComposeUpdateProgressEvent {
+  sessionId: string
+  dir: string
+  mode: 'direct' | 'proxy' | string
+  stage: string
+  percent: number
+  message: string
+  done: boolean
+  error?: string
 }
