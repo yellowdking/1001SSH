@@ -409,3 +409,59 @@ export function UnlockVault(arg1) {
 export function WriteTerminal(arg1, arg2) {
   return window['go']['main']['App']['WriteTerminal'](arg1, arg2);
 }
+
+export function TestAppProxy(arg1) {
+  return window['go']['main']['App']['TestAppProxy'](arg1);
+}
+
+export function SetipGetCacheStatus() {
+  return window['go']['main']['App']['SetipGetCacheStatus']();
+}
+
+export function SetipRefreshLists() {
+  return window['go']['main']['App']['SetipRefreshLists']();
+}
+
+export function SetipSaveCombo(arg1) {
+  return window['go']['main']['App']['SetipSaveCombo'](arg1);
+}
+
+export function SetipDeleteCombo(arg1) {
+  return window['go']['main']['App']['SetipDeleteCombo'](arg1);
+}
+
+export function SetipGetServerConfig(arg1) {
+  return window['go']['main']['App']['SetipGetServerConfig'](arg1);
+}
+
+export function SetipSaveServerConfig(arg1) {
+  return window['go']['main']['App']['SetipSaveServerConfig'](arg1);
+}
+
+export function SetipInspect(arg1, arg2) {
+  return window['go']['main']['App']['SetipInspect'](arg1, arg2);
+}
+
+export function SetipApply(arg1, arg2) {
+  return window['go']['main']['App']['SetipApply'](arg1, arg2);
+}
+
+export function SetipPushLists(arg1, arg2) {
+  return window['go']['main']['App']['SetipPushLists'](arg1, arg2);
+}
+
+export function SetipTogglePause(arg1, arg2) {
+  return window['go']['main']['App']['SetipTogglePause'](arg1, arg2);
+}
+
+export function ComposeCheckDir(arg1, arg2) {
+  return window['go']['main']['App']['ComposeCheckDir'](arg1, arg2);
+}
+
+export function ComposeRunUpdate(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['ComposeRunUpdate'](arg1, arg2, arg3, arg4);
+}
+
+export function DockerProxyPullImage(arg1, arg2) {
+  return window['go']['main']['App']['DockerProxyPullImage'](arg1, arg2);
+}
