@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/internal/models"
+	"github.com/yellowdking/GravitySSH/core/models"
 )
 
 func sampleTestBundle() models.SyncBundle {
