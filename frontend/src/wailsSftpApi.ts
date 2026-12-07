@@ -1,4 +1,4 @@
-import type { RemoteFileContent, SFTPListResult } from './types'
+import type { RemoteFileContent, SFTPListResult, SFTPPeerTransferRequest, SFTPPeerTransferResult } from './types'
 
 export function callGo<T>(method: string, ...args: unknown[]): Promise<T> {
   const fn = window.go?.main?.App?.[method]
@@ -34,4 +34,6 @@ export const sftpApi = {
     callGo<string>('SFTPDownloadDialog', sessionId, remotePath),
   cancelSftpTransfer: (transferId: string) =>
     callGo<void>('CancelSFTPTransfer', transferId),
+  sftpTransferToServer: (req: SFTPPeerTransferRequest) =>
+    callGo<SFTPPeerTransferResult>('SFTPTransferToServer', req),
 }
