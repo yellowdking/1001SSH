@@ -41,12 +41,13 @@ func TestImportLegacyDataMergesAllCollections(t *testing.T) {
 		},
 		Shortcuts: []models.CommandShortcut{{ID: "sc1", Command: " ls "}, {Command: ""}},
 		Templates: []models.BuiltinTemplate{{ID: "t1", Name: "N", Command: "echo"}},
+		Tunnels:   []models.TunnelRule{{ID: "tun1", ServerID: "s1", Mode: "local", ListenPort: 18080, TargetHost: "127.0.0.1", TargetPort: 80}},
 		History: []models.CommandRecord{
 			{ID: "h2", Command: "b", ExecutedAt: now},
 			{ID: "h1", Command: "a", ExecutedAt: now.Add(-time.Hour)},
 		},
 		Settings: &models.AppSettings{TerminalFontSize: 18, SyncRelayURL: "synctool://relay"},
-		Sync:     &models.VaultSyncState{MasterSeedB64U: "seed", LocalLabel: "phone", Devices: map[string]envelope.DeviceCard{}},
+		Sync:     &models.VaultSyncState{MasterSeedB64U: "seed", DeviceID: "dev-legacy", LocalLabel: "phone", ReplayWatermarkTS: 777, Devices: map[string]envelope.DeviceCard{}},
 	}
 	if err := s.ImportLegacyData(req); err != nil {
 		t.Fatalf("ImportLegacyData: %v", err)
@@ -78,10 +79,13 @@ func TestImportLegacyDataMergesAllCollections(t *testing.T) {
 	if len(h) != 2 || h[0].ID != "h2" || h[1].ID != "h1" {
 		t.Fatalf("history order wrong: %+v", h)
 	}
-	if st := s.GetSettings(); st.TerminalFontSize != 18 || st.SyncRelayURL != "" {
+	if st := s.GetSettings(); st.TerminalFontSize != 18 || st.SyncRelayURL != "synctool://relay" {
 		t.Fatalf("settings: %+v", st)
 	}
-	if got := s.data.Sync; got.MasterSeedB64U != "seed" || got.LocalLabel != "phone" {
+	if len(s.ListTunnels("s1")) != 1 || s.ListTunnels("s1")[0].ID != "tun1" {
+		t.Fatalf("tunnels not imported: %+v", s.ListTunnels(""))
+	}
+	if got := s.data.Sync; got.MasterSeedB64U != "seed" || got.DeviceID != "dev-legacy" || got.LocalLabel != "phone" || got.ReplayWatermarkTS != 777 {
 		t.Fatalf("sync state not imported: %+v", got)
 	}
 
@@ -194,5 +198,27 @@ func TestImportLegacyDataDiagNoSecrets(t *testing.T) {
 	}
 	if strings.Contains(txt, secret) {
 		t.Fatal("diag leaked secret")
+	}
+}
+
+func TestImportLegacyAdoptsSyncOnFreshlyInitializedStoreWithGeneratedSeed(t *testing.T) {
+	s, _ := openLegacyStore(t)
+	// Simulate GetSyncOverview() generating a random MasterSeedB64U on a fresh vault before legacy import runs.
+	if _, err := s.SyncKeyStore().LoadOrCreateMasterSeed(); err != nil {
+		t.Fatal(err)
+	}
+	legacySeed := strings.Repeat("a", 43)
+	if err := s.ImportLegacyData(models.LegacyImportPayload{
+		Sync: &models.VaultSyncState{
+			MasterSeedB64U:    legacySeed,
+			DeviceID:          "legacy-dev-01",
+			DeviceName:        "Pixel-9",
+			ReplayWatermarkTS: 123456,
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if s.data.Sync.MasterSeedB64U != legacySeed || s.data.Sync.DeviceID != "legacy-dev-01" || s.data.Sync.LocalLabel != "Pixel-9" || s.data.Sync.ReplayWatermarkTS != 123456 {
+		t.Fatalf("expected fresh store to adopt legacy sync identity, got %+v", s.data.Sync)
 	}
 }
