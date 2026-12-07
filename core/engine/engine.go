@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
@@ -16,6 +17,9 @@ import (
 
 	"github.com/yellowdking/GravitySSH/core/crypto"
 	"github.com/yellowdking/GravitySSH/core/diag"
+	"github.com/yellowdking/GravitySSH/core/dockerproxy"
+	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/GravitySSH/core/setip"
 	"github.com/yellowdking/GravitySSH/core/sshclient"
 	"github.com/yellowdking/GravitySSH/core/syncsvc"
 	"github.com/yellowdking/GravitySSH/core/vault"
@@ -23,7 +27,8 @@ import (
 
 const (
 	iosMemoryLimitBytes = 256 << 20 // 256 MiB
-	defaultAppVersion   = "2.2.2"
+	defaultAppVersion   = "2.3.0"
+	composeCheckTTL     = 3 * time.Minute
 )
 
 var (
@@ -107,6 +112,8 @@ type Engine struct {
 	bgCancel          context.CancelFunc
 	shortcutMu        sync.Mutex
 	shortcutRunners   map[string]*sessionShortcutRunner
+	composeCheckMu    sync.Mutex
+	composeChecked    map[string]time.Time
 }
 
 func NewEngine() *Engine {
@@ -114,6 +121,7 @@ func NewEngine() *Engine {
 		events:          newEventQueue(),
 		syncCache:       newSyncPreviewCache(),
 		shortcutRunners: make(map[string]*sessionShortcutRunner),
+		composeChecked:  make(map[string]time.Time),
 	}
 	e.syncMgr = syncsvc.NewManager(e.handleSyncEvent, e.buildSyncPreview)
 	e.syncMgr.SetPreviewClearer(e.clearStagedSyncPreview)
@@ -235,6 +243,7 @@ func (e *Engine) initInternal(cfg InitConfig) string {
 
 	sshMgr := sshclient.NewManager(store, e)
 	sshMgr.SetKnownHostsPath(khPath)
+	sshMgr.SetLifecycleHooks(e.onSessionConnectedHook, e.onCWDDiscoveredHook)
 
 	devName := strings.TrimSpace(deviceName)
 	if devName == "" {
@@ -329,6 +338,7 @@ func (e *Engine) teardownExisting() {
 
 func (e *Engine) teardownExistingLocked() {
 	e.cancelAllShortcutRuns()
+	e.resetComposeThrottle()
 	e.bumpInboxEpochAndStopRefresh()
 	if e.syncMgr != nil {
 		e.syncMgr.CloseAllOnLock()
@@ -387,6 +397,162 @@ func (e *Engine) getAppVersion() string {
 		return e.appVersion
 	}
 	return defaultAppVersion
+}
+
+func (e *Engine) setipCacheDir() string {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if strings.TrimSpace(e.dataDir) == "" {
+		return ""
+	}
+	return filepath.Join(e.dataDir, "setip-cache")
+}
+
+func cleanComposeWatchDir(dir string) string {
+	trimmed := strings.TrimSpace(dir)
+	if trimmed == "" {
+		return ""
+	}
+	return path.Clean(strings.ReplaceAll(trimmed, "\\", "/"))
+}
+
+func (e *Engine) resetComposeThrottle() {
+	e.composeCheckMu.Lock()
+	e.composeChecked = make(map[string]time.Time)
+	e.composeCheckMu.Unlock()
+}
+
+func (e *Engine) clearComposeThrottle(sessionID, dir string) {
+	sid := strings.TrimSpace(sessionID)
+	rawDir := strings.TrimSpace(dir)
+	cleanDir := cleanComposeWatchDir(dir)
+	e.composeCheckMu.Lock()
+	if e.composeChecked != nil {
+		delete(e.composeChecked, sid+"|"+rawDir)
+		delete(e.composeChecked, sid+"|"+cleanDir)
+	}
+	e.composeCheckMu.Unlock()
+}
+
+func (e *Engine) tryAcquireComposeThrottle(sessionID, dir string) bool {
+	sid := strings.TrimSpace(sessionID)
+	cleanDir := cleanComposeWatchDir(dir)
+	if sid == "" || cleanDir == "" {
+		return false
+	}
+	key := sid + "|" + cleanDir
+	now := time.Now()
+
+	e.composeCheckMu.Lock()
+	defer e.composeCheckMu.Unlock()
+	if e.composeChecked == nil {
+		e.composeChecked = make(map[string]time.Time)
+	}
+	if last, ok := e.composeChecked[key]; ok && now.Sub(last) < composeCheckTTL {
+		return false
+	}
+	if len(e.composeChecked) > 256 {
+		for k, ts := range e.composeChecked {
+			if now.Sub(ts) >= composeCheckTTL {
+				delete(e.composeChecked, k)
+			}
+		}
+	}
+	e.composeChecked[key] = now
+	return true
+}
+
+func hasComposeFileInEntries(entries []models.SFTPFileEntry) bool {
+	for _, ent := range entries {
+		if ent.IsDir {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(ent.Name)) {
+		case "docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml":
+			return true
+		}
+	}
+	return false
+}
+
+func (e *Engine) onSessionConnectedHook(sessionID, serverID string) {
+	bgCtx := e.bgContext()
+	if bgCtx.Err() != nil {
+		return
+	}
+	store, err := e.unlockedStore()
+	if err != nil {
+		return
+	}
+	cfg, ok := store.GetSetipConfig(serverID)
+	if !ok || cfg.Mode != models.SetipModeLocal {
+		return
+	}
+	cacheDir := e.setipCacheDir()
+	localStatus := setip.GetCacheStatus(cacheDir, store.ListSetipCombos())
+	var srvName string
+	for _, srv := range store.ListServers() {
+		if srv.ID == serverID {
+			srvName = srv.Name
+			if strings.TrimSpace(srvName) == "" {
+				srvName = srv.Host
+			}
+			break
+		}
+	}
+	if bgCtx.Err() != nil || store.IsLocked() {
+		return
+	}
+	e.events.push("setip:sync-prompt", models.SetipSyncPromptEvent{
+		SessionID:        sessionID,
+		ServerID:         serverID,
+		ServerName:       srvName,
+		ServerListAt:     cfg.LastPushedListAt,
+		LocalListAt:      localStatus.UpdatedAt,
+		NeedsListRefresh: !localStatus.Ready || cfg.LastPushedListAt == "" || localStatus.UpdatedAt > cfg.LastPushedListAt,
+	})
+}
+
+func (e *Engine) onCWDDiscoveredHook(sessionID, serverID, dir string, entries []models.SFTPFileEntry) {
+	if strings.TrimSpace(sessionID) == "" || strings.TrimSpace(dir) == "" {
+		return
+	}
+	if !hasComposeFileInEntries(entries) {
+		e.events.push("compose:update-cleared", map[string]string{
+			"sessionId": sessionID,
+			"dir":       dir,
+		})
+		return
+	}
+	bgCtx := e.bgContext()
+	if bgCtx.Err() != nil {
+		return
+	}
+	store, sshMgr, err := e.unlockedDeps()
+	if err != nil {
+		return
+	}
+	if !e.tryAcquireComposeThrottle(sessionID, dir) {
+		return
+	}
+	checkCtx, cancel := context.WithTimeout(bgCtx, 20*time.Second)
+	defer cancel()
+
+	prompt, err := dockerproxy.CheckComposeDirUpdates(
+		checkCtx,
+		sshMgr,
+		sessionID,
+		serverID,
+		dir,
+		entries,
+		store.GetSettings().EffectiveAppProxy(),
+	)
+	if err != nil || checkCtx.Err() != nil || store.IsLocked() {
+		return
+	}
+	if prompt != nil && len(prompt.Images) > 0 && cleanComposeWatchDir(sshMgr.GetSessionCWD(sessionID)) == cleanComposeWatchDir(dir) {
+		e.events.push("compose:update-available", *prompt)
+	}
 }
 
 func (e *Engine) readyDeps() (*vault.Store, *sshclient.Manager, error) {
@@ -467,7 +633,7 @@ func (e *Engine) CallJSON(method, payloadJSON string) (out string) {
 	dispatchers := []func(string, string) (any, bool, error){
 		e.dispatchVaultRPC, e.dispatchSnapshotsRPC, e.dispatchHostsRPC, e.dispatchKeysRPC,
 		e.dispatchTerminalRPC, e.dispatchTunnelsRPC, e.dispatchOpsRPC, e.dispatchBatchRPC,
-		e.dispatchToolsRPC, e.dispatchSyncRPC, e.dispatchDiagRPC,
+		e.dispatchToolsRPC, e.dispatchSyncRPC, e.dispatchV230RPC, e.dispatchDiagRPC,
 	}
 	var data any
 	var handled bool
