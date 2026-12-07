@@ -19,17 +19,22 @@ const (
 // CoreEventEnvelope represents a single event element inside the JSON array
 // returned by GravityCoreWaitEvents.
 type CoreEventEnvelope struct {
-	Type      string                   `json:"type"`
-	SessionID string                   `json:"sessionId,omitempty"`
-	Path      string                   `json:"path,omitempty"`
-	CWD       string                   `json:"cwd,omitempty"`
-	DataB64   string                   `json:"dataB64,omitempty"`
-	Session   *models.SessionInfo      `json:"session,omitempty"`
-	Progress  *models.TransferProgress `json:"progress,omitempty"`
-	Items     *[]models.SyncInboxItem  `json:"items,omitempty"`
-	Status    *models.SyncFlowStatus   `json:"status,omitempty"`
-	ServerID  *string                  `json:"serverId,omitempty"`
-	Tunnel    *models.TunnelView       `json:"tunnel,omitempty"`
+	Type            string                             `json:"type"`
+	SessionID       string                             `json:"sessionId,omitempty"`
+	Path            string                             `json:"path,omitempty"`
+	CWD             string                             `json:"cwd,omitempty"`
+	Dir             string                             `json:"dir,omitempty"`
+	DataB64         string                             `json:"dataB64,omitempty"`
+	Session         *models.SessionInfo                `json:"session,omitempty"`
+	Progress        *models.TransferProgress           `json:"progress,omitempty"`
+	Items           *[]models.SyncInboxItem            `json:"items,omitempty"`
+	Status          *models.SyncFlowStatus             `json:"status,omitempty"`
+	ServerID        *string                            `json:"serverId,omitempty"`
+	Tunnel          *models.TunnelView                 `json:"tunnel,omitempty"`
+	SetipPrompt     *models.SetipSyncPromptEvent       `json:"setipPrompt,omitempty"`
+	ComposePrompt   *models.ComposeUpdatePrompt        `json:"composePrompt,omitempty"`
+	ComposeProgress *models.ComposeUpdateProgressEvent `json:"composeProgress,omitempty"`
+	Data            any                                `json:"data,omitempty"`
 }
 
 type queuedEvent struct {
@@ -129,6 +134,84 @@ func (q *eventQueue) pushEnvelope(env CoreEventEnvelope) {
 	})
 	q.signalLocked()
 	q.mu.Unlock()
+}
+
+func (q *eventQueue) push(eventType string, payload any) {
+	if eventType == "" {
+		return
+	}
+	env := CoreEventEnvelope{
+		Type: eventType,
+		Data: payload,
+	}
+	switch v := payload.(type) {
+	case models.SetipSyncPromptEvent:
+		cp := v
+		env.SessionID = cp.SessionID
+		if cp.ServerID != "" {
+			srvID := cp.ServerID
+			env.ServerID = &srvID
+		}
+		env.SetipPrompt = &cp
+	case *models.SetipSyncPromptEvent:
+		if v != nil {
+			cp := *v
+			env.SessionID = cp.SessionID
+			if cp.ServerID != "" {
+				srvID := cp.ServerID
+				env.ServerID = &srvID
+			}
+			env.SetipPrompt = &cp
+			env.Data = cp
+		}
+	case models.ComposeUpdatePrompt:
+		cp := v
+		env.SessionID = cp.SessionID
+		env.Dir = cp.Dir
+		env.Path = cp.Dir
+		if cp.ServerID != "" {
+			srvID := cp.ServerID
+			env.ServerID = &srvID
+		}
+		env.ComposePrompt = &cp
+	case *models.ComposeUpdatePrompt:
+		if v != nil {
+			cp := *v
+			env.SessionID = cp.SessionID
+			env.Dir = cp.Dir
+			env.Path = cp.Dir
+			if cp.ServerID != "" {
+				srvID := cp.ServerID
+				env.ServerID = &srvID
+			}
+			env.ComposePrompt = &cp
+			env.Data = cp
+		}
+	case models.ComposeUpdateProgressEvent:
+		cp := v
+		env.SessionID = cp.SessionID
+		env.Dir = cp.Dir
+		env.Path = cp.Dir
+		env.ComposeProgress = &cp
+	case *models.ComposeUpdateProgressEvent:
+		if v != nil {
+			cp := *v
+			env.SessionID = cp.SessionID
+			env.Dir = cp.Dir
+			env.Path = cp.Dir
+			env.ComposeProgress = &cp
+			env.Data = cp
+		}
+	case map[string]string:
+		env.SessionID = v["sessionId"]
+		env.Dir = v["dir"]
+		p := v["path"]
+		if p == "" {
+			p = v["dir"]
+		}
+		env.Path = p
+	}
+	q.pushEnvelope(env)
 }
 
 func (q *eventQueue) clear() {
