@@ -13,8 +13,10 @@ import (
 )
 
 const (
-	diagDomainSSH  = "ssh"
-	diagDomainSFTP = "sftp"
+	diagDomainSSH    = "ssh"
+	diagDomainSFTP   = "sftp"
+	diagDomainTunnel = "tunnel"
+	diagDomainOps    = "ops"
 )
 
 func diagMs(start time.Time) int64 {
