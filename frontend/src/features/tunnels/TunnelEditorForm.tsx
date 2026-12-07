@@ -20,6 +20,7 @@ export const TunnelEditorForm: React.FC<Props> = ({ initial, servers, saving, on
     setDraft((prev) => ({
       ...prev,
       mode,
+      listenPort: mode === 'remote' && prev.listenPort === 0 ? 8080 : prev.listenPort,
       targetHost: mode === 'dynamic' ? '' : prev.targetHost || '127.0.0.1',
       targetPort: mode === 'dynamic' ? 0 : prev.targetPort || 80,
     }))
@@ -91,11 +92,26 @@ export const TunnelEditorForm: React.FC<Props> = ({ initial, servers, saving, on
           />
         </div>
         <div>
-          <label className="block text-xs text-ag-muted mb-1">监听端口</label>
+          <div className="flex items-center justify-between mb-1">
+            <label className="block text-xs text-ag-muted">监听端口</label>
+            {draft.mode !== 'remote' && (
+              <button
+                type="button"
+                onClick={() => setDraft({ ...draft, listenPort: 0 })}
+                className={`text-[10px] px-1.5 py-0.5 rounded border transition ${
+                  draft.listenPort === 0
+                    ? 'bg-indigo-500/20 border-indigo-500/45 text-indigo-200'
+                    : 'bg-ag-panel border-ag-border text-ag-muted hover:text-ag-text'
+                }`}
+              >
+                随机
+              </button>
+            )}
+          </div>
           <NumericInput
-            min={1}
+            min={draft.mode === 'remote' ? 1 : 0}
             max={65535}
-            fallback={8080}
+            fallback={draft.mode === 'remote' ? 8080 : 0}
             value={draft.listenPort}
             onChange={(listenPort) => setDraft({ ...draft, listenPort })}
             className="ag-input py-1.5 text-xs font-mono"
