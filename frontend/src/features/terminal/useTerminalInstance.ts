@@ -11,6 +11,7 @@ import { createLogHighlighter } from './keywordHighlight'
 import { base64ToUint8Array, resolveTerminalFontFamily } from './terminalTheme'
 import { attachRightClickPasteGuard, attachTerminalImeGuard as bindIme, attachTerminalInputHandlers as bindInput, createConfiguredTerminal as initTerm, syncTerminalImeAttrs as syncIme } from './terminalHandlers'
 import { attachTerminalListener } from './terminalStream'
+import { isAutomaticTerminalReply } from '../batch/useBatchSlice'
 
 function isTerminalFocusBlocked(termTextarea?: HTMLTextAreaElement | null): boolean {
   if (document.querySelector('[role="dialog"]')) return true
@@ -45,6 +46,7 @@ interface UseTerminalOptions {
   onApplySelected: () => void
   onOpenSearch: () => void
   onPasteGuard: (t: string, bracketedPasteActive: boolean) => void
+  getBroadcastSessionIds?: () => string[]
 }
 
 export function useTerminalInstance(opts: UseTerminalOptions) {
@@ -60,8 +62,16 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
   const cRef = useRef(opts)
   cRef.current = opts
 
-  const enqueueWrite = useCallback((d: string) => {
-    if (d) void api.writeTerminal(sessionId, d).catch(() => {})
+  const enqueueWrite = useCallback((d: string, isUserInput = true) => {
+    if (!d) return
+    if (isUserInput && cRef.current.active) {
+      const targets = cRef.current.getBroadcastSessionIds?.()
+      if (targets && targets.length >= 2 && targets.includes(sessionId)) {
+        void api.broadcastTerminalInput(targets, d).catch(() => {})
+        return
+      }
+    }
+    void api.writeTerminal(sessionId, d).catch(() => {})
   }, [sessionId])
 
   const sendResize = useCallback((cols: number, rows: number) => {
@@ -264,8 +274,21 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
     })
     const ime = bindIme(el, term, () => cRef.current.active, () => sRef.current.autoSwitchEnglishIme)
     imeRef.current = ime.trigger
+    const coreService = (
+      term as unknown as { _core?: { coreService?: { onUserInput?: (cb: () => void) => { dispose: () => void } } } }
+    )._core?.coreService
+    let pendingUserInput = false
+    const onUserInput =
+      typeof coreService?.onUserInput === 'function'
+        ? coreService.onUserInput(() => {
+            pendingUserInput = true
+          })
+        : null
     const onData = term.onData((d) => {
-      enqueueWrite(d)
+      const isUserInput = onUserInput ? pendingUserInput && !isAutomaticTerminalReply(d) : !isAutomaticTerminalReply(d)
+      pendingUserInput = false
+      enqueueWrite(d, isUserInput)
+      if (!isUserInput) return
       const c = cRef.current
       if (term.buffer.active.type === 'alternate') {
         c.inputLineRef.current = ''
@@ -369,6 +392,7 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
       ro.disconnect()
       unsub()
       onBufferChange.dispose()
+      onUserInput?.dispose()
       onData.dispose()
       onResize.dispose()
       term.dispose()
