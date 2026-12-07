@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
-import { AlertCircle } from 'lucide-react'
+import { AlertCircle, Radio } from 'lucide-react'
 import type { AppSettings, SessionInfo } from '../../types'
 import type { TerminalActions } from './terminalStream'
 import { useAutocomplete } from './useAutocomplete'
@@ -18,6 +18,8 @@ interface TerminalPaneProps {
   settings: AppSettings
   showSftp: boolean
   rightDrawer: 'none' | 'history' | 'shortcuts'
+  broadcastCount?: number
+  runningTunnelCount?: number
   onToggleSftp: () => void
   onToggleRightDrawer: (mode: 'history' | 'shortcuts') => void
   onToggleAutocomplete: () => void
@@ -34,7 +36,8 @@ interface PendingPaste {
 }
 
 export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
-  session, active, settings, showSftp, rightDrawer, onToggleSftp, onToggleRightDrawer, onToggleAutocomplete, onReconnect, onOpenTunnels, onOpenOps, getBroadcastSessionIds, onRegisterTerminal,
+  session, active, settings, showSftp, rightDrawer, broadcastCount = 0, runningTunnelCount = 0,
+  onToggleSftp, onToggleRightDrawer, onToggleAutocomplete, onReconnect, onOpenTunnels, onOpenOps, getBroadcastSessionIds, onRegisterTerminal,
 }) => {
   const inputLineRef = useRef('')
   const focusTermRef = useRef<() => void>(() => {})
@@ -49,6 +52,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
     sessionId: session.sessionId,
     inputLineRef,
     onFocusTerminal: () => focusTermRef.current(),
+    getBroadcastSessionIds,
   })
 
   const resetInputLine = useCallback(() => {
@@ -122,14 +126,17 @@ export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
     [searchAddonRef]
   )
 
+  const isBroadcastActive = broadcastCount >= 2 && session.status === 'connected'
+
   return (
-    <div className="flex flex-col h-full min-w-0 flex-1 bg-ag-bg relative">
+    <div className={`flex flex-col h-full min-w-0 flex-1 bg-ag-bg relative ${isBroadcastActive ? 'border-t-2 border-amber-400/85' : ''}`}>
       <TerminalToolbar
         session={session}
         autocompleteEnabled={settings.autocompleteEnabled}
         showSearch={showSearch}
         showSftp={showSftp}
         rightDrawer={rightDrawer}
+        runningTunnelCount={runningTunnelCount}
         onReconnect={onReconnect}
         onToggleAutocomplete={onToggleAutocomplete}
         onToggleSearch={toggleSearch}
@@ -138,6 +145,15 @@ export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
         onOpenTunnels={onOpenTunnels}
         onOpenOps={onOpenOps}
       />
+      {isBroadcastActive && (
+        <div
+          role="status"
+          className="px-3 py-1 border-b border-amber-500/35 bg-amber-500/15 text-amber-200 text-[11px] font-medium flex items-center gap-1.5 shrink-0 select-none"
+        >
+          <Radio className="w-3 h-3 text-amber-300 shrink-0" />
+          <span>广播输入 · {broadcastCount} 台主机</span>
+        </div>
+      )}
       {session.status === 'error' && session.error && (
         <div
           role="alert"
