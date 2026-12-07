@@ -5,7 +5,21 @@ import (
 	"strings"
 
 	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/GravitySSH/core/sshclient"
+	"github.com/yellowdking/GravitySSH/core/vault"
 )
+
+func reconcileEngineTunnels(store *vault.Store, sshMgr *sshclient.Manager) {
+	if store == nil || sshMgr == nil || store.IsLocked() {
+		return
+	}
+	servers := store.ListServers()
+	validServers := make(map[string]bool, len(servers))
+	for _, s := range servers {
+		validServers[s.ID] = true
+	}
+	sshMgr.ReconcileTunnels(store.ListTunnels(""), validServers)
+}
 
 func (e *Engine) cancelAllSyncOnLock() {
 	e.bumpInboxEpochAndStopRefresh()
@@ -192,12 +206,15 @@ func (e *Engine) dispatchSyncRPC(method, payloadJSON string) (any, bool, error) 
 		if err := decodePayload(payloadJSON, &req); err != nil {
 			return nil, true, err
 		}
-		store, err := e.unlockedStore()
+		store, sshMgr, err := e.unlockedDeps()
 		if err != nil {
 			return nil, true, err
 		}
 		e.bumpInboxEpoch()
 		sum, err := e.syncMgr.ApplyInboxItem(e.bgContext(), store, req.ItemID, req.ImportMode)
+		if err == nil {
+			reconcileEngineTunnels(store, sshMgr)
+		}
 		return sum, true, err
 
 	case "dismissInboxItem":
@@ -341,7 +358,7 @@ func (e *Engine) dispatchSyncRPC(method, payloadJSON string) (any, bool, error) 
 		if err := decodePayload(payloadJSON, &req); err != nil {
 			return nil, true, err
 		}
-		store, err := e.unlockedStore()
+		store, sshMgr, err := e.unlockedDeps()
 		if err != nil {
 			return nil, true, err
 		}
@@ -362,6 +379,7 @@ func (e *Engine) dispatchSyncRPC(method, payloadJSON string) (any, bool, error) 
 			return nil, true, err
 		}
 		scCache.clear(req.PreviewID)
+		reconcileEngineTunnels(store, sshMgr)
 		return sum, true, nil
 
 	case "clearSyncPreview":
