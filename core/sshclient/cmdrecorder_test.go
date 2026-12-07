@@ -190,3 +190,125 @@ func TestCommandRecorderBareEscBeforeCSIAndBracketedPaste(t *testing.T) {
 		t.Fatalf("recorded mismatch:\ngot:  %#v\nwant: %#v", recorded, want)
 	}
 }
+
+func TestCommandRecorderTmuxScreenMultiplexerVsInnerTUIEditor(t *testing.T) {
+	// (a) Non-tmux ?1049h (e.g. vim directly in plain SSH) STILL suppresses recording.
+	t.Run("direct_vim_alt_screen_suppressed", func(t *testing.T) {
+		var recorded []string
+		rec := NewCommandRecorder(func(cmd string) { recorded = append(recorded, cmd) })
+
+		rec.Feed([]byte("vim /etc/nginx/nginx.conf\r"))
+		rec.FeedOutput([]byte("\x1b[?1049h\x1b[?1h"))
+		rec.Feed([]byte("iserver_tokens off;\x1b:wq\r"))
+		if got := rec.CurrentLine(); got != "" {
+			t.Fatalf("expected CurrentLine empty in direct vim alt-screen, got %q", got)
+		}
+		rec.FeedOutput([]byte("\x1b[?1l\x1b[?1049l"))
+		rec.Feed([]byte("nginx -t\r"))
+
+		want := []string{"vim /etc/nginx/nginx.conf", "nginx -t"}
+		if !reflect.DeepEqual(recorded, want) {
+			t.Fatalf("got %#v, want %#v", recorded, want)
+		}
+	})
+
+	// (b) tmuxAutoAttach (SetTmuxMode(true)) + ?1049h records shell commands & cd normally,
+	// while inner vim (\x1b[?1h ... \x1b[?1l) inside tmux suppresses vim keystrokes (:wq)
+	// and resumes shell recording immediately after \x1b[?1l; plus exit from tmux resets multiplexerAlt!
+	t.Run("tmux_auto_attach_records_shell_and_suppresses_inner_vim", func(t *testing.T) {
+		var recorded []string
+		rec := NewCommandRecorder(func(cmd string) { recorded = append(recorded, cmd) })
+		rec.SetTmuxMode(true)
+
+		// tmux enters alternate screen on connect (shell runs with DECCKM off / ?1l).
+		rec.FeedOutput([]byte("\x1b[?1049h\x1b[?1l"))
+		rec.Feed([]byte("cd /var/log"))
+		if got := rec.CurrentLine(); got != "cd /var/log" {
+			t.Fatalf("expected CurrentLine inside tmux shell, got %q", got)
+		}
+		rec.Feed([]byte("\r"))
+		rec.Feed([]byte("docker ps -a\r"))
+
+		// Launch vim inside tmux: command itself is recorded, then vim enables ?1h -> vim keystrokes suppressed!
+		rec.Feed([]byte("vim app.yaml\r"))
+		rec.FeedOutput([]byte("\x1b[?1h"))
+		rec.Feed([]byte("iport: 8080\r:wq"))
+		if got := rec.CurrentLine(); got != "" {
+			t.Fatalf("expected CurrentLine empty inside inner vim (?1h), got %q", got)
+		}
+		rec.Feed([]byte("\r"))
+
+		// Exit vim back to tmux prompt (?1l) -> shell recording resumes immediately!
+		rec.FeedOutput([]byte("\x1b[?1l"))
+		rec.Feed([]byte("systemctl restart app\r"))
+
+		// Detach/exit tmux (?1049l), then run vim directly in outer shell (?1049h without tmux) -> suppressed!
+		rec.Feed([]byte("exit\r"))
+		rec.FeedOutput([]byte("\x1b[?1049l"))
+		rec.FeedOutput([]byte("\x1b[?1049h"))
+		rec.Feed([]byte(":q!\r"))
+		rec.FeedOutput([]byte("\x1b[?1049l"))
+		rec.Feed([]byte("whoami\r"))
+
+		want := []string{
+			"cd /var/log",
+			"docker ps -a",
+			"vim app.yaml",
+			"systemctl restart app",
+			"exit",
+			"whoami",
+		}
+		if !reflect.DeepEqual(recorded, want) {
+			t.Fatalf("got %#v, want %#v", recorded, want)
+		}
+	})
+
+	// (c) Manual `tmux attach\r` (and `sudo screen -r\r`) followed by \x1b[?1049h auto-sets
+	// multiplexerAlt = true, records commands inside tmux/screen, and exits cleanly on \x1b[?1049l!
+	t.Run("manual_tmux_and_screen_auto_detected", func(t *testing.T) {
+		var recorded []string
+		rec := NewCommandRecorder(func(cmd string) { recorded = append(recorded, cmd) })
+
+		// `tmux ls` does NOT enter alt-screen; subsequent direct `htop` (?1049h) must still be suppressed!
+		rec.Feed([]byte("tmux ls\r"))
+		rec.Feed([]byte("htop\r"))
+		rec.FeedOutput([]byte("\x1b[?1049h"))
+		rec.Feed([]byte("q\r"))
+		rec.FeedOutput([]byte("\x1b[?1049l"))
+
+		// Manual `tmux attach` enters alt-screen -> records inner commands, suppresses inner less (?1h..?1l), exits cleanly.
+		rec.Feed([]byte("tmux attach\r"))
+		rec.FeedOutput([]byte("\x1b[?1049h"))
+		rec.Feed([]byte("cd ~/project\r"))
+		rec.Feed([]byte("less README.md\r"))
+		rec.FeedOutput([]byte("\x1b[?1h"))
+		rec.Feed([]byte("/search\rq"))
+		rec.FeedOutput([]byte("\x1b[?1l"))
+		rec.Feed([]byte("git status\r"))
+		rec.Feed([]byte("exit\r"))
+		rec.FeedOutput([]byte("\x1b[?1049l"))
+
+		// Manual `sudo screen -r` with ?1047h also auto-detects multiplexer mode.
+		rec.Feed([]byte("sudo -u ops screen -r\r"))
+		rec.FeedOutput([]byte("\x1b[?1047h"))
+		rec.Feed([]byte("pm2 list\r"))
+		rec.FeedOutput([]byte("\x1b[?1047l"))
+		rec.Feed([]byte("uptime\r"))
+
+		want := []string{
+			"tmux ls",
+			"htop",
+			"tmux attach",
+			"cd ~/project",
+			"less README.md",
+			"git status",
+			"exit",
+			"sudo -u ops screen -r",
+			"pm2 list",
+			"uptime",
+		}
+		if !reflect.DeepEqual(recorded, want) {
+			t.Fatalf("got %#v, want %#v", recorded, want)
+		}
+	})
+}
