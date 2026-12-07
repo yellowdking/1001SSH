@@ -112,6 +112,9 @@ export function useAppData(showToast: Toast) {
 
   return {
     servers: hosts.servers,
+    latencies: hosts.latencies,
+    probingLatency: hosts.probingLatency,
+    probeServersLatency: hosts.probeServersLatency,
     sshKeys: keys.sshKeys,
     shortcuts: tools.shortcuts,
     setShortcuts: tools.setShortcuts,
