@@ -368,13 +368,13 @@ jobs:
             dist-release/GravitySSH-v${{ needs.test-and-build.outputs.version }}-darwin-universal.dmg
             dist-release/SHA256SUMS.txt
 
-      - name: Purge Legacy Pre-v2.0.3 Releases and Tags
+      - name: Purge Legacy Pre-Current Releases and Tags
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           CURRENT_TAG: ${{ needs.test-and-build.outputs.tag }}
-          LEGACY_TAG_REGEX: '^(v1\.|v2\.0\.[0-2]($|-))'
+          LEGACY_TAG_REGEX: '^(v1\.|v2\.0\.|v2\.1\.)'
         run: |
           python3 - <<'PY'
           import json
