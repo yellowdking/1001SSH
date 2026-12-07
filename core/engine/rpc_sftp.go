@@ -239,6 +239,24 @@ func (e *Engine) dispatchSFTPRPC(method, payloadJSON string) (any, bool, error) 
 		res, err := sshMgr.SFTPTransferBetweenServers(e.bgContext(), req)
 		return res, true, err
 
+	case "sftpCancelTransfer":
+		var req struct {
+			TransferID string `json:"transferId"`
+			SessionID  string `json:"sessionId"`
+		}
+		if err := decodePayload(payloadJSON, &req); err != nil {
+			return nil, true, err
+		}
+		_, sshMgr, err := e.unlockedDeps()
+		if err != nil {
+			return nil, true, err
+		}
+		id := strings.TrimSpace(req.TransferID)
+		if id == "" {
+			id = strings.TrimSpace(req.SessionID)
+		}
+		return sshMgr.CancelSFTPTransfer(id), true, nil
+
 	default:
 		return nil, false, nil
 	}
