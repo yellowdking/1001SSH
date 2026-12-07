@@ -70,6 +70,8 @@ export const SessionWorkspace: React.FC<SessionWorkspaceProps> = React.memo(({
     [session.sessionId]
   )
 
+  const server = servers.find((srv) => srv.id === session.serverId)
+
   return (
     <div
       ref={rootRef}
@@ -78,6 +80,7 @@ export const SessionWorkspace: React.FC<SessionWorkspaceProps> = React.memo(({
     >
       <TerminalPane
         session={session}
+        tmuxAutoAttach={Boolean(server?.tmuxAutoAttach)}
         active={visible}
         settings={settings}
         showSftp={showSftp}
