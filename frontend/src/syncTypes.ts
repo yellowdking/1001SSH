@@ -24,6 +24,11 @@ export interface SyncOverview {
   localDeviceLabel: string
   relay: SyncRelayStatus
   pairedDevices: SyncPairedDevice[]
+  serverCount?: number
+  keyCount?: number
+  shortcutCount?: number
+  templateCount?: number
+  tunnelCount?: number
 }
 
 export interface SyncPingInfo {
@@ -48,6 +53,7 @@ export interface SyncInboxItem {
   keyCount: number
   shortcutCount: number
   templateCount: number
+  tunnelCount?: number
   pairingBroken?: boolean
   errorMessage?: string
 }
@@ -85,6 +91,7 @@ export interface SyncFlowSession {
   keyCount?: number
   shortcutCount?: number
   templateCount?: number
+  tunnelCount?: number
 }
 
 export interface SyncReceivePreview {
@@ -97,6 +104,7 @@ export interface SyncReceivePreview {
   keyCount: number
   shortcutCount: number
   templateCount: number
+  tunnelCount?: number
 }
 
 export interface SyncFlowStatus {
@@ -127,4 +135,6 @@ export interface SyncImportSummary {
   shortcutsUpdated: number
   templatesAdded: number
   templatesUpdated: number
+  tunnelsAdded?: number
+  tunnelsUpdated?: number
 }
