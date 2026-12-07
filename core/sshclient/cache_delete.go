@@ -62,25 +62,35 @@ func removeExactPatternFromFile(filePath, token string) (int, error) {
 	return removed, atomicWriteFile(filePath, []byte(out), 0o600)
 }
 
-// DeleteKnownHostByKey removes a single known_hosts entry identified by SSHCacheEntry.HostPort
-// ("host:port", "[host]:port", bare host or a hashed |1|...| token). Missing entries are not an error.
-func (m *Manager) DeleteKnownHostByKey(hostPort string) error {
+// DeleteKnownHost removes a single known_hosts entry identified by SSHCacheEntry.HostPort
+// ("host:port", "[host]:port", bare host or a hashed |1|...| token) and returns a unified SSHCacheClearResult.
+func (m *Manager) DeleteKnownHost(hostPort string) (SSHCacheClearResult, error) {
 	hp := strings.TrimSpace(hostPort)
-	if hp == "" {
-		return errors.New("请输入要清理的主机地址或 IP")
-	}
 	p := m.knownHostsPath()
+	if hp == "" {
+		return SSHCacheClearResult{Path: p, KnownHostsPath: p}, errors.New("请输入要清理的主机地址或 IP")
+	}
 	if p == "" {
-		return nil
+		return SSHCacheClearResult{}, nil
 	}
 	if strings.HasPrefix(hp, "|") {
 		knownHostsMu.Lock()
-		defer knownHostsMu.Unlock()
-		if _, err := removeExactPatternFromFile(p, hp); err != nil {
-			return fmt.Errorf("清理 known_hosts 失败: %w", err)
+		n, err := removeExactPatternFromFile(p, hp)
+		if err != nil {
+			knownHostsMu.Unlock()
+			return SSHCacheClearResult{Path: p, KnownHostsPath: p}, fmt.Errorf("清理 known_hosts 失败: %w", err)
 		}
-		_, _ = removeExactPatternFromFile(p+".old", hp)
-		return nil
+		if oldN, oErr := removeExactPatternFromFile(p+".old", hp); oErr == nil {
+			n += oldN
+		}
+		knownHostsMu.Unlock()
+		return SSHCacheClearResult{
+			Removed:           n,
+			RemovedKnownHosts: n,
+			ClearedDirCaches:  0,
+			Path:              p,
+			KnownHostsPath:    p,
+		}, nil
 	}
 	host, port := hp, 0
 	if strings.HasPrefix(hp, "[") || strings.Count(hp, ":") == 1 {
@@ -91,9 +101,23 @@ func (m *Manager) DeleteKnownHostByKey(hostPort string) error {
 			}
 		}
 	}
-	if _, err := ClearKnownHostsHost(p, host, port); err != nil {
-		return err
+	n, err := ClearKnownHostsHost(p, host, port)
+	if err != nil {
+		return SSHCacheClearResult{Path: p, KnownHostsPath: p}, err
 	}
-	m.clearSessionCaches(host)
-	return nil
+	dc := m.clearSessionCaches(host)
+	return SSHCacheClearResult{
+		Removed:           n + dc,
+		RemovedKnownHosts: n,
+		ClearedDirCaches:  dc,
+		Path:              p,
+		KnownHostsPath:    p,
+	}, nil
+}
+
+// DeleteKnownHostByKey removes a single known_hosts entry identified by SSHCacheEntry.HostPort
+// ("host:port", "[host]:port", bare host or a hashed |1|...| token). Missing entries are not an error.
+func (m *Manager) DeleteKnownHostByKey(hostPort string) error {
+	_, err := m.DeleteKnownHost(hostPort)
+	return err
 }
