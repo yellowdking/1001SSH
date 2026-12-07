@@ -45,15 +45,19 @@ type MockSSHServer struct {
 	Root     string
 	HostKey  ssh.PublicKey
 
-	ln       net.Listener
-	cfg      *ssh.ServerConfig
-	mu       sync.Mutex
-	static   []ssh.PublicKey
-	conns    map[net.Conn]struct{}
-	wg       sync.WaitGroup
-	closed   bool
-	shellLog []string
-	forwards atomic.Int32
+	ln        net.Listener
+	cfg       *ssh.ServerConfig
+	mu        sync.Mutex
+	static    []ssh.PublicKey
+	conns     map[net.Conn]struct{}
+	rforwards map[string]net.Listener
+	wg        sync.WaitGroup
+	closed    bool
+	shellLog  []string
+	execLog   []string
+	killedPID []string
+	dockerAct []string
+	forwards  atomic.Int32
 }
 
 // Forwards reports how many direct-tcpip channels were accepted (jump hops).
@@ -76,7 +80,11 @@ func NewMockSSHServer(t TB, opt MockSSHOptions) *MockSSHServer {
 	if err != nil {
 		t.Fatalf("signer: %v", err)
 	}
-	s := &MockSSHServer{User: opt.User, Password: opt.Password, Root: opt.Root, HostKey: signer.PublicKey(), static: opt.AuthorizedKeys, conns: map[net.Conn]struct{}{}}
+	s := &MockSSHServer{
+		User: opt.User, Password: opt.Password, Root: opt.Root,
+		HostKey: signer.PublicKey(), static: opt.AuthorizedKeys,
+		conns: map[net.Conn]struct{}{}, rforwards: map[string]net.Listener{},
+	}
 	s.cfg = &ssh.ServerConfig{
 		PasswordCallback: func(c ssh.ConnMetadata, pw []byte) (*ssh.Permissions, error) {
 			if s.Password != "" && c.User() == s.User && string(pw) == s.Password {
@@ -155,6 +163,19 @@ func (s *MockSSHServer) ShellLog() []string {
 	return append([]string(nil), s.shellLog...)
 }
 
+// ExecLog returns commands executed over SSH exec requests.
+func (s *MockSSHServer) ExecLog() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.execLog...)
+}
+
+func (s *MockSSHServer) logExec(c string) {
+	s.mu.Lock()
+	s.execLog = append(s.execLog, c)
+	s.mu.Unlock()
+}
+
 func (s *MockSSHServer) logCmd(c string) {
 	s.mu.Lock()
 	s.shellLog = append(s.shellLog, c)
@@ -171,6 +192,10 @@ func (s *MockSSHServer) Close() {
 	s.closed = true
 	for c := range s.conns {
 		_ = c.Close()
+	}
+	for k, rln := range s.rforwards {
+		_ = rln.Close()
+		delete(s.rforwards, k)
 	}
 	s.mu.Unlock()
 	_ = s.ln.Close()
@@ -212,13 +237,19 @@ func (s *MockSSHServer) serveConn(c net.Conn) {
 		return
 	}
 	defer sc.Close()
-	go func() {
-		for r := range reqs {
-			if r.WantReply {
-				_ = r.Reply(r.Type == "keepalive@openssh.com", nil)
-			}
+	connForwards := make(map[string]net.Listener)
+	var cfMu sync.Mutex
+	defer func() {
+		cfMu.Lock()
+		for k, rln := range connForwards {
+			_ = rln.Close()
+			s.mu.Lock()
+			delete(s.rforwards, k)
+			s.mu.Unlock()
 		}
+		cfMu.Unlock()
 	}()
+	go s.handleGlobalRequests(sc, reqs, &cfMu, connForwards)
 	for nc := range chans {
 		switch nc.ChannelType() {
 		case "session":
