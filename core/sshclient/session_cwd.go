@@ -227,11 +227,22 @@ func (m *Manager) warmDirCacheAsync(sid, dirPath string) <-chan struct{} {
 	if !loaded {
 		go func() {
 			defer s.bgWg.Done()
+			var ready bool
 			defer func() {
 				m.dirWarmupInFlight.Delete(key)
 				close(ch)
+				if ready {
+					m.emit("autocomplete:dir-ready", map[string]string{
+						"sessionId": sid,
+						"path":      target,
+					})
+				}
 			}()
-			_ = m.CachedDirEntries(sid, target)
+			if entries := m.CachedDirEntries(sid, target); entries != nil {
+				s.mu.Lock()
+				_, ready = peekCacheLocked(s, target)
+				s.mu.Unlock()
+			}
 		}()
 		return ch
 	}
