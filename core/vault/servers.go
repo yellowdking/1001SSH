@@ -45,6 +45,8 @@ func toServerView(sc models.ServerConfig) models.ServerView {
 		KeepAliveSeconds:  sc.KeepAliveSeconds,
 		DefaultRemotePath: sc.DefaultRemotePath,
 		StartupCommand:    sc.StartupCommand,
+		TmuxAutoAttach:    sc.TmuxAutoAttach,
+		TmuxSessionName:   sc.TmuxSessionName,
 		Notes:             sc.Notes,
 		CreatedAt:         sc.CreatedAt,
 		UpdatedAt:         sc.UpdatedAt,
@@ -216,6 +218,7 @@ func normalizeServerConfig(srv *models.ServerConfig, defaultKeepAlive int) bool 
 	}
 	srv.DefaultRemotePath = strings.TrimSpace(srv.DefaultRemotePath)
 	srv.StartupCommand = strings.TrimSpace(srv.StartupCommand)
+	srv.TmuxSessionName = schema.SanitizeTmuxSessionName(srv.TmuxSessionName, srv.TmuxAutoAttach)
 	return true
 }
 
@@ -313,6 +316,8 @@ func (s *Store) SaveServer(req models.ServerSaveRequest) (models.ServerView, err
 		KeepAliveSeconds:  req.KeepAliveSeconds,
 		DefaultRemotePath: req.DefaultRemotePath,
 		StartupCommand:    req.StartupCommand,
+		TmuxAutoAttach:    req.TmuxAutoAttach,
+		TmuxSessionName:   req.TmuxSessionName,
 		Notes:             req.Notes,
 		UpdatedAt:         now,
 	}
@@ -333,6 +338,7 @@ func (s *Store) SaveServer(req models.ServerSaveRequest) (models.ServerView, err
 		s.data.Servers = prevServers
 		return models.ServerView{}, err
 	}
+	s.resetAutoSnapshotThrottleLocked()
 	return toServerView(cfg), nil
 }
 
@@ -347,7 +353,10 @@ func (s *Store) DeleteServer(id string) error {
 	}
 	for i, srv := range s.data.Servers {
 		if srv.ID == id {
+			s.autoSnapshotBeforeMutationLocked("删除服务器前备份")
 			prevServers := cloneServers(s.data.Servers)
+			prevTunnels := cloneTunnels(s.data.Tunnels)
+			prevTombstones := cloneTombstones(s.data.Tombstones)
 			s.data.Servers = append(s.data.Servers[:i], s.data.Servers[i+1:]...)
 			for j := range s.data.Servers {
 				if s.data.Servers[j].JumpHost.Mode == models.JumpServer && s.data.Servers[j].JumpHost.ServerID == id {
@@ -355,8 +364,20 @@ func (s *Store) DeleteServer(id string) error {
 					s.data.Servers[j].JumpHost.ServerID = ""
 				}
 			}
+			now := time.Now().UTC()
+			keptTunnels := s.data.Tunnels[:0]
+			for _, t := range s.data.Tunnels {
+				if t.ServerID == id {
+					s.recordTombstoneLocked(t.ID, now)
+				} else {
+					keptTunnels = append(keptTunnels, t)
+				}
+			}
+			s.data.Tunnels = keptTunnels
 			if err := s.saveLocked(); err != nil {
 				s.data.Servers = prevServers
+				s.data.Tunnels = prevTunnels
+				s.data.Tombstones = prevTombstones
 				return err
 			}
 			return nil
