@@ -9,7 +9,7 @@
         try {
           var raw = (localStorage.getItem('gssh-theme') || 'dark').trim().toLowerCase();
           if (raw === 'liquid_glass') raw = 'apple_glass';
-          var valid = { dark: 1, minimal_light: 1, apple_glass: 1, celadon_jade: 1 };
+          var valid = { dark: '#0b0d12', minimal_light: '#cdd2da', apple_glass: '#a4afbe', celadon_jade: '#c3d1cb' };
           var t = valid[raw] ? raw : 'dark';
           var isLight = t === 'minimal_light' || t === 'apple_glass' || t === 'celadon_jade';
           var root = document.documentElement;
@@ -17,6 +17,7 @@
           root.classList.toggle('dark', !isLight);
           root.classList.toggle('light', isLight);
           root.style.colorScheme = isLight ? 'light' : 'dark';
+          root.style.backgroundColor = valid[t];
         } catch (_e) {}
       })();
     </script>
