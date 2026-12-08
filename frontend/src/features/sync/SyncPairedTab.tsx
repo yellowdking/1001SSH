@@ -245,7 +245,7 @@ export const SyncPairedTab: React.FC<Props> = ({
               return (
                 <div
                   key={item.itemId}
-                  className="rounded-xl bg-[#0b0d12] border border-ag-border p-3 space-y-2.5"
+                  className="rounded-xl bg-ag-input border border-ag-border p-3 space-y-2.5"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
@@ -380,7 +380,7 @@ export const SyncPairedTab: React.FC<Props> = ({
       )}
 
       {pipeFlow.session && (
-        <div className="rounded-xl bg-[#0d111a] border border-cyan-500/40 p-4 space-y-3">
+        <div className="rounded-xl bg-ag-input border border-cyan-500/40 p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-cyan-200">
               <Zap className="w-4 h-4 text-cyan-300" />
@@ -514,7 +514,7 @@ export const SyncPairedTab: React.FC<Props> = ({
         )}
 
         {pairedDevices.length === 0 && !showBindPanel ? (
-          <div className="rounded-xl bg-[#0d111a] border border-ag-border p-5 text-center space-y-3">
+          <div className="rounded-xl bg-ag-input border border-ag-border p-5 text-center space-y-3">
             <p className="text-xs text-ag-muted">暂无已配对设备</p>
             <button
               type="button"
@@ -537,7 +537,7 @@ export const SyncPairedTab: React.FC<Props> = ({
               return (
                 <div
                   key={dev.deviceId}
-                  className="rounded-xl bg-[#0d111a] border border-ag-border p-3.5 space-y-2.5"
+                  className="rounded-xl bg-ag-input border border-ag-border p-3.5 space-y-2.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
