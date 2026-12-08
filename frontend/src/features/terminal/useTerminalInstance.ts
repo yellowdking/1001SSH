@@ -18,7 +18,7 @@ import {
 import { copyToClipboard } from '../../shared/utils/errors'
 import { inspectPasteSafety } from './pasteGuard'
 import { createLogHighlighter } from './keywordHighlight'
-import { base64ToUint8Array, resolveTerminalFontFamily } from './terminalTheme'
+import { base64ToUint8Array, getTerminalTheme, resolveTerminalFontFamily } from './terminalTheme'
 import {
   attachDecckmHandler,
   attachOsc7Handler,
@@ -237,6 +237,21 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
       /**/
     }
   }, [sendResize])
+
+  useEffect(() => {
+    const t = termRef.current
+    if (t) {
+      const nextTheme = getTerminalTheme(settings.theme)
+      t.options.theme = nextTheme
+      const viewport = containerRef.current?.querySelector<HTMLElement>('.xterm-viewport')
+      if (viewport && nextTheme.background) {
+        viewport.style.setProperty('background-color', nextTheme.background, 'important')
+      }
+      if (typeof t.refresh === 'function' && t.rows > 0) {
+        t.refresh(0, t.rows - 1)
+      }
+    }
+  }, [settings.theme])
 
   useEffect(() => {
     const t = termRef.current
