@@ -27,7 +27,7 @@ export const SyncPreviewCard: React.FC<Props> = ({ preview, mode, applying, onMo
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl bg-[#0d111a] border border-indigo-500/30 p-4 space-y-3">
+      <div className="rounded-xl bg-ag-input border border-indigo-500/30 p-4 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-300">
@@ -59,7 +59,7 @@ export const SyncPreviewCard: React.FC<Props> = ({ preview, mode, applying, onMo
           type="button"
           disabled={applying}
           onClick={() => onModeChange('merge')}
-          className={`text-left p-3 rounded-xl border transition disabled:opacity-60 disabled:cursor-not-allowed ${mode === 'merge' ? 'bg-indigo-500/15 border-indigo-400/60' : 'bg-[#0d111a] border-ag-border hover:border-ag-borderStrong'}`}
+          className={`text-left p-3 rounded-xl border transition disabled:opacity-60 disabled:cursor-not-allowed ${mode === 'merge' ? 'bg-indigo-500/15 border-indigo-400/60' : 'bg-ag-input border-ag-border hover:border-ag-borderStrong'}`}
         >
           <div className="flex items-center gap-1.5 text-xs font-semibold text-ag-text">
             <GitMerge className="w-3.5 h-3.5 text-indigo-300" />
@@ -74,7 +74,7 @@ export const SyncPreviewCard: React.FC<Props> = ({ preview, mode, applying, onMo
           type="button"
           disabled={applying}
           onClick={() => onModeChange('overwrite')}
-          className={`text-left p-3 rounded-xl border transition disabled:opacity-60 disabled:cursor-not-allowed ${mode === 'overwrite' ? 'bg-rose-500/15 border-rose-400/60' : 'bg-[#0d111a] border-ag-border hover:border-ag-borderStrong'}`}
+          className={`text-left p-3 rounded-xl border transition disabled:opacity-60 disabled:cursor-not-allowed ${mode === 'overwrite' ? 'bg-rose-500/15 border-rose-400/60' : 'bg-ag-input border-ag-border hover:border-ag-borderStrong'}`}
         >
           <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-200">
             <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
