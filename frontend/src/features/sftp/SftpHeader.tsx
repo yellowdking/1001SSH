@@ -37,7 +37,7 @@ export const SftpHeader: React.FC<Props> = React.memo(({
   onCdInTerminal,
 }) => (
   <>
-    <div className="h-9 px-2.5 border-b border-ag-border bg-[#0f1219] flex items-center justify-between gap-2 min-w-0">
+    <div className="h-9 px-2.5 border-b border-ag-border bg-ag-sidebar flex items-center justify-between gap-2 min-w-0">
       <div className="flex items-center gap-1.5 text-xs font-medium text-sky-300 min-w-0 truncate">
         <Folder className="w-3.5 h-3.5 shrink-0" />
         <span className="truncate">SFTP 文件</span>
@@ -61,7 +61,7 @@ export const SftpHeader: React.FC<Props> = React.memo(({
       </div>
     </div>
 
-    <div className="p-2 border-b border-ag-border flex items-center gap-1 bg-[#0d1017] min-w-0">
+    <div className="p-2 border-b border-ag-border flex items-center gap-1 bg-ag-sidebar/90 min-w-0">
       <button onClick={onGoHome} disabled={!sftpReady} title="主目录" className="p-1.5 rounded hover:bg-ag-hover text-ag-muted hover:text-ag-text shrink-0"><Home className="w-3.5 h-3.5" /></button>
       <button onClick={onGoUp} disabled={!sftpReady || currentPath === '/'} title="上级目录" className="p-1.5 rounded hover:bg-ag-hover text-ag-muted hover:text-ag-text disabled:opacity-35 shrink-0"><ArrowUp className="w-3.5 h-3.5" /></button>
       <form className="flex-1 min-w-0" onSubmit={(e) => { e.preventDefault(); onSubmitPath() }}>
@@ -70,7 +70,7 @@ export const SftpHeader: React.FC<Props> = React.memo(({
           onChange={(e) => onPathInputChange(e.target.value)}
           onFocus={() => onPathInputFocusChange?.(true)}
           onBlur={() => onPathInputFocusChange?.(false)}
-          className="w-full rounded-md bg-ag-panel border border-ag-border px-2 py-1 text-xs font-mono text-ag-text focus:outline-none focus:border-sky-500/60"
+          className="w-full rounded-md bg-ag-input border border-ag-border px-2 py-1 text-xs font-mono text-ag-text focus:outline-none focus:border-sky-500/60"
         />
       </form>
       <button onClick={onCdInTerminal} disabled={!sftpReady} title="在终端 cd 到此目录" className="p-1.5 rounded hover:bg-ag-hover text-ag-muted hover:text-indigo-300 shrink-0"><Terminal className="w-3.5 h-3.5" /></button>
