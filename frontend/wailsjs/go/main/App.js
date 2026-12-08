@@ -465,3 +465,19 @@ export function ComposeRunUpdate(arg1, arg2, arg3, arg4) {
 export function DockerProxyPullImage(arg1, arg2) {
   return window['go']['main']['App']['DockerProxyPullImage'](arg1, arg2);
 }
+
+export function SessionProxyGetStatus(arg1) {
+  return window['go']['main']['App']['SessionProxyGetStatus'](arg1);
+}
+
+export function SessionProxySetEnabled(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SessionProxySetEnabled'](arg1, arg2, arg3);
+}
+
+export function SessionProxySystemUpdate(arg1, arg2) {
+  return window['go']['main']['App']['SessionProxySystemUpdate'](arg1, arg2);
+}
+
+export function SessionProxyDownload(arg1) {
+  return window['go']['main']['App']['SessionProxyDownload'](arg1);
+}
