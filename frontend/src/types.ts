@@ -123,6 +123,7 @@ export interface CommandShortcut {
 }
 
 export interface AppSettings {
+  theme: string
   autocompleteEnabled: boolean
   autocompleteFromHistory: boolean
   autoOpenSftp: boolean
