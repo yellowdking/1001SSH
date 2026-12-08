@@ -66,9 +66,9 @@ export const TemplateEditorModal: React.FC<Props> = ({ open, initial, saving, on
   }
 
   return (
-    <ModalShell open={open} onClose={handleClose} zIndexClass="z-[60]" backdropClassName="bg-black/75">
+    <ModalShell open={open} onClose={handleClose} zIndexClass="z-[60]">
       <div className="w-full max-w-2xl rounded-2xl bg-ag-panel border border-ag-borderStrong shadow-ag overflow-hidden flex flex-col max-h-[88vh]">
-        <div className="px-5 py-3.5 border-b border-ag-border bg-[#11151f] flex items-center justify-between">
+        <div className="px-5 py-3.5 border-b border-ag-border bg-ag-sidebar flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-violet-400" />
             <h3 className="text-sm font-semibold text-ag-text">{isEdit ? '编辑运维模板' : '新建运维模板'}</h3>
