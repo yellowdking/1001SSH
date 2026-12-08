@@ -71,14 +71,22 @@ describe('v2.4.0 4-skin architecture & xterm terminal palettes', () => {
       '青花翠绿',
     ])
     expect(getSkinSpec('dark')).toMatchObject({ isLight: false, isGlass: false })
-    expect(getSkinSpec('minimal_light')).toMatchObject({ isLight: true, isGlass: false })
+    expect(getSkinSpec('minimal_light')).toMatchObject({
+      isLight: true,
+      isGlass: false,
+      swatches: ['#cdd2da', '#d9dee6', '#1e242d'],
+    })
     expect(getSkinSpec('apple_glass')).toMatchObject({
       label: '液态玻璃',
       isLight: true,
       isGlass: true,
-      swatches: ['#e8f3ff', '#ffffff', '#007aff'],
+      swatches: ['#a3aebd', '#cdd6e2', '#0b63ce'],
     })
-    expect(getSkinSpec('celadon_jade')).toMatchObject({ isLight: true, isGlass: false })
+    expect(getSkinSpec('celadon_jade')).toMatchObject({
+      isLight: true,
+      isGlass: false,
+      swatches: ['#c3d1cb', '#0f766e', '#1e40af'],
+    })
     expect(DEFAULT_SETTINGS.theme).toBe('dark')
   })
 
@@ -166,23 +174,26 @@ describe('v2.4.0 4-skin architecture & xterm terminal palettes', () => {
     expect(fallback).toEqual(dark)
 
     const light = getTerminalTheme('minimal_light')
-    expect(light.background).toBe('#fafafc')
-    expect(light.foreground).toBe('#1e293b')
+    expect(light.background).toBe('#d4d9e1')
+    expect(light.foreground).toBe('#151d28')
     expect(light.cursor).toBe('#334155')
+    expect(light.cursorAccent).toBe('#d4d9e1')
 
     const glass = getTerminalTheme('apple_glass')
-    expect(glass.background).toBe('rgba(246, 251, 255, 0.52)')
-    expect(glass.foreground).toBe('#0c1b33')
-    expect(glass.cursor).toBe('#007aff')
-    expect(glass.cursorAccent).toBe('#ffffff')
+    expect(glass.background).toBe('rgba(196, 205, 217, 0.50)')
+    expect(glass.foreground).toBe('#101a29')
+    expect(glass.cursor).toBe('#0b63ce')
+    expect(glass.cursorAccent).toBe('#e6ecf3')
+    expect(glass.selectionBackground).toBe('rgba(11, 99, 206, 0.22)')
     expect(getTerminalTheme('liquid_glass')).toEqual(glass)
 
     const jade = getTerminalTheme('celadon_jade')
-    expect(jade.background).toBe('#f2f8f5')
-    expect(jade.foreground).toBe('#102a23')
+    expect(jade.background).toBe('#cad7d1')
+    expect(jade.foreground).toBe('#10241e')
     expect(jade.cursor).toBe('#0d9488')
+    expect(jade.cursorAccent).toBe('#cad7d1')
 
-    // Verify WCAG contrast >= 4.5:1 for foreground and core ANSI colors across all 3 daylight terminal skins!
+    // Verify WCAG contrast >= 4.5:1 for foreground and core ANSI colors across all 3 mid-light glare-free terminal skins!
     for (const palette of [light, glass, jade]) {
       const bg = palette.background!
       expect(contrastRatio(palette.foreground!, bg)).toBeGreaterThan(10)
@@ -197,7 +208,7 @@ describe('v2.4.0 4-skin architecture & xterm terminal palettes', () => {
         expect(contrastRatio(ansiColor, bg)).toBeGreaterThanOrEqual(4.5)
       }
     }
-    expect(contrastRatio(glass.foreground!, glass.background!)).toBeGreaterThan(11)
+    expect(contrastRatio(glass.foreground!, glass.background!)).toBeGreaterThan(10.5)
 
     // Verify dark contrast >= 4.5:1 for foreground and core ANSI colors
     expect(contrastRatio(dark.foreground!, dark.background!)).toBeGreaterThan(11)
