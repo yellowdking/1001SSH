@@ -27,7 +27,7 @@ import (
 
 const (
 	iosMemoryLimitBytes = 256 << 20 // 256 MiB
-	defaultAppVersion   = "2.4.0"
+	defaultAppVersion   = "2.5.0"
 	composeCheckTTL     = 3 * time.Minute
 )
 
@@ -475,12 +475,24 @@ func hasComposeFileInEntries(entries []models.SFTPFileEntry) bool {
 	return false
 }
 
+func isCacheOlderThan(updatedAt string, maxAge time.Duration) bool {
+	ts := strings.TrimSpace(updatedAt)
+	if ts == "" {
+		return true
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, ts)
+	if err != nil {
+		return true
+	}
+	return time.Since(parsed) > maxAge
+}
+
 func (e *Engine) onSessionConnectedHook(sessionID, serverID string) {
 	bgCtx := e.bgContext()
 	if bgCtx.Err() != nil {
 		return
 	}
-	store, err := e.unlockedStore()
+	store, sshMgr, err := e.unlockedDeps()
 	if err != nil {
 		return
 	}
@@ -489,7 +501,40 @@ func (e *Engine) onSessionConnectedHook(sessionID, serverID string) {
 		return
 	}
 	cacheDir := e.setipCacheDir()
-	localStatus := setip.GetCacheStatus(cacheDir, store.ListSetipCombos())
+	combos := store.ListSetipCombos()
+	localStatus := setip.GetCacheStatus(cacheDir, combos)
+
+	// If local cache is older than 10 minutes (and exists on disk), check upstream setip.sh.sha256 within 5s
+	// so newly published setip versions on GitHub are detected on connect.
+	if localStatus.Ready && isCacheOlderThan(localStatus.UpdatedAt, 10*time.Minute) {
+		upCtx, cancelUp := context.WithTimeout(bgCtx, 5*time.Second)
+		_, updated, _ := setip.CheckUpstreamSetipVersion(upCtx, store.GetSettings().EffectiveAppProxy(), cacheDir)
+		cancelUp()
+		if updated {
+			localStatus = setip.GetCacheStatus(cacheDir, combos)
+		}
+	}
+
+	targetVer := setip.NormalizeSetipVersion(localStatus.ScriptVersion)
+	if setip.IsSetipVersionOutdated(targetVer, setip.LatestKnownSetipVersion) {
+		targetVer = setip.LatestKnownSetipVersion
+	}
+
+	// Best-effort quick 5s remote setip version probe, falling back to cfg.LastPushedScriptVersion
+	serverVer := setip.NormalizeSetipVersion(cfg.LastPushedScriptVersion)
+	if sshMgr != nil && strings.TrimSpace(sessionID) != "" {
+		inspectCtx, cancelInspect := context.WithTimeout(bgCtx, 5*time.Second)
+		installed, probedVer, pErr := setip.ProbeRemoteSetipVersion(inspectCtx, sshMgr, sessionID, 5*time.Second)
+		cancelInspect()
+		if pErr == nil {
+			if installed && probedVer != "" {
+				serverVer = probedVer
+			} else if !installed {
+				serverVer = ""
+			}
+		}
+	}
+
 	var srvName string
 	for _, srv := range store.ListServers() {
 		if srv.ID == serverID {
@@ -503,13 +548,18 @@ func (e *Engine) onSessionConnectedHook(sessionID, serverID string) {
 	if bgCtx.Err() != nil || store.IsLocked() {
 		return
 	}
+	needsScriptUpgrade := setip.IsSetipVersionOutdated(serverVer, targetVer)
+	needsListRefresh := !localStatus.Ready || cfg.LastPushedListAt == "" || localStatus.UpdatedAt > cfg.LastPushedListAt || needsScriptUpgrade
 	e.events.push("setip:sync-prompt", models.SetipSyncPromptEvent{
-		SessionID:        sessionID,
-		ServerID:         serverID,
-		ServerName:       srvName,
-		ServerListAt:     cfg.LastPushedListAt,
-		LocalListAt:      localStatus.UpdatedAt,
-		NeedsListRefresh: !localStatus.Ready || cfg.LastPushedListAt == "" || localStatus.UpdatedAt > cfg.LastPushedListAt,
+		SessionID:           sessionID,
+		ServerID:            serverID,
+		ServerName:          srvName,
+		ServerListAt:        cfg.LastPushedListAt,
+		LocalListAt:         localStatus.UpdatedAt,
+		ServerScriptVersion: serverVer,
+		LocalScriptVersion:  targetVer,
+		NeedsScriptUpgrade:  needsScriptUpgrade,
+		NeedsListRefresh:    needsListRefresh,
 	})
 }
 
@@ -633,7 +683,7 @@ func (e *Engine) CallJSON(method, payloadJSON string) (out string) {
 	dispatchers := []func(string, string) (any, bool, error){
 		e.dispatchVaultRPC, e.dispatchSnapshotsRPC, e.dispatchHostsRPC, e.dispatchKeysRPC,
 		e.dispatchTerminalRPC, e.dispatchTunnelsRPC, e.dispatchOpsRPC, e.dispatchBatchRPC,
-		e.dispatchToolsRPC, e.dispatchSyncRPC, e.dispatchV230RPC, e.dispatchDiagRPC,
+		e.dispatchToolsRPC, e.dispatchSyncRPC, e.dispatchV230RPC, e.dispatchV250RPC, e.dispatchDiagRPC,
 	}
 	var data any
 	var handled bool
