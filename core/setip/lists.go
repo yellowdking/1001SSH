@@ -279,7 +279,7 @@ func fetchBytes(ctx context.Context, client *http.Client, targetURL string) ([]b
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "GravitySSH/2.5.1")
+	req.Header.Set("User-Agent", "GravitySSH/2.5.2")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
