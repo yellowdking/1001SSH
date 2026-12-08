@@ -13,7 +13,7 @@ import {
   resolveHighlightMatchLength,
   type CompletionBadgeCategory,
 } from './autocomplete'
-import { formatComposePromptSummary } from './useSessionPrompts'
+import { formatComposePromptSummary, formatSetipSyncPromptLabel } from './useSessionPrompts'
 
 interface Props {
   suggestions: CompletionItem[]
@@ -256,15 +256,15 @@ export const AutocompletePopup: React.FC<Props> = ({
     )
   }
 
-  // 4) Reconnect setip List Sync Prompt when local-mode server needs list refresh
-  if (setipPrompt && setipPrompt.needsListRefresh) {
+  // 4) Reconnect setip Script/List Sync Prompt when local-mode server needs script upgrade or list refresh
+  if (setipPrompt && (setipPrompt.needsListRefresh || setipPrompt.needsScriptUpgrade)) {
     return (
       <div
         data-testid="setip-sync-bar"
         className="pointer-events-auto absolute top-2 right-3 z-30 max-w-[calc(100%-1.5rem)] rounded-xl bg-ag-panel/95 backdrop-blur-md border border-amber-500/35 shadow-ag px-3 py-1.5 flex items-center gap-2.5 text-xs select-none"
       >
         <Shield className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-        <span className="text-amber-200 font-medium shrink-0">区域列表可更新</span>
+        <span className="text-amber-200 font-medium shrink-0">{formatSetipSyncPromptLabel(setipPrompt)}</span>
         <div className="flex items-center gap-1.5 shrink-0 ml-1">
           <button
             type="button"
@@ -279,7 +279,7 @@ export const AutocompletePopup: React.FC<Props> = ({
             type="button"
             disabled={setipSyncing}
             onClick={() => onDismissSetipPrompt?.()}
-            aria-label="关闭列表同步提示"
+            aria-label="关闭同步提示"
             className="p-0.5 rounded hover:bg-ag-hover text-ag-muted hover:text-ag-text transition disabled:opacity-40"
           >
             <X className="w-3.5 h-3.5" />
