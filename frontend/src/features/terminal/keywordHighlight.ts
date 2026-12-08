@@ -1,10 +1,16 @@
 const HIGHLIGHT_RE =
   /(\b(?:error|fatal|panic|failed|failure|exception|critical|denied)\b|\b(?:warn|warning|deprecated|timeout|retry)\b|\b(?:ok|success|succeeded|passed|healthy)\b|active \(running\)|\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b)/gi
 
-const RED = '\x1b[38;5;203m'
-const AMBER = '\x1b[38;5;221m'
-const GREEN = '\x1b[38;5;114m'
-const CYAN = '\x1b[38;5;117m'
+const RED_DARK = '\x1b[38;5;203m'
+const AMBER_DARK = '\x1b[38;5;221m'
+const GREEN_DARK = '\x1b[38;5;114m'
+const CYAN_DARK = '\x1b[38;5;117m'
+
+const RED_LIGHT = '\x1b[38;5;160m'
+const AMBER_LIGHT = '\x1b[38;5;130m'
+const GREEN_LIGHT = '\x1b[38;5;28m'
+const CYAN_LIGHT = '\x1b[38;5;25m'
+
 const FG_RESET = '\x1b[39m'
 
 const MAX_HIGHLIGHT_CHUNK_CHARS = 16384
@@ -12,9 +18,15 @@ const MAX_PENDING_ANSI_CHARS = 256
 
 type StringMode = 'none' | 'osc' | 'st'
 
-function pickColor(match: string): string {
+function isLightDomSkin(): boolean {
+  if (typeof document === 'undefined') return false
+  const t = document.documentElement?.dataset?.theme
+  return t === 'minimal_light' || t === 'celadon_jade'
+}
+
+function pickColor(match: string, light = isLightDomSkin()): string {
   const lower = match.toLowerCase()
-  if (/^\d+\.\d+\.\d+\.\d+$/.test(lower)) return CYAN
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(lower)) return light ? CYAN_LIGHT : CYAN_DARK
   if (
     lower === 'active (running)' ||
     lower === 'ok' ||
@@ -23,12 +35,12 @@ function pickColor(match: string): string {
     lower === 'passed' ||
     lower === 'healthy'
   ) {
-    return GREEN
+    return light ? GREEN_LIGHT : GREEN_DARK
   }
   if (lower === 'warn' || lower === 'warning' || lower === 'deprecated' || lower === 'timeout' || lower === 'retry') {
-    return AMBER
+    return light ? AMBER_LIGHT : AMBER_DARK
   }
-  return RED
+  return light ? RED_LIGHT : RED_DARK
 }
 
 function updateSgrColorState(seq: string, currentInColor: boolean): boolean {
