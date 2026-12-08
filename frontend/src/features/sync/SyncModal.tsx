@@ -149,7 +149,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({ open, onClose, onSynced, o
   return (
     <ModalShell open={open} onClose={handleClose}>
       <div className="w-full max-w-2xl bg-ag-panel border border-ag-borderStrong rounded-2xl shadow-ag overflow-hidden flex flex-col max-h-[90vh]">
-        <div className="px-5 py-3.5 border-b border-ag-border flex items-center justify-between bg-[#11151f]">
+        <div className="px-5 py-3.5 border-b border-ag-border flex items-center justify-between bg-ag-sidebar">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-300">
               <RefreshCw className="w-4 h-4" />
@@ -176,7 +176,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({ open, onClose, onSynced, o
             onToast={onToast}
           />
 
-          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#0d111a] border border-ag-border">
+          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-ag-input border border-ag-border">
             <button
               type="button"
               onClick={() => handleSelectTab('paired')}
@@ -189,7 +189,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({ open, onClose, onSynced, o
               <Link2 className="w-3.5 h-3.5 shrink-0" />
               <span>已配对设备</span>
               {unreadCount > 0 ? (
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500 text-[#081018] leading-none">
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500 text-white leading-none">
                   {unreadCount}
                 </span>
               ) : pairedDevices.length > 0 ? (
