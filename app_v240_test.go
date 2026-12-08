@@ -12,8 +12,8 @@ import (
 func TestDesktopV240BuiltinSkinsPersistenceNormalizationAndReleaseWorkflowRetention(t *testing.T) {
 	app, _ := newTestAppWithVault(t)
 
-	if got := app.GetAppVersion(); got != "2.5.0" {
-		t.Fatalf("expected desktop AppVersion=2.5.0, got %q", got)
+	if got := app.GetAppVersion(); got != "2.5.1" {
+		t.Fatalf("expected desktop AppVersion=2.5.1, got %q", got)
 	}
 
 	initial, err := app.GetSettings()
@@ -47,6 +47,17 @@ func TestDesktopV240BuiltinSkinsPersistenceNormalizationAndReleaseWorkflowRetent
 		if loaded.Theme != skin {
 			t.Fatalf("expected persisted theme %q, got %q", skin, loaded.Theme)
 		}
+	}
+
+	// Verify "liquid_glass" alias normalizes cleanly to "apple_glass"
+	aliasNext := initial
+	aliasNext.Theme = " LIQUID_GLASS "
+	aliasSaved, aErr := app.SaveSettings(aliasNext)
+	if aErr != nil {
+		t.Fatalf("SaveSettings(theme=LIQUID_GLASS) failed: %v", aErr)
+	}
+	if aliasSaved.Theme != models.ThemeAppleGlass {
+		t.Fatalf("expected LIQUID_GLASS alias normalized to %q, got %q", models.ThemeAppleGlass, aliasSaved.Theme)
 	}
 
 	// Empty or unknown theme values normalize cleanly to "dark"
