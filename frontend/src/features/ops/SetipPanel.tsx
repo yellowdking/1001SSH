@@ -287,9 +287,9 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
   return (
     <div className="space-y-3.5 text-xs">
       {/* Top Mode & Local List Sync Row */}
-      <div className="rounded-xl bg-[#0d1017] border border-ag-border p-3 flex flex-wrap items-center justify-between gap-2.5">
+      <div className="rounded-xl bg-ag-input border border-ag-border p-3 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center gap-2">
-          <div className="inline-flex bg-[#090c12] border border-ag-border rounded-lg p-0.5">
+          <div className="inline-flex bg-ag-panel border border-ag-border rounded-lg p-0.5">
             {(
               [
                 { id: 'local', label: '本地拉取' },
@@ -371,7 +371,7 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
       </div>
 
       {/* Region Selector: Presets + Saved Combos + 34-Province Grid */}
-      <div className="rounded-xl bg-[#0d1017] border border-ag-border p-3 space-y-2.5">
+      <div className="rounded-xl bg-ag-input border border-ag-border p-3 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-ag-muted mr-1">允许区域</span>
@@ -381,7 +381,7 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
               className={`px-2.5 py-1 rounded-md border text-xs font-medium transition ${
                 isSelectedChina
                   ? 'bg-indigo-500/25 border-indigo-400/60 text-indigo-200'
-                  : 'bg-[#090c12] border-ag-border text-ag-muted hover:text-ag-text'
+                  : 'bg-ag-panel border-ag-border text-ag-muted hover:text-ag-text'
               }`}
             >
               全国除港澳台
@@ -392,7 +392,7 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
               className={`px-2.5 py-1 rounded-md border text-xs font-medium transition ${
                 isSelectedCn
                   ? 'bg-indigo-500/25 border-indigo-400/60 text-indigo-200'
-                  : 'bg-[#090c12] border-ag-border text-ag-muted hover:text-ag-text'
+                  : 'bg-ag-panel border-ag-border text-ag-muted hover:text-ag-text'
               }`}
             >
               全国
@@ -406,7 +406,7 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
                   className={`inline-flex items-center rounded-md border text-xs transition ${
                     isMatched
                       ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
-                      : 'bg-[#090c12] border-ag-border text-ag-muted hover:text-ag-text'
+                      : 'bg-ag-panel border-ag-border text-ag-muted hover:text-ag-text'
                   }`}
                 >
                   <button
@@ -453,7 +453,7 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
                 className={`py-1 px-1.5 rounded-md border text-[11px] font-medium truncate transition ${
                   active
                     ? 'bg-indigo-500/25 border-indigo-400/60 text-indigo-100'
-                    : 'bg-[#090c12] border-ag-border/80 text-ag-muted hover:text-ag-text hover:border-ag-borderStrong'
+                    : 'bg-ag-panel border-ag-border/80 text-ag-muted hover:text-ag-text hover:border-ag-borderStrong'
                 }`}
               >
                 {p.name}
@@ -475,7 +475,7 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
                 value={comboNameInput}
                 onChange={(e) => setComboNameInput(e.target.value)}
                 placeholder="组合名称"
-                className="w-28 rounded-md bg-[#090c12] border border-ag-border px-2 py-1 text-xs text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-indigo-500/60"
+                className="w-28 rounded-md bg-ag-panel border border-ag-border px-2 py-1 text-xs text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-indigo-500/60"
               />
               <button
                 type="button"
@@ -492,7 +492,7 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
       </div>
 
       {/* Port Restriction Rules Editor */}
-      <div className="rounded-xl bg-[#0d1017] border border-ag-border p-3 space-y-2.5">
+      <div className="rounded-xl bg-ag-input border border-ag-border p-3 space-y-2.5">
         <div className="flex items-center gap-2">
           <input
             type="text"
@@ -505,7 +505,7 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
               }
             }}
             placeholder="端口 (80,443 或 50000-50010)"
-            className="flex-1 rounded-lg bg-[#090c12] border border-ag-border px-2.5 py-1.5 text-xs font-mono text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-indigo-500/60"
+            className="flex-1 rounded-lg bg-ag-panel border border-ag-border px-2.5 py-1.5 text-xs font-mono text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-indigo-500/60"
           />
           <button
             type="button"
@@ -524,7 +524,7 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
             {config.rules.map((rule, idx) => (
               <div
                 key={`${rule.ports}-${rule.regions}-${idx}`}
-                className="px-3 py-2 bg-[#0a0d14] flex items-center justify-between gap-2"
+                className="px-3 py-2 bg-ag-panel flex items-center justify-between gap-2"
               >
                 <div className="min-w-0 flex items-center gap-2.5">
                   <input
@@ -555,7 +555,7 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
       </div>
 
       {/* Optional Whitelist & NPM Rules + Primary Apply Button */}
-      <div className="rounded-xl bg-[#0d1017] border border-ag-border p-3 space-y-3">
+      <div className="rounded-xl bg-ag-input border border-ag-border p-3 space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
           <div>
             <label className="block text-[11px] text-ag-muted mb-1">白名单</label>
@@ -564,7 +564,7 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
               value={config.whitelistV4 || ''}
               onChange={(e) => setConfig((prev) => ({ ...prev, whitelistV4: e.target.value }))}
               placeholder="1.2.3.4 10.0.0.0/8"
-              className="w-full rounded-lg bg-[#090c12] border border-ag-border px-2.5 py-1.5 text-xs font-mono text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-indigo-500/60"
+              className="w-full rounded-lg bg-ag-panel border border-ag-border px-2.5 py-1.5 text-xs font-mono text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-indigo-500/60"
             />
           </div>
 
