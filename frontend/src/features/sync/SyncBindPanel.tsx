@@ -82,7 +82,7 @@ export const SyncBindPanel: React.FC<Props> = ({ relay, onBusyChange, onClose, o
   const st = flow.status?.state
 
   return (
-    <div className="rounded-xl bg-[#0d111a] border border-indigo-500/35 p-4 space-y-3.5">
+    <div className="rounded-xl bg-ag-input border border-indigo-500/35 p-4 space-y-3.5">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-semibold text-indigo-200">
           <Link2 className="w-4 h-4 text-indigo-300" />
@@ -100,7 +100,7 @@ export const SyncBindPanel: React.FC<Props> = ({ relay, onBusyChange, onClose, o
 
       {!flow.session ? (
         <>
-          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#090c12] border border-ag-border">
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-ag-panel border border-ag-border">
             <button
               type="button"
               onClick={() => setRoleTab('initiator')}
@@ -134,7 +134,7 @@ export const SyncBindPanel: React.FC<Props> = ({ relay, onBusyChange, onClose, o
                   className={`p-2.5 rounded-xl border text-left transition ${
                     offerMode === 1
                       ? 'bg-indigo-500/15 border-indigo-400/60 text-ag-text'
-                      : 'bg-[#090c12] border-ag-border text-ag-muted hover:text-ag-text'
+                      : 'bg-ag-panel border-ag-border text-ag-muted hover:text-ag-text'
                   }`}
                 >
                   <div className="flex items-center gap-1.5 text-xs font-semibold">
@@ -148,7 +148,7 @@ export const SyncBindPanel: React.FC<Props> = ({ relay, onBusyChange, onClose, o
                   className={`p-2.5 rounded-xl border text-left transition ${
                     offerMode === 2
                       ? 'bg-indigo-500/15 border-indigo-400/60 text-ag-text'
-                      : 'bg-[#090c12] border-ag-border text-ag-muted hover:text-ag-text'
+                      : 'bg-ag-panel border-ag-border text-ag-muted hover:text-ag-text'
                   }`}
                 >
                   <div className="flex items-center gap-1.5 text-xs font-semibold">
@@ -159,7 +159,7 @@ export const SyncBindPanel: React.FC<Props> = ({ relay, onBusyChange, onClose, o
               </div>
 
               {isCustomRelay && (
-                <label className="flex items-center justify-between gap-2 rounded-lg bg-[#090c12] border border-amber-500/25 px-3 py-2 cursor-pointer">
+                <label className="flex items-center justify-between gap-2 rounded-lg bg-ag-panel border border-amber-500/25 px-3 py-2 cursor-pointer">
                   <span className="text-[11px] text-amber-200">携带自定义中继配置</span>
                   <input
                     type="checkbox"
@@ -211,7 +211,7 @@ export const SyncBindPanel: React.FC<Props> = ({ relay, onBusyChange, onClose, o
                     if (e.key === 'Enter' && isReadySyncCodeOrUri(joinInput)) void handleAcceptBind()
                   }}
                   placeholder="XXXX-XXXX 或 synctool://pair?..."
-                  className="w-full rounded-xl bg-[#090c12] border border-ag-border px-3.5 py-2.5 pr-9 font-mono text-xs text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-indigo-500/60"
+                  className="w-full rounded-xl bg-ag-panel border border-ag-border px-3.5 py-2.5 pr-9 font-mono text-xs text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-indigo-500/60"
                 />
                 {uriInputMode && (
                   <button
@@ -239,7 +239,7 @@ export const SyncBindPanel: React.FC<Props> = ({ relay, onBusyChange, onClose, o
       ) : (
         <div className="space-y-3">
           {st === 'waiting_peer' && flow.session.role === 'initiator' && (
-            <div className="flex flex-col sm:flex-row items-center gap-4 rounded-xl bg-[#090c12] border border-ag-border p-3.5">
+            <div className="flex flex-col sm:flex-row items-center gap-4 rounded-xl bg-ag-panel border border-ag-border p-3.5">
               {flow.session.mode === 1 && pairUri && <QrCodeSvg value={pairUri} size={172} />}
               <div className="flex-1 w-full space-y-2.5 text-center sm:text-left">
                 <div className="text-[11px] text-ag-muted">
