@@ -287,6 +287,7 @@ func (m *Manager) Disconnect(sessionID string) {
 			cancelDial()
 		}
 		m.cancelSessionTransfers(sessionID)
+		m.stopSessionRemoteProxyInternal(sessionID, false)
 		m.markDisconnected(sess, "已主动断开连接")
 		sess.bgWg.Wait()
 	}
@@ -295,6 +296,7 @@ func (m *Manager) Disconnect(sessionID string) {
 func (m *Manager) CloseAll() {
 	m.tunnelEpoch.Add(1)
 	m.StopAllTunnels()
+	m.stopAllRemoteProxies()
 	m.mu.Lock()
 	all := make([]*sessionState, 0, len(m.sessions))
 	for id, s := range m.sessions {
