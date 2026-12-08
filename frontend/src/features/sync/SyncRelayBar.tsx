@@ -236,7 +236,7 @@ export const SyncRelayBar: React.FC<Props> = ({
   const customEndpointDisplay = isCustom && relaySummary !== '自定义中继' ? relaySummary : ''
 
   return (
-    <div className="rounded-xl bg-[#0d111a] border border-ag-border p-3 space-y-2.5">
+    <div className="rounded-xl bg-ag-input border border-ag-border p-3 space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <div
           onClick={handleRelayHeaderClick}
@@ -304,7 +304,7 @@ export const SyncRelayBar: React.FC<Props> = ({
               maxLength={48}
               value={labelDraft}
               onChange={(e) => setLabelDraft(e.target.value)}
-              className="flex-1 min-w-0 rounded-md bg-[#0b0d12] border border-indigo-500/50 px-2 py-1 text-xs text-ag-text focus:outline-none"
+              className="flex-1 min-w-0 rounded-md bg-ag-input border border-indigo-500/50 px-2 py-1 text-xs text-ag-text focus:outline-none"
             />
             <button type="submit" disabled={savingLabel} className="px-2 py-1 rounded-md bg-indigo-500 hover:bg-indigo-400 text-white text-[11px]">
               保存
@@ -399,7 +399,7 @@ export const SyncRelayBar: React.FC<Props> = ({
                 }}
                 placeholder="synctool://relay?...#k=..."
                 aria-label="自定义中继地址"
-                className="w-full rounded-lg bg-[#0b0d12] border border-ag-border pl-2.5 pr-8 py-1.5 font-mono text-xs text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-indigo-500/60"
+                className="w-full rounded-lg bg-ag-input border border-ag-border pl-2.5 pr-8 py-1.5 font-mono text-xs text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-indigo-500/60"
               />
               <button
                 type="button"
@@ -433,7 +433,7 @@ export const SyncRelayBar: React.FC<Props> = ({
           <span>自建中继</span>
         </button>
         {showGuide && (
-          <div className="mt-1.5 rounded-lg bg-[#090c12] border border-ag-border/80 p-2.5 flex items-start gap-2">
+          <div className="mt-1.5 rounded-lg bg-ag-panel border border-ag-border/80 p-2.5 flex items-start gap-2">
             <pre className="flex-1 min-w-0 font-mono text-[10px] text-cyan-300 whitespace-pre-wrap break-all select-all leading-relaxed">
               {DOCKER_DEPLOY_CMD}
             </pre>
@@ -449,12 +449,12 @@ export const SyncRelayBar: React.FC<Props> = ({
         )}
       </div>
 
-      <ModalShell open={unlockOpen} onClose={handleCloseUnlock} zIndexClass="z-[70]" backdropClassName="bg-black/75">
+      <ModalShell open={unlockOpen} onClose={handleCloseUnlock} zIndexClass="z-[70]">
         <form
           onSubmit={(e) => void handleSubmitUnlock(e)}
           className="w-full max-w-sm rounded-2xl bg-ag-panel border border-ag-borderStrong shadow-ag overflow-hidden"
         >
-          <div className="px-5 py-3.5 border-b border-ag-border bg-[#11151f]">
+          <div className="px-5 py-3.5 border-b border-ag-border bg-ag-sidebar">
             <h3 className="text-sm font-semibold text-ag-text">启用官方中继</h3>
           </div>
           <div className="p-5 space-y-2.5">
@@ -474,7 +474,7 @@ export const SyncRelayBar: React.FC<Props> = ({
             />
             {unlockError && <p className="text-xs text-rose-300">{unlockError}</p>}
           </div>
-          <div className="px-5 py-3.5 border-t border-ag-border bg-[#11151f] flex justify-end gap-2">
+          <div className="px-5 py-3.5 border-t border-ag-border bg-ag-sidebar flex justify-end gap-2">
             <button type="button" disabled={unlocking} onClick={handleCloseUnlock} className="ag-btn-ghost text-xs">
               取消
             </button>
