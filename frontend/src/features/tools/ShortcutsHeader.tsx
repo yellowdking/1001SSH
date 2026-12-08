@@ -15,7 +15,7 @@ interface Props {
 export const ShortcutsHeader: React.FC<Props> = ({
   search, categories, selectedCat, onSearchChange, onSelectCat, onOpenTemplates, onOpenBatch, onNewShortcut,
 }) => (
-  <div className="px-4 py-3 border-b border-ag-border bg-[#0f1219] space-y-2.5">
+  <div className="px-4 py-3 border-b border-ag-border bg-ag-sidebar space-y-2.5">
     <div className="flex items-center justify-between gap-2">
       <div className="flex items-center gap-2 min-w-0">
         <Bookmark className="w-4 h-4 text-violet-400 shrink-0" />
@@ -49,7 +49,7 @@ export const ShortcutsHeader: React.FC<Props> = ({
         value={search}
         onChange={(e) => onSearchChange(e.target.value)}
         placeholder="搜索快捷命令名称或内容..."
-        className="w-full rounded-lg bg-[#0b0d12] border border-ag-border pl-8 pr-2.5 py-1.5 text-xs text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-violet-500/50"
+        className="w-full rounded-lg bg-ag-input border border-ag-border pl-8 pr-2.5 py-1.5 text-xs text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-violet-500/50"
       />
     </div>
     <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
