@@ -75,7 +75,7 @@ export const SftpFileList: React.FC<Props> = React.memo(({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-            <span className="font-mono text-[11px] tabular-nums text-ag-muted bg-[#0d1017]/80 border border-ag-border/60 rounded px-1.5 py-0.5 min-w-[58px] text-right group-hover:hidden">
+            <span className="font-mono text-[11px] tabular-nums text-ag-muted bg-ag-input/80 border border-ag-border/60 rounded px-1.5 py-0.5 min-w-[58px] text-right group-hover:hidden">
               {entry.isDir ? '目录' : formatBytes(entry.size)}
             </span>
 
