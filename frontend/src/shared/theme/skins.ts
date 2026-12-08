@@ -23,21 +23,21 @@ export const BUILTIN_SKINS: readonly SkinSpec[] = [
     label: '白灰极简',
     isLight: true,
     isGlass: false,
-    swatches: ['#f5f6f8', '#ffffff', '#18181b'],
+    swatches: ['#cdd2da', '#d9dee6', '#1e242d'],
   },
   {
     id: 'apple_glass',
     label: '液态玻璃',
     isLight: true,
     isGlass: true,
-    swatches: ['#e8f3ff', '#ffffff', '#007aff'],
+    swatches: ['#a3aebd', '#cdd6e2', '#0b63ce'],
   },
   {
     id: 'celadon_jade',
     label: '青花翠绿',
     isLight: true,
     isGlass: false,
-    swatches: ['#edf5f1', '#0d9488', '#1e40af'],
+    swatches: ['#c3d1cb', '#0f766e', '#1e40af'],
   },
 ] as const
 
