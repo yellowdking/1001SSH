@@ -190,9 +190,6 @@ func (m *Manager) cancelAllFlows(reason string) {
 	m.flowMu.Unlock()
 
 	for _, s := range list {
-		if s.cancel != nil {
-			s.cancel()
-		}
 		var discardID string
 		m.updateFlow(s, func(st *models.SyncFlowStatus) bool {
 			discardID = takeFlowPreviewIDLocked(st)
@@ -210,6 +207,9 @@ func (m *Manager) cancelAllFlows(reason string) {
 		})
 		if discardID != "" {
 			m.discardPreview(discardID)
+		}
+		if s.cancel != nil {
+			s.cancel()
 		}
 	}
 }
@@ -409,9 +409,6 @@ func (m *Manager) CancelFlow(sessionID string) error {
 	if !ok {
 		return nil
 	}
-	if sess.cancel != nil {
-		sess.cancel()
-	}
 	var discardID string
 	m.updateFlow(sess, func(st *models.SyncFlowStatus) bool {
 		discardID = takeFlowPreviewIDLocked(st)
@@ -429,6 +426,9 @@ func (m *Manager) CancelFlow(sessionID string) error {
 	})
 	if discardID != "" {
 		m.discardPreview(discardID)
+	}
+	if sess.cancel != nil {
+		sess.cancel()
 	}
 	return nil
 }
