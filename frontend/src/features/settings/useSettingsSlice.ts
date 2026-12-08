@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { AppSettings, UpdateCheckResult } from '../../types'
 import { api } from '../../wailsApi'
 import { DEFAULT_TERMINAL_FONT } from '../terminal/terminalTheme'
+import { applyDomSkin, normalizeSkinId, readStoredSkinId } from '../../shared/theme/skins'
 import type { SliceContext } from '../../shared/hooks/sliceContext'
 
 export function sameSettings(a: AppSettings, b: AppSettings): boolean {
@@ -14,6 +15,7 @@ export function sameSettings(a: AppSettings, b: AppSettings): boolean {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  theme: 'dark',
   autocompleteEnabled: true,
   autocompleteFromHistory: true,
   autoOpenSftp: true,
@@ -43,8 +45,15 @@ export function useSettingsSlice(
   initialLoaded: boolean,
   locked: boolean
 ) {
-  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS)
+  const [settings, setSettings] = useState<AppSettings>(() => ({
+    ...DEFAULT_SETTINGS,
+    theme: readStoredSkinId(),
+  }))
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null)
+
+  useEffect(() => {
+    applyDomSkin(normalizeSkinId(settings.theme))
+  }, [settings.theme])
 
   useEffect(() => {
     if (!initialLoaded || !settings.checkUpdatesOnStartup || locked) return
