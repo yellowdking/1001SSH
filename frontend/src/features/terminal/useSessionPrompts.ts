@@ -8,6 +8,15 @@ import { api } from '../../wailsApi'
 import { errMsg } from '../../shared/utils/errors'
 import { subscribeOsc7Cwd } from './terminalStream'
 
+export function formatSetipSyncPromptLabel(prompt: SetipSyncPromptEvent | null | undefined): string {
+  if (!prompt) return '区域限制名单可更新'
+  if (prompt.needsScriptUpgrade) {
+    const ver = (prompt.localScriptVersion || '').trim().replace(/^v/i, '')
+    return ver ? `区域限制可更新 v${ver}` : '区域限制可更新'
+  }
+  return '区域限制名单可更新'
+}
+
 export function normalizePosixDir(raw?: string, fallbackHome = '/'): string {
   const s = (raw || '').trim().replace(/\\/g, '/')
   if (!s || s === '~') {
@@ -180,7 +189,7 @@ export function useSessionPrompts({
 
     const unsubSetip = api.onEvent<SetipSyncPromptEvent>('setip:sync-prompt', (ev) => {
       if (!ev || ev.sessionId !== sessionId) return
-      if (ev.needsListRefresh) {
+      if (ev.needsListRefresh || ev.needsScriptUpgrade) {
         setSetipPrompt(ev)
       } else {
         setSetipPrompt(null)
@@ -250,11 +259,10 @@ export function useSessionPrompts({
     if (!sessionId || setipSyncing) return
     setSetipSyncing(true)
     try {
-      await api.setipRefreshLists()
       await api.setipPushLists(sessionId, serverId)
       if (mountedRef.current) {
         setSetipPrompt(null)
-        toastRef.current?.('区域列表已更新')
+        toastRef.current?.('已更新并推送')
       }
     } catch (err) {
       if (mountedRef.current) {
