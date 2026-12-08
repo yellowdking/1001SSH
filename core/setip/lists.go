@@ -28,9 +28,9 @@ const (
 	DefaultSetipSHA256URL  = "https://raw.githubusercontent.com/yellowdking/setip/main/setip.sh.sha256"
 	DefaultIPListBaseURL   = "https://raw.githubusercontent.com/yellowdking/setip/ip-data"
 	LegacyMetowolfBaseURL  = "https://metowolf.github.io/iplist/data"
-	DefaultCFIPv4URL       = "https://www.cloudflare.com/ips-v4"
-	DefaultCFIPv6URL       = "https://www.cloudflare.com/ips-v6"
-	LatestKnownSetipVersion = "2.1.0"
+	DefaultCFIPv4URL        = "https://www.cloudflare.com/ips-v4"
+	DefaultCFIPv6URL        = "https://www.cloudflare.com/ips-v6"
+	LatestKnownSetipVersion = "2.1.1"
 
 	maxDownloadBytes = 8 << 20 // 8 MiB per list / script
 	downloadWorkers  = 8
@@ -42,7 +42,7 @@ type SetipScriptMirror struct {
 	SHA256URL string
 }
 
-// DefaultIPListMirrorURLs matches setip v2.1.0 primary + jsDelivr + legacy metowolf fallbacks.
+// DefaultIPListMirrorURLs matches setip v2.1.1 primary + jsDelivr + legacy metowolf fallbacks.
 var DefaultIPListMirrorURLs = []string{
 	"https://raw.githubusercontent.com/yellowdking/setip/ip-data",
 	"https://cdn.jsdelivr.net/gh/yellowdking/setip@ip-data",
@@ -94,9 +94,15 @@ func defaultUpstreamSources() UpstreamSources {
 }
 
 type cacheMeta struct {
-	UpdatedAt     string `json:"updatedAt"`
-	ScriptVersion string `json:"scriptVersion,omitempty"`
-	ScriptSHA256  string `json:"scriptSha256,omitempty"`
+	UpdatedAt         string `json:"updatedAt"`
+	ListScriptVersion string `json:"listScriptVersion,omitempty"`
+	ManifestAt        string `json:"manifestAt,omitempty"`
+	ScriptVersion     string `json:"scriptVersion,omitempty"`
+	ScriptSHA256      string `json:"scriptSha256,omitempty"`
+}
+
+type ipDataManifest struct {
+	GeneratedAt string `json:"generated_at"`
 }
 
 // NormalizeSetipVersion strips leading "setip " / "v" / whitespace and extracts clean semver (e.g. "2.1.0").
@@ -279,7 +285,7 @@ func fetchBytes(ctx context.Context, client *http.Client, targetURL string) ([]b
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "GravitySSH/2.5.2")
+	req.Header.Set("User-Agent", "GravitySSH/2.5.3")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -671,11 +677,18 @@ func RefreshLocalListsFromSources(
 		return models.SetipListCacheStatus{}, fmt.Errorf("生成组合地区名单失败: %w", err)
 	}
 
+	var manifestAt string
+	mfCtx, mfCancel := context.WithTimeout(ctx, 5*time.Second)
+	manifestAt, _ = fetchManifestAtFromMirrors(mfCtx, client, baseMirrors)
+	mfCancel()
+
 	nowStr := time.Now().UTC().Format(time.RFC3339)
 	metaBytes, _ := json.Marshal(cacheMeta{
-		UpdatedAt:     nowStr,
-		ScriptVersion: scriptVer,
-		ScriptSHA256:  actualSHA,
+		UpdatedAt:         nowStr,
+		ListScriptVersion: scriptVer,
+		ManifestAt:        manifestAt,
+		ScriptVersion:     scriptVer,
+		ScriptSHA256:      actualSHA,
 	})
 	if err := writeFileAtomic(filepath.Join(cacheDir, "meta.json"), metaBytes, 0o644); err != nil {
 		return models.SetipListCacheStatus{}, err
@@ -696,6 +709,70 @@ func CheckUpstreamSetipVersion(
 		ver = LatestKnownSetipVersion
 	}
 	return ver, updated, err
+}
+
+func fetchManifestAtFromMirrors(ctx context.Context, client *http.Client, baseMirrors []string) (string, error) {
+	var lastErr error
+	for _, baseURL := range baseMirrors {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		trimmed := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+		if trimmed == "" || strings.Contains(trimmed, "metowolf") {
+			continue
+		}
+		body, err := fetchBytes(ctx, client, trimmed+"/manifest.json")
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		var mf ipDataManifest
+		if err := json.Unmarshal(body, &mf); err != nil {
+			lastErr = err
+			continue
+		}
+		ts := strings.TrimSpace(mf.GeneratedAt)
+		if ts == "" {
+			lastErr = errors.New("manifest.json 缺少 generated_at")
+			continue
+		}
+		if _, err := time.Parse(time.RFC3339Nano, ts); err != nil {
+			lastErr = err
+			continue
+		}
+		return ts, nil
+	}
+	if lastErr == nil {
+		lastErr = errors.New("未获取到 ip-data manifest.json")
+	}
+	return "", lastErr
+}
+
+// FetchUpstreamIPDataManifestAt fetches generated_at from yellowdking/setip@ip-data/manifest.json
+// so GravitySSH detects upstream GeoIP list refreshes (such as fused metowolf+ip2region+mayaxcn updates).
+func FetchUpstreamIPDataManifestAt(ctx context.Context, proxyCfg models.ProxyConfig) (string, error) {
+	checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	client := netproxy.NewHTTPClient(proxyCfg, 5*time.Second)
+	return fetchManifestAtFromMirrors(checkCtx, client, resolveIPListBaseMirrors(defaultUpstreamSources()))
+}
+
+// CacheListsNeedUpgrade reports whether <cacheDir>'s 36 base IP lists were downloaded before
+// LatestKnownSetipVersion (e.g. before v2.1.1's fused metowolf+ip2region+mayaxcn provincial lists),
+// even if CheckUpstreamSetipVersion already updated setip.sh in isolation.
+func CacheListsNeedUpgrade(cacheDir string) bool {
+	if strings.TrimSpace(cacheDir) == "" {
+		return true
+	}
+	raw, err := os.ReadFile(filepath.Join(cacheDir, "meta.json"))
+	if err != nil {
+		return true
+	}
+	var m cacheMeta
+	if json.Unmarshal(raw, &m) != nil || strings.TrimSpace(m.UpdatedAt) == "" {
+		return true
+	}
+	return IsSetipVersionOutdated(m.ListScriptVersion, LatestKnownSetipVersion)
 }
 
 // GetCacheStatus inspects <cacheDir> and returns current readiness, script version/hash, file counts, total bytes, combos, and 34 provinces.
