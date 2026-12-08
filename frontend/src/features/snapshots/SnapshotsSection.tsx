@@ -62,11 +62,11 @@ export const SnapshotsSection: React.FC<Props> = ({ onRestored, onToast }) => {
       </div>
 
       {snapshots.length === 0 ? (
-        <div className="rounded-xl bg-[#0d1017] border border-ag-border px-3 py-3 text-xs text-ag-subtle text-center">
+        <div className="rounded-xl bg-ag-input border border-ag-border px-3 py-3 text-xs text-ag-subtle text-center">
           暂无快照
         </div>
       ) : (
-        <div className="rounded-xl bg-[#0d1017] border border-ag-border divide-y divide-ag-border/70 max-h-44 overflow-y-auto">
+        <div className="rounded-xl bg-ag-input border border-ag-border divide-y divide-ag-border/70 max-h-44 overflow-y-auto">
           {snapshots.map((s) => (
             <div key={s.id} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
               <div className="min-w-0 flex-1 flex items-center gap-2">
