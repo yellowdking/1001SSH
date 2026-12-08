@@ -17,7 +17,7 @@ interface Props {
 export const TemplateCard: React.FC<Props> = ({
   tpl, expanded, busy, hasActiveSession, onToggleExpand, onEdit, onDelete, onImport, onRunNow,
 }) => (
-  <div className="rounded-xl bg-[#0d1017] border border-ag-border p-3.5 space-y-2">
+  <div className="rounded-xl bg-ag-input border border-ag-border p-3.5 space-y-2">
     <div className="flex items-start justify-between gap-2">
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5 flex-wrap">
@@ -62,7 +62,7 @@ export const TemplateCard: React.FC<Props> = ({
         {expanded ? '收起脚本内容 ▲' : '预览完整脚本 ▼'}
       </button>
       {expanded && (
-        <pre className="mt-1.5 p-2.5 rounded-lg bg-[#090b10] border border-ag-border font-mono text-[11px] text-indigo-200/90 max-h-52 overflow-auto whitespace-pre-wrap break-all">
+        <pre className="mt-1.5 p-2.5 rounded-lg bg-ag-panel border border-ag-border font-mono text-[11px] text-indigo-200/90 max-h-52 overflow-auto whitespace-pre-wrap break-all">
           {tpl.command}
         </pre>
       )}
