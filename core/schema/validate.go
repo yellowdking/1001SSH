@@ -121,6 +121,9 @@ func SanitizeSettings(in models.AppSettings) models.AppSettings {
 	d := models.DefaultSettings()
 	out := in
 	t := strings.ToLower(strings.TrimSpace(out.Theme))
+	if t == "liquid_glass" {
+		t = models.ThemeAppleGlass
+	}
 	if !inEnum("AppSettings", "theme", t) {
 		out.Theme = models.ThemeDark
 	} else {
