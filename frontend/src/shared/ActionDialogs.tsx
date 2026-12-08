@@ -25,9 +25,9 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   onConfirm,
   onCancel,
 }) => (
-  <ModalShell open={open} onClose={onCancel} zIndexClass={zIndexClass} backdropClassName="bg-black/75">
+  <ModalShell open={open} onClose={onCancel} zIndexClass={zIndexClass}>
     <div className="w-full max-w-md rounded-2xl bg-ag-panel border border-ag-borderStrong shadow-ag overflow-hidden">
-      <div className="px-5 py-3.5 border-b border-ag-border bg-[#11151f] flex items-center justify-between gap-2">
+      <div className="px-5 py-3.5 border-b border-ag-border bg-ag-sidebar flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <AlertTriangle className={`w-4 h-4 shrink-0 ${danger ? 'text-rose-400' : 'text-amber-300'}`} />
           <h3 className="text-sm font-semibold text-ag-text truncate">{title}</h3>
@@ -37,7 +37,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         </button>
       </div>
       <div className="p-5 text-xs text-ag-text leading-relaxed whitespace-pre-line">{message}</div>
-      <div className="px-5 py-3.5 border-t border-ag-border bg-[#11151f] flex justify-end gap-2">
+      <div className="px-5 py-3.5 border-t border-ag-border bg-ag-sidebar flex justify-end gap-2">
         <button type="button" autoFocus={danger} onClick={onCancel} className="ag-btn-ghost text-xs">{cancelLabel}</button>
         <button
           type="button"
@@ -106,9 +106,9 @@ export const PromptDialog: React.FC<PromptDialogProps> = ({
   }
 
   return (
-    <ModalShell open={open} onClose={onCancel} zIndexClass={zIndexClass} backdropClassName="bg-black/75">
+    <ModalShell open={open} onClose={onCancel} zIndexClass={zIndexClass}>
       <form onSubmit={submit} className="w-full max-w-md rounded-2xl bg-ag-panel border border-ag-borderStrong shadow-ag overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-ag-border bg-[#11151f] flex items-center justify-between gap-2">
+        <div className="px-5 py-3.5 border-b border-ag-border bg-ag-sidebar flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <HelpCircle className="w-4 h-4 text-indigo-400 shrink-0" />
             <h3 className="text-sm font-semibold text-ag-text truncate">{title}</h3>
@@ -129,7 +129,7 @@ export const PromptDialog: React.FC<PromptDialogProps> = ({
                   className={`px-2.5 py-1 rounded-lg text-xs font-mono border transition ${
                     value.trim().toLowerCase() === p.toLowerCase()
                       ? 'bg-indigo-500/20 border-indigo-400/60 text-indigo-200'
-                      : 'bg-[#0d1017] border-ag-border text-ag-muted hover:text-ag-text'
+                      : 'bg-ag-input border-ag-border text-ag-muted hover:text-ag-text'
                   }`}
                 >
                   {p}
@@ -147,7 +147,7 @@ export const PromptDialog: React.FC<PromptDialogProps> = ({
           />
           {error && <p className="text-xs text-rose-300">{error}</p>}
         </div>
-        <div className="px-5 py-3.5 border-t border-ag-border bg-[#11151f] flex justify-end gap-2">
+        <div className="px-5 py-3.5 border-t border-ag-border bg-ag-sidebar flex justify-end gap-2">
           <button type="button" onClick={onCancel} className="ag-btn-ghost text-xs">{cancelLabel}</button>
           <button type="submit" className="ag-btn-primary text-xs">{confirmLabel}</button>
         </div>
