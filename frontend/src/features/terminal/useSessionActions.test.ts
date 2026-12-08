@@ -5,6 +5,7 @@ import type { TerminalActions } from './terminalStream'
 import type { SidebarTab } from '../hosts/Sidebar'
 
 const DEFAULT_SETTINGS: AppSettings = {
+  theme: 'dark',
   autocompleteEnabled: true,
   autocompleteFromHistory: true,
   autoOpenSftp: true,
