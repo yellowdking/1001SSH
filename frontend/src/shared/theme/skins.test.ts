@@ -67,28 +67,36 @@ describe('v2.4.0 4-skin architecture & xterm terminal palettes', () => {
     expect(BUILTIN_SKINS.map((s) => s.label)).toEqual([
       '深空暗夜',
       '白灰极简',
-      '苹果玻璃',
+      '液态玻璃',
       '青花翠绿',
     ])
     expect(getSkinSpec('dark')).toMatchObject({ isLight: false, isGlass: false })
     expect(getSkinSpec('minimal_light')).toMatchObject({ isLight: true, isGlass: false })
-    expect(getSkinSpec('apple_glass')).toMatchObject({ isLight: false, isGlass: true })
+    expect(getSkinSpec('apple_glass')).toMatchObject({
+      label: '液态玻璃',
+      isLight: true,
+      isGlass: true,
+      swatches: ['#e8f3ff', '#ffffff', '#007aff'],
+    })
     expect(getSkinSpec('celadon_jade')).toMatchObject({ isLight: true, isGlass: false })
     expect(DEFAULT_SETTINGS.theme).toBe('dark')
   })
 
-  it('normalizes legacy empty or unknown theme IDs cleanly to dark and cycles through all 4 skins', () => {
+  it('normalizes legacy empty or unknown theme IDs cleanly to dark, maps liquid_glass alias, and cycles through all 4 skins', () => {
     expect(normalizeSkinId(undefined)).toBe('dark')
     expect(normalizeSkinId(null)).toBe('dark')
     expect(normalizeSkinId('')).toBe('dark')
     expect(normalizeSkinId('  UNKNOWN_THEME ')).toBe('dark')
     expect(normalizeSkinId(' MINIMAL_LIGHT ')).toBe('minimal_light')
     expect(normalizeSkinId('APPLE_GLASS')).toBe('apple_glass')
+    expect(normalizeSkinId('liquid_glass')).toBe('apple_glass')
+    expect(normalizeSkinId(' LIQUID_GLASS ')).toBe('apple_glass')
     expect(normalizeSkinId('celadon_jade')).toBe('celadon_jade')
 
     expect(getNextSkinId('dark')).toBe('minimal_light')
     expect(getNextSkinId('minimal_light')).toBe('apple_glass')
     expect(getNextSkinId('apple_glass')).toBe('celadon_jade')
+    expect(getNextSkinId('liquid_glass')).toBe('celadon_jade')
     expect(getNextSkinId('celadon_jade')).toBe('dark')
     expect(getNextSkinId('invalid')).toBe('minimal_light')
   })
@@ -133,12 +141,19 @@ describe('v2.4.0 4-skin architecture & xterm terminal palettes', () => {
     expect(store.get(THEME_STORAGE_KEY)).toBe('celadon_jade')
     expect(readStoredSkinId()).toBe('celadon_jade')
 
-    expect(applyDomSkin('apple_glass')).toBe('apple_glass')
+    expect(applyDomSkin('liquid_glass')).toBe('apple_glass')
     expect(rootEl.dataset.theme).toBe('apple_glass')
+    expect(rootEl.style.colorScheme).toBe('light')
+    expect(classes.has('light')).toBe(true)
+    expect(classes.has('dark')).toBe(false)
+    expect(store.get(THEME_STORAGE_KEY)).toBe('apple_glass')
+
+    expect(applyDomSkin('dark')).toBe('dark')
+    expect(rootEl.dataset.theme).toBe('dark')
     expect(rootEl.style.colorScheme).toBe('dark')
     expect(classes.has('dark')).toBe(true)
     expect(classes.has('light')).toBe(false)
-    expect(store.get(THEME_STORAGE_KEY)).toBe('apple_glass')
+    expect(store.get(THEME_STORAGE_KEY)).toBe('dark')
   })
 
   it('provides calibrated xterm ITheme palettes for all 4 skins with strong daylight contrast on light skins', () => {
@@ -156,17 +171,19 @@ describe('v2.4.0 4-skin architecture & xterm terminal palettes', () => {
     expect(light.cursor).toBe('#334155')
 
     const glass = getTerminalTheme('apple_glass')
-    expect(glass.background).toBe('rgba(13, 21, 38, 0.78)')
-    expect(glass.foreground).toBe('#f0f6ff')
-    expect(glass.cursor).toBe('#0a84ff')
+    expect(glass.background).toBe('rgba(246, 251, 255, 0.52)')
+    expect(glass.foreground).toBe('#0c1b33')
+    expect(glass.cursor).toBe('#007aff')
+    expect(glass.cursorAccent).toBe('#ffffff')
+    expect(getTerminalTheme('liquid_glass')).toEqual(glass)
 
     const jade = getTerminalTheme('celadon_jade')
     expect(jade.background).toBe('#f2f8f5')
     expect(jade.foreground).toBe('#102a23')
     expect(jade.cursor).toBe('#0d9488')
 
-    // Verify WCAG contrast >= 4.5:1 for foreground and core ANSI colors on both daylight terminal skins!
-    for (const palette of [light, jade]) {
+    // Verify WCAG contrast >= 4.5:1 for foreground and core ANSI colors across all 3 daylight terminal skins!
+    for (const palette of [light, glass, jade]) {
       const bg = palette.background!
       expect(contrastRatio(palette.foreground!, bg)).toBeGreaterThan(10)
       for (const ansiColor of [
@@ -180,21 +197,19 @@ describe('v2.4.0 4-skin architecture & xterm terminal palettes', () => {
         expect(contrastRatio(ansiColor, bg)).toBeGreaterThanOrEqual(4.5)
       }
     }
+    expect(contrastRatio(glass.foreground!, glass.background!)).toBeGreaterThan(11)
 
-    // Verify dark & apple_glass contrast >= 4.5:1 for foreground and core ANSI colors
-    for (const palette of [dark, glass]) {
-      const bg = palette.background!
-      expect(contrastRatio(palette.foreground!, bg)).toBeGreaterThan(11)
-      for (const ansiColor of [
-        palette.red!,
-        palette.green!,
-        palette.yellow!,
-        palette.blue!,
-        palette.magenta!,
-        palette.cyan!,
-      ]) {
-        expect(contrastRatio(ansiColor, bg)).toBeGreaterThanOrEqual(4.5)
-      }
+    // Verify dark contrast >= 4.5:1 for foreground and core ANSI colors
+    expect(contrastRatio(dark.foreground!, dark.background!)).toBeGreaterThan(11)
+    for (const ansiColor of [
+      dark.red!,
+      dark.green!,
+      dark.yellow!,
+      dark.blue!,
+      dark.magenta!,
+      dark.cyan!,
+    ]) {
+      expect(contrastRatio(ansiColor, dark.background!)).toBeGreaterThanOrEqual(4.5)
     }
   })
 })
