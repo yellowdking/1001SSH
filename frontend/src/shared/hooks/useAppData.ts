@@ -10,6 +10,7 @@ import { useSftpSlice } from '../../features/sftp/useSftpSlice'
 import { useTerminalSlice } from '../../features/terminal/useTerminalSlice'
 import { upsertTunnelView } from '../../features/tunnels/useTunnelsSlice'
 import { DEFAULT_SETTINGS, useSettingsSlice } from '../../features/settings/useSettingsSlice'
+import { normalizeSkinId, readStoredSkinId } from '../theme/skins'
 import type { Toast } from './sliceContext'
 
 /** Composes the per-feature state slices and owns cross-slice loading / lock purge. */
@@ -62,7 +63,7 @@ export function useAppData(showToast: Toast) {
     resetTools()
     setTunnels([])
     setSecurityInfo(null)
-    setSettings({ ...DEFAULT_SETTINGS })
+    setSettings({ ...DEFAULT_SETTINGS, theme: readStoredSkinId() })
     setUpdateInfo(null)
   }, [lockedRef, resetSessions, resetSftp, resetServers, resetKeys, resetTools, setSecurityInfo, setSettings, setUpdateInfo])
 
@@ -124,7 +125,11 @@ export function useAppData(showToast: Toast) {
       setHistory(hist || [])
       setTunnels(tuns || [])
       if (cfg) {
-        setSettings({ ...DEFAULT_SETTINGS, ...cfg })
+        setSettings({
+          ...DEFAULT_SETTINGS,
+          ...cfg,
+          theme: normalizeSkinId(cfg.theme),
+        })
         setSettingsReloadSeq((n) => n + 1)
       }
       if (sec) setSecurityInfo(sec)
