@@ -103,15 +103,18 @@ type Manager struct {
 	onSessionConnected func(sessionID, serverID string)
 	onCWDDiscovered    func(sessionID, serverID, dir string, entries []models.SFTPFileEntry)
 	dirWarmupInFlight  sync.Map
-	sftpDial          func(sessionID string) (*sftp.Client, error)
-	knownHostsPathFn  func() string
-	transferMu        sync.Mutex
-	transferCancel    map[string]transferEntry
-	tunnelMu          sync.Mutex
-	tunnels           map[string]*activeTunnel
-	tunnelEpoch       atomic.Uint64
-	suspended         atomic.Bool
-	resumeSeq         atomic.Uint64
+	sftpDial           func(sessionID string) (*sftp.Client, error)
+	knownHostsPathFn   func() string
+	transferMu         sync.Mutex
+	transferCancel     map[string]transferEntry
+	tunnelMu           sync.Mutex
+	tunnels            map[string]*activeTunnel
+	tunnelEpoch        atomic.Uint64
+	remoteProxyMu      sync.Mutex
+	remoteProxies      map[string]*activeRemoteProxy
+	allowLoopbackTest  bool
+	suspended          atomic.Bool
+	resumeSeq          atomic.Uint64
 }
 
 func NewManager(store *vault.Store, events EventSink) *Manager {
@@ -121,6 +124,7 @@ func NewManager(store *vault.Store, events EventSink) *Manager {
 		sessions:       make(map[string]*sessionState),
 		transferCancel: make(map[string]transferEntry),
 		tunnels:        make(map[string]*activeTunnel),
+		remoteProxies:  make(map[string]*activeRemoteProxy),
 	}
 }
 
