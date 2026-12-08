@@ -110,6 +110,20 @@ export function formatSetipCacheBadge(status: SetipListCacheStatus | null | unde
   return `已缓存 ${total} 项`
 }
 
+export function formatSetipVersionTag(version?: string): string {
+  const clean = (version || '').trim().replace(/^setip\s+/i, '').replace(/^v/i, '')
+  return clean ? `v${clean}` : ''
+}
+
+export function formatSetipUpgradeBadge(
+  needsScriptUpgrade?: boolean,
+  localScriptVersion?: string
+): string {
+  if (!needsScriptUpgrade) return ''
+  const vTag = formatSetipVersionTag(localScriptVersion)
+  return vTag ? `可更新 ${vTag}` : '可更新'
+}
+
 export function findMatchingSavedCombo(
   combos: SetipComboPreset[],
   selectedTokens: string[]
