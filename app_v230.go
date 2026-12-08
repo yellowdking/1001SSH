@@ -113,9 +113,12 @@ func (a *App) onSessionConnectedHook(sessionID, serverID string) {
 	combos := store.ListSetipCombos()
 	localStatus := setip.GetCacheStatus(cacheDir, combos)
 
+	var upstreamManifestAt string
 	if localStatus.Ready && isCacheOlderThan(localStatus.UpdatedAt, 10*time.Minute) {
+		proxyCfg := store.GetSettings().EffectiveAppProxy()
 		upCtx, cancelUp := context.WithTimeout(bgCtx, 5*time.Second)
-		_, updated, _ := setip.CheckUpstreamSetipVersion(upCtx, store.GetSettings().EffectiveAppProxy(), cacheDir)
+		_, updated, _ := setip.CheckUpstreamSetipVersion(upCtx, proxyCfg, cacheDir)
+		upstreamManifestAt, _ = setip.FetchUpstreamIPDataManifestAt(upCtx, proxyCfg)
 		cancelUp()
 		if updated {
 			localStatus = setip.GetCacheStatus(cacheDir, combos)
@@ -157,14 +160,22 @@ func (a *App) onSessionConnectedHook(sessionID, serverID string) {
 	if closing || bgCtx.Err() != nil || store.IsLocked() {
 		return
 	}
+	effectiveLocalListAt := localStatus.UpdatedAt
+	if upstreamManifestAt != "" && setip.IsTimestampNewer(upstreamManifestAt, effectiveLocalListAt) {
+		effectiveLocalListAt = upstreamManifestAt
+	}
+	listsOutdated := setip.CacheListsNeedUpgrade(cacheDir) ||
+		(upstreamManifestAt != "" && setip.IsTimestampNewer(upstreamManifestAt, cfg.LastPushedListAt))
 	needsScriptUpgrade := setip.IsSetipVersionOutdated(serverVer, targetVer)
-	needsListRefresh := !localStatus.Ready || cfg.LastPushedListAt == "" || localStatus.UpdatedAt > cfg.LastPushedListAt || needsScriptUpgrade
+	needsListRefresh := !localStatus.Ready || cfg.LastPushedListAt == "" ||
+		setip.IsTimestampNewer(effectiveLocalListAt, cfg.LastPushedListAt) ||
+		listsOutdated || needsScriptUpgrade
 	a.emitEvent("setip:sync-prompt", models.SetipSyncPromptEvent{
 		SessionID:           sessionID,
 		ServerID:            serverID,
 		ServerName:          srvName,
 		ServerListAt:        cfg.LastPushedListAt,
-		LocalListAt:         localStatus.UpdatedAt,
+		LocalListAt:         effectiveLocalListAt,
 		ServerScriptVersion: serverVer,
 		LocalScriptVersion:  targetVer,
 		NeedsScriptUpgrade:  needsScriptUpgrade,
