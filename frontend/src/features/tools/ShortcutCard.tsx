@@ -44,7 +44,7 @@ export const ShortcutCard: React.FC<Props> = React.memo(({ sc, hasActiveSession,
           </div>
         </div>
         {sc.description && <p className="text-[11px] text-ag-muted mt-1">{sc.description}</p>}
-        <pre className="mt-2 p-2 rounded-lg bg-[#0b0d12] border border-ag-border/80 font-mono text-[11px] text-indigo-200/95 max-h-28 overflow-y-auto overflow-x-auto whitespace-pre-wrap break-all">
+        <pre className="mt-2 p-2 rounded-lg bg-ag-input border border-ag-border/80 font-mono text-[11px] text-indigo-200/95 max-h-28 overflow-y-auto overflow-x-auto whitespace-pre-wrap break-all">
           {sc.command}
         </pre>
       </div>
