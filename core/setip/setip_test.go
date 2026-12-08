@@ -142,7 +142,7 @@ func startForwardHTTPProxy(t *testing.T) (models.ProxyConfig, *atomic.Int64) {
 }
 
 func startMockSetipUpstream(t *testing.T, gxCIDR string) UpstreamSources {
-	return startMockSetipUpstreamVersion(t, gxCIDR, "2.1.1")
+	return startMockSetipUpstreamVersion(t, gxCIDR, "2.1.2")
 }
 
 func startMockSetipUpstreamVersion(t *testing.T, gxCIDR string, scriptVer string) UpstreamSources {
@@ -159,7 +159,7 @@ func startMockSetipUpstreamVersion(t *testing.T, gxCIDR string, scriptVer string
 		_, _ = w.Write([]byte(fakeSHA))
 	})
 	mux.HandleFunc("/iplist/manifest.json", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"generated_at":"2026-12-08T11:31:58Z","schema_version":1,"total_files":36}`))
+		_, _ = w.Write([]byte(`{"generated_at":"2026-12-08T14:30:26Z","schema_version":1,"total_files":36}`))
 	})
 	mux.HandleFunc("/iplist/special/china.txt", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("1.0.1.0/24\n1.0.2.0/23\n"))
@@ -327,7 +327,7 @@ func TestRefreshLocalListsComboRebuildAndLocalVsServerApply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RefreshLocalListsFromSources failed: %v", err)
 	}
-	if !status.Ready || status.FileCount < 36 || status.ComboCount != 3 || status.ScriptVersion != "2.1.1" || len(status.ScriptSHA256) != 64 {
+	if !status.Ready || status.FileCount < 36 || status.ComboCount != 3 || status.ScriptVersion != "2.1.2" || len(status.ScriptSHA256) != 64 {
 		t.Fatalf("unexpected cache status: %+v", status)
 	}
 	if proxyHits.Load() < 38 {
@@ -394,8 +394,8 @@ func TestRefreshLocalListsComboRebuildAndLocalVsServerApply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ApplyConfigWithSources (local) failed: %v", err)
 	}
-	if !sawLocalApplyCache || appliedLocal.LastPushedListAt == "" || appliedLocal.LastAppliedAt == "" || appliedLocal.LastPushedScriptVersion != "2.1.1" {
-		t.Fatalf("expected local cache apply + timestamps + LastPushedScriptVersion=2.1.1, got %+v", appliedLocal)
+	if !sawLocalApplyCache || appliedLocal.LastPushedListAt == "" || appliedLocal.LastAppliedAt == "" || appliedLocal.LastPushedScriptVersion != "2.1.2" {
+		t.Fatalf("expected local cache apply + timestamps + LastPushedScriptVersion=2.1.2, got %+v", appliedLocal)
 	}
 
 	// Stale bj_tj.txt must be deleted locally and absent from pushed tar.gz!
@@ -409,7 +409,7 @@ func TestRefreshLocalListsComboRebuildAndLocalVsServerApply(t *testing.T) {
 	if gotCombo := strings.TrimSpace(tarEntries["cache/combos/gd_gx.txt"]); gotCombo != "14.20.0.0/25\n14.21.0.0/24" {
 		t.Fatalf("expected refreshed gd_gx.txt in tar.gz, got %q", gotCombo)
 	}
-	if tarEntries["setip.sh"] == "" || tarEntries["cache/china.txt"] == "" || tarEntries["cache/450000.txt"] == "" || tarEntries["cache/.gssh_pushed_at"] == "" || strings.TrimSpace(tarEntries["cache/.gssh_setip_ver"]) != "2.1.1" {
+	if tarEntries["setip.sh"] == "" || tarEntries["cache/china.txt"] == "" || tarEntries["cache/450000.txt"] == "" || tarEntries["cache/.gssh_pushed_at"] == "" || strings.TrimSpace(tarEntries["cache/.gssh_setip_ver"]) != "2.1.2" {
 		t.Fatalf("missing required files or .gssh_setip_ver in pushed tar.gz bundle: ver=%q", tarEntries["cache/.gssh_setip_ver"])
 	}
 
@@ -435,7 +435,7 @@ func TestRefreshLocalListsComboRebuildAndLocalVsServerApply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InspectRemote failed: %v", err)
 	}
-	if !inspected.Installed || inspected.Version != "2.0.0" || inspected.LocalScriptVersion != "2.1.1" || !inspected.NeedsScriptUpgrade || !inspected.NeedsListPush || inspected.EnableCron {
+	if !inspected.Installed || inspected.Version != "2.0.0" || inspected.LocalScriptVersion != "2.1.2" || !inspected.NeedsScriptUpgrade || !inspected.NeedsListPush || inspected.EnableCron {
 		t.Fatalf("unexpected InspectRemote result: %+v", inspected)
 	}
 
@@ -560,38 +560,38 @@ func TestV250SetipVersionParsingComparisonEnsureLatestAndPushListsMigration(t *t
 	}
 }
 
-func TestV253SetipV211FusedListUpgradeAndNPMToggleRoundtrip(t *testing.T) {
-	if LatestKnownSetipVersion != "2.1.1" {
-		t.Fatalf("expected LatestKnownSetipVersion == 2.1.1, got %q", LatestKnownSetipVersion)
+func TestV254SetipV212DisjointListUpgradeHKLeakPurgeAndNPMToggleRoundtrip(t *testing.T) {
+	if LatestKnownSetipVersion != "2.1.2" {
+		t.Fatalf("expected LatestKnownSetipVersion == 2.1.2, got %q", LatestKnownSetipVersion)
 	}
-	if !IsSetipVersionOutdated("2.1.0", LatestKnownSetipVersion) || IsSetipVersionOutdated("2.1.1", LatestKnownSetipVersion) {
-		t.Fatal("expected 2.1.0 outdated vs 2.1.1")
+	if !IsSetipVersionOutdated("2.1.1", LatestKnownSetipVersion) || IsSetipVersionOutdated("2.1.2", LatestKnownSetipVersion) {
+		t.Fatal("expected 2.1.1 outdated vs 2.1.2")
 	}
 
-	// 1. Seed a 2.1.0 cache (unfused lists) -> simulate EnsureLatestSetipScript upgrading ONLY setip.sh to 2.1.1
-	// -> verify CacheListsNeedUpgrade stays true AND ApplyConfig still performs a full 36-file + combo list refresh!
+	// 1. Seed a 2.1.1 cache containing leaked HK cloud CIDR (43.137.0.0/16) -> simulate EnsureLatestSetipScript
+	// upgrading ONLY setip.sh to 2.1.2 -> verify CacheListsNeedUpgrade stays true AND ApplyConfig performs a full
+	// 36-file + combo list refresh that purges 43.137.0.0/16 while preserving cellular 223.104.79.0/24!
 	cacheDir := setipTestTempDir(t)
 	combos := []models.SetipComboPreset{{ID: "c1", Name: "两广", Regions: []string{"gd", "gx"}, ComboKey: "gd_gx"}}
-	src210 := startMockSetipUpstreamVersion(t, "14.20.0.128/25", "2.1.0")
-	st210, err := RefreshLocalListsWithSources(context.Background(), models.ProxyConfig{Type: models.ProxyNone}, cacheDir, combos, nil, src210)
-	if err != nil || st210.ScriptVersion != "2.1.0" {
-		t.Fatalf("seed 2.1.0 failed: %+v err=%v", st210, err)
+	src211 := startMockSetipUpstreamVersion(t, "43.137.0.0/16", "2.1.1")
+	st211, err := RefreshLocalListsWithSources(context.Background(), models.ProxyConfig{Type: models.ProxyNone}, cacheDir, combos, nil, src211)
+	if err != nil || st211.ScriptVersion != "2.1.1" {
+		t.Fatalf("seed 2.1.1 failed: %+v err=%v", st211, err)
 	}
 	if !CacheListsNeedUpgrade(cacheDir) {
-		t.Fatal("expected CacheListsNeedUpgrade=true for 2.1.0 lists")
+		t.Fatal("expected CacheListsNeedUpgrade=true for 2.1.1 lists so HK-leaked lists are refreshed")
 	}
 
-	src211 := startMockSetipUpstreamVersion(t, "223.104.79.0/24", "2.1.1")
-	ver, _, updated, err := EnsureLatestSetipScript(context.Background(), models.ProxyConfig{Type: models.ProxyNone}, cacheDir, src211)
-	if err != nil || !updated || ver != "2.1.1" {
-		t.Fatalf("EnsureLatestSetipScript 2.1.0->2.1.1 failed: ver=%q updated=%v err=%v", ver, updated, err)
+	src212 := startMockSetipUpstreamVersion(t, "223.104.79.0/24", "2.1.2")
+	ver, _, updated, err := EnsureLatestSetipScript(context.Background(), models.ProxyConfig{Type: models.ProxyNone}, cacheDir, src212)
+	if err != nil || !updated || ver != "2.1.2" {
+		t.Fatalf("EnsureLatestSetipScript 2.1.1->2.1.2 failed: ver=%q updated=%v err=%v", ver, updated, err)
 	}
-	// Even though setip.sh is now 2.1.1, raw/*.txt are still from 2.1.0 so CacheListsNeedUpgrade MUST remain true!
+	// Even though setip.sh is now 2.1.2, raw/*.txt are still from 2.1.1 so CacheListsNeedUpgrade MUST remain true!
 	if !CacheListsNeedUpgrade(cacheDir) {
-		t.Fatal("expected CacheListsNeedUpgrade=true after script-only upgrade to 2.1.1")
+		t.Fatal("expected CacheListsNeedUpgrade=true after script-only upgrade to 2.1.2")
 	}
 
-	// Simulate default-source check by temporarily matching DefaultIPListBaseURL check via ApplyConfigWithSources
 	var pushedTar []byte
 	var writtenConf string
 	exec := &mockSessionExecutor{
@@ -617,29 +617,29 @@ func TestV253SetipV211FusedListUpgradeAndNPMToggleRoundtrip(t *testing.T) {
 	}
 
 	cfg := models.SetipServerConfig{
-		ServerID:  "srv-211",
+		ServerID:  "srv-212",
 		Mode:      models.SetipModeLocal,
 		EnableNPM: true,
 		NPMGroups: parsed.npmGroups,
 	}
-	applied, err := ApplyConfigWithSources(context.Background(), exec, "sess-211", models.ProxyConfig{Type: models.ProxyNone}, cacheDir, cfg, combos, src211)
+	applied, err := ApplyConfigWithSources(context.Background(), exec, "sess-212", models.ProxyConfig{Type: models.ProxyNone}, cacheDir, cfg, combos, src212)
 	if err != nil {
-		t.Fatalf("ApplyConfigWithSources 2.1.1 failed: %v", err)
+		t.Fatalf("ApplyConfigWithSources 2.1.2 failed: %v", err)
 	}
 	if CacheListsNeedUpgrade(cacheDir) {
-		t.Fatal("expected CacheListsNeedUpgrade=false after full 2.1.1 list refresh")
+		t.Fatal("expected CacheListsNeedUpgrade=false after full 2.1.2 list refresh")
 	}
-	if applied.LastPushedScriptVersion != "2.1.1" {
-		t.Fatalf("expected LastPushedScriptVersion=2.1.1, got %q", applied.LastPushedScriptVersion)
+	if applied.LastPushedScriptVersion != "2.1.2" {
+		t.Fatalf("expected LastPushedScriptVersion=2.1.2, got %q", applied.LastPushedScriptVersion)
 	}
 	entries := readTarGzEntries(t, pushedTar)
-	if !strings.Contains(entries["cache/combos/gd_gx.txt"], "223.104.79.0/24") {
-		t.Fatalf("expected newly fused cellular CIDR 223.104.79.0/24 in rebuilt gd_gx.txt, got %q", entries["cache/combos/gd_gx.txt"])
+	if !strings.Contains(entries["cache/combos/gd_gx.txt"], "223.104.79.0/24") || strings.Contains(entries["cache/combos/gd_gx.txt"], "43.137.0.0/16") {
+		t.Fatalf("expected clean disjoint CIDR 223.104.79.0/24 without leaked HK 43.137.0.0/16 in gd_gx.txt, got %q", entries["cache/combos/gd_gx.txt"])
 	}
 	if !strings.Contains(writtenConf, `"gd,gx|mobile_group|off"`) {
 		t.Fatalf("expected toggled-off NPM group in geoip.conf, got:\n%s", writtenConf)
 	}
-	if !IsTimestampNewer("2026-12-08T11:31:58Z", "2026-12-07T00:00:00Z") {
-		t.Fatal("expected IsTimestampNewer true for v2.1.1 ip-data manifest timestamp")
+	if !IsTimestampNewer("2026-12-08T14:30:26Z", "2026-12-08T11:31:58Z") {
+		t.Fatal("expected IsTimestampNewer true for v2.1.2 ip-data manifest timestamp over v2.1.1")
 	}
 }
