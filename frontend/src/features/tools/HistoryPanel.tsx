@@ -150,8 +150,8 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = React.memo(({
   const hasActiveSession = !!activeSessionId
 
   return (
-    <div className={`flex flex-col h-full min-w-0 ${compact ? 'w-full border-l border-ag-border bg-ag-sidebar' : 'flex-1 bg-ag-bg'}`}>
-      <div className="px-4 py-3 border-b border-ag-border bg-[#0f1219] space-y-2.5">
+    <div className={`flex flex-col h-full min-w-0 ${compact ? 'w-full border-l border-ag-border bg-ag-sidebar' : 'flex-1 bg-ag-bg ag-app-root'}`}>
+      <div className="px-4 py-3 border-b border-ag-border bg-ag-sidebar space-y-2.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <History className="w-4 h-4 text-emerald-400" />
@@ -163,7 +163,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = React.memo(({
         <div className="flex items-center gap-2">
           <div className="relative flex-1 min-w-0">
             <Search className="w-3.5 h-3.5 text-ag-subtle absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索历史命令..." className="w-full rounded-lg bg-[#0b0d12] border border-ag-border pl-8 pr-2.5 py-1.5 text-xs text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-emerald-500/50" />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索历史命令..." className="w-full rounded-lg bg-ag-input border border-ag-border pl-8 pr-2.5 py-1.5 text-xs text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-emerald-500/50" />
           </div>
           {activeServerId && (
             <button onClick={() => setOnlyCurrentServer((v) => !v)} className={`px-2.5 py-1.5 rounded-lg text-[11px] border transition shrink-0 ${onlyCurrentServer ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300' : 'bg-ag-panel border-ag-border text-ag-muted'}`}>
