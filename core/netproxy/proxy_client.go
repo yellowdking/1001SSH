@@ -19,7 +19,7 @@ import (
 
 const (
 	DefaultProbeURL  = "https://raw.githubusercontent.com/yellowdking/setip/main/setip.sh.sha256"
-	FallbackProbeURL = "https://metowolf.github.io/iplist/data/special/china.txt"
+	FallbackProbeURL = "https://raw.githubusercontent.com/yellowdking/setip/ip-data/special/china.txt"
 
 	defaultDialTimeout         = 12 * time.Second
 	defaultTLSHandshakeTimeout = 12 * time.Second
