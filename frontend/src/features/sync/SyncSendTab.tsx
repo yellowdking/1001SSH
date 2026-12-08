@@ -73,7 +73,7 @@ export const SyncSendTab: React.FC<Props> = ({ relay, overview, onBusyChange, on
               ['模板', overview?.templateCount ?? 0],
               ['隧道', overview?.tunnelCount ?? 0],
             ].map(([k, v]) => (
-              <div key={String(k)} className="rounded-lg bg-[#0d111a] border border-ag-border py-1.5 px-1">
+              <div key={String(k)} className="rounded-lg bg-ag-input border border-ag-border py-1.5 px-1">
                 <div className="text-sm font-semibold text-ag-text font-mono">{v}</div>
                 <div className="text-[10px] text-ag-muted">{k}</div>
               </div>
@@ -87,7 +87,7 @@ export const SyncSendTab: React.FC<Props> = ({ relay, overview, onBusyChange, on
             className={`text-left p-3.5 rounded-xl border transition ${
               sendMode === 1
                 ? 'bg-indigo-500/15 border-indigo-400/60'
-                : 'bg-[#0d111a] border-ag-border hover:border-ag-borderStrong'
+                : 'bg-ag-input border-ag-border hover:border-ag-borderStrong'
             }`}
           >
             <div className="flex items-center gap-2 text-xs font-semibold text-ag-text">
@@ -102,7 +102,7 @@ export const SyncSendTab: React.FC<Props> = ({ relay, overview, onBusyChange, on
             className={`text-left p-3.5 rounded-xl border transition ${
               sendMode === 2
                 ? 'bg-indigo-500/15 border-indigo-400/60'
-                : 'bg-[#0d111a] border-ag-border hover:border-ag-borderStrong'
+                : 'bg-ag-input border-ag-border hover:border-ag-borderStrong'
             }`}
           >
             <div className="flex items-center gap-2 text-xs font-semibold text-ag-text">
@@ -113,7 +113,7 @@ export const SyncSendTab: React.FC<Props> = ({ relay, overview, onBusyChange, on
         </div>
 
         {isCustomRelay && (
-          <label className="flex items-center justify-between gap-2 rounded-xl bg-[#0d111a] border border-amber-500/30 px-3.5 py-2.5 cursor-pointer">
+          <label className="flex items-center justify-between gap-2 rounded-xl bg-ag-input border border-amber-500/30 px-3.5 py-2.5 cursor-pointer">
             <span className="text-xs text-amber-200">携带自定义中继配置</span>
             <input
               type="checkbox"
@@ -169,7 +169,7 @@ export const SyncSendTab: React.FC<Props> = ({ relay, overview, onBusyChange, on
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl bg-[#0d111a] border border-ag-border p-4 flex flex-col sm:flex-row items-center gap-4">
+      <div className="rounded-xl bg-ag-input border border-ag-border p-4 flex flex-col sm:flex-row items-center gap-4">
         {sess.mode === 1 && pairUri && <QrCodeSvg value={pairUri} size={184} />}
         <div className="flex-1 w-full space-y-2.5 text-center sm:text-left">
           <div className="text-[11px] text-ag-muted">
