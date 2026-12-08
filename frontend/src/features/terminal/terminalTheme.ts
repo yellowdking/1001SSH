@@ -1,5 +1,6 @@
 import type { ITheme } from '@xterm/xterm'
 import { isMacPlatform } from '../../shared/utils/errors'
+import { normalizeSkinId, type SkinId } from '../../shared/theme/skins'
 
 export const MAC_TERMINAL_FONT = '"SF Mono", "Menlo", "Monaco", "Cascadia Mono", "JetBrains Mono", "Consolas", "Courier New", monospace'
 export const WIN_TERMINAL_FONT = '"Cascadia Mono", "JetBrains Mono", "Consolas", "SF Mono", "Menlo", monospace'
@@ -22,7 +23,7 @@ export function resolveTerminalFontFamily(configured?: string, isMac = isMacPlat
   return trimmed
 }
 
-export const ANTIGRAVITY_TERM_THEME: ITheme = {
+export const DARK_TERM_THEME: ITheme = {
   background: '#0b0d12',
   foreground: '#e6eaf5',
   cursor: '#818cf8',
@@ -44,6 +45,92 @@ export const ANTIGRAVITY_TERM_THEME: ITheme = {
   brightMagenta: '#d8b4fe',
   brightCyan: '#7dd3fc',
   brightWhite: '#ffffff',
+}
+
+export const MINIMAL_LIGHT_TERM_THEME: ITheme = {
+  background: '#fafafc',
+  foreground: '#1e293b',
+  cursor: '#334155',
+  cursorAccent: '#fafafc',
+  selectionBackground: 'rgba(15, 23, 42, 0.14)',
+  black: '#0f172a',
+  red: '#dc2626',
+  green: '#15803d',
+  yellow: '#b45309',
+  blue: '#1d4ed8',
+  magenta: '#7e22ce',
+  cyan: '#0e7490',
+  white: '#475569',
+  brightBlack: '#64748b',
+  brightRed: '#b91c1c',
+  brightGreen: '#166534',
+  brightYellow: '#92400e',
+  brightBlue: '#1e40af',
+  brightMagenta: '#6b21a8',
+  brightCyan: '#155e75',
+  brightWhite: '#0f172a',
+}
+
+export const APPLE_GLASS_TERM_THEME: ITheme = {
+  background: 'rgba(13, 21, 38, 0.78)',
+  foreground: '#f0f6ff',
+  cursor: '#0a84ff',
+  cursorAccent: '#0d1526',
+  selectionBackground: 'rgba(10, 132, 255, 0.30)',
+  black: '#0d1526',
+  red: '#ff6961',
+  green: '#32d74b',
+  yellow: '#ffd60a',
+  blue: '#409cff',
+  magenta: '#bf5af2',
+  cyan: '#64d2ff',
+  white: '#e5f0ff',
+  brightBlack: '#6c82a8',
+  brightRed: '#ff8a84',
+  brightGreen: '#63e67a',
+  brightYellow: '#ffe047',
+  brightBlue: '#70b7ff',
+  brightMagenta: '#d48cff',
+  brightCyan: '#8ce0ff',
+  brightWhite: '#ffffff',
+}
+
+export const CELADON_JADE_TERM_THEME: ITheme = {
+  background: '#f2f8f5',
+  foreground: '#102a23',
+  cursor: '#0d9488',
+  cursorAccent: '#f2f8f5',
+  selectionBackground: 'rgba(13, 148, 136, 0.18)',
+  black: '#102a23',
+  red: '#c81e1e',
+  green: '#047857',
+  yellow: '#b45309',
+  blue: '#1e40af',
+  magenta: '#6d28d9',
+  cyan: '#0e7490',
+  white: '#3b5e54',
+  brightBlack: '#52796f',
+  brightRed: '#b91c1c',
+  brightGreen: '#065f46',
+  brightYellow: '#92400e',
+  brightBlue: '#1d4ed8',
+  brightMagenta: '#5b21b6',
+  brightCyan: '#155e75',
+  brightWhite: '#0f2922',
+}
+
+export const ANTIGRAVITY_TERM_THEME: ITheme = DARK_TERM_THEME
+
+const TERMINAL_THEMES: Record<SkinId, ITheme> = {
+  dark: DARK_TERM_THEME,
+  minimal_light: MINIMAL_LIGHT_TERM_THEME,
+  apple_glass: APPLE_GLASS_TERM_THEME,
+  celadon_jade: CELADON_JADE_TERM_THEME,
+}
+
+export function getTerminalTheme(themeId?: string): ITheme {
+  const skinId = normalizeSkinId(themeId)
+  return { ...TERMINAL_THEMES[skinId] }
 }
 
 export function base64ToUint8Array(b64: string): Uint8Array {
