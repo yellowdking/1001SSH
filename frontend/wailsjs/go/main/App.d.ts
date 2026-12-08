@@ -235,3 +235,11 @@ export function ComposeCheckDir(arg1:string,arg2:string):Promise<models.ComposeU
 export function ComposeRunUpdate(arg1:string,arg2:string,arg3:string,arg4:Array<string>):Promise<void>;
 
 export function DockerProxyPullImage(arg1:string,arg2:string):Promise<void>;
+
+export function SessionProxyGetStatus(arg1:string):Promise<models.RemoteProxyStatus>;
+
+export function SessionProxySetEnabled(arg1:string,arg2:boolean,arg3:boolean):Promise<models.RemoteProxyStatus>;
+
+export function SessionProxySystemUpdate(arg1:string,arg2:string):Promise<models.RemoteProxyStatus>;
+
+export function SessionProxyDownload(arg1:models.ProxyDownloadRequest):Promise<models.ProxyDownloadResult>;
