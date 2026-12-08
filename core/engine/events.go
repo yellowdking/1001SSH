@@ -34,6 +34,8 @@ type CoreEventEnvelope struct {
 	SetipPrompt     *models.SetipSyncPromptEvent       `json:"setipPrompt,omitempty"`
 	ComposePrompt   *models.ComposeUpdatePrompt        `json:"composePrompt,omitempty"`
 	ComposeProgress *models.ComposeUpdateProgressEvent `json:"composeProgress,omitempty"`
+	RemoteProxy     *models.RemoteProxyStatus          `json:"remoteProxy,omitempty"`
+	ProxyDownload   *models.ProxyDownloadProgressEvent `json:"proxyDownload,omitempty"`
 	Data            any                                `json:"data,omitempty"`
 }
 
@@ -200,6 +202,30 @@ func (q *eventQueue) push(eventType string, payload any) {
 			env.Dir = cp.Dir
 			env.Path = cp.Dir
 			env.ComposeProgress = &cp
+			env.Data = cp
+		}
+	case models.RemoteProxyStatus:
+		cp := v
+		env.SessionID = cp.SessionID
+		env.RemoteProxy = &cp
+	case *models.RemoteProxyStatus:
+		if v != nil {
+			cp := *v
+			env.SessionID = cp.SessionID
+			env.RemoteProxy = &cp
+			env.Data = cp
+		}
+	case models.ProxyDownloadProgressEvent:
+		cp := v
+		env.SessionID = cp.SessionID
+		env.Path = cp.DestPath
+		env.ProxyDownload = &cp
+	case *models.ProxyDownloadProgressEvent:
+		if v != nil {
+			cp := *v
+			env.SessionID = cp.SessionID
+			env.Path = cp.DestPath
+			env.ProxyDownload = &cp
 			env.Data = cp
 		}
 	case map[string]string:
@@ -386,6 +412,24 @@ func (e *Engine) Emit(eventName string, data ...any) {
 				Type:   "tunnel:status",
 				Tunnel: &cp,
 			})
+		}
+	case "proxy:session-status":
+		switch v := data[0].(type) {
+		case models.RemoteProxyStatus:
+			e.events.push("proxy:session-status", v)
+		case *models.RemoteProxyStatus:
+			if v != nil {
+				e.events.push("proxy:session-status", *v)
+			}
+		}
+	case "proxy:download-progress":
+		switch v := data[0].(type) {
+		case models.ProxyDownloadProgressEvent:
+			e.events.push("proxy:download-progress", v)
+		case *models.ProxyDownloadProgressEvent:
+			if v != nil {
+				e.events.push("proxy:download-progress", *v)
+			}
 		}
 	}
 }
