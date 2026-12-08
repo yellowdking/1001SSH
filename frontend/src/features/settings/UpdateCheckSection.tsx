@@ -56,7 +56,7 @@ export const UpdateCheckSection: React.FC<Props> = ({
       <div className="flex items-center gap-2 text-xs font-semibold text-amber-300 uppercase tracking-wider">
         <ArrowUpCircle className="w-3.5 h-3.5" />版本更新
       </div>
-      <div className="rounded-xl bg-[#0d1017] border border-ag-border divide-y divide-ag-border/70">
+      <div className="rounded-xl bg-ag-input border border-ag-border divide-y divide-ag-border/70">
         <label className="flex items-center justify-between p-3 cursor-pointer">
           <span className="text-xs text-ag-text">自动检查更新</span>
           <input type="checkbox" checked={checkOnStartup} onChange={(e) => onToggleCheckOnStartup(e.target.checked)} className="w-4 h-4 accent-indigo-500" />
