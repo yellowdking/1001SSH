@@ -126,7 +126,7 @@ export const SshCacheSection: React.FC<{ onToast: (msg: string, type?: 'info' | 
         </div>
       </div>
 
-      <div className="rounded-xl bg-[#0d1017] border border-ag-border p-3.5 space-y-3">
+      <div className="rounded-xl bg-ag-input border border-ag-border p-3.5 space-y-3">
         {info?.knownHostsPath && (
           <div className="flex items-center gap-2 text-[11px] font-mono text-ag-muted" title={info.knownHostsPath}>
             <FileText className="w-3.5 h-3.5 text-ag-subtle shrink-0" /><span className="truncate">{info.knownHostsPath}</span>
