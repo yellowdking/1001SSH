@@ -1,17 +1,20 @@
-import React from 'react'
-import { ArrowUpCircle, Radio, Terminal, X } from 'lucide-react'
+import React, { useEffect, useRef, useState } from 'react'
+import { ArrowUpCircle, Check, Palette, Radio, Terminal, X } from 'lucide-react'
 import type { SessionInfo, UpdateCheckResult } from '../../types'
 import { api } from '../../wailsApi'
+import { BUILTIN_SKINS, getSkinSpec, normalizeSkinId, type SkinId } from '../../shared/theme/skins'
 
 interface Props {
   sessions: SessionInfo[]
   activeSessionId: string | null
   isServersView: boolean
   broadcastEnabled?: boolean
+  currentTheme?: string
   updateInfo: UpdateCheckResult | null
   onSelectSession: (sessionId: string) => void
   onCloseSession: (sessionId: string) => void
   onToggleBroadcast?: () => void
+  onSelectTheme?: (skinId: SkinId) => void
 }
 
 export const SessionTabsBar: React.FC<Props> = React.memo(({
@@ -19,16 +22,40 @@ export const SessionTabsBar: React.FC<Props> = React.memo(({
   activeSessionId,
   isServersView,
   broadcastEnabled = false,
+  currentTheme = 'dark',
   updateInfo,
   onSelectSession,
   onCloseSession,
   onToggleBroadcast,
+  onSelectTheme,
 }) => {
   const connectedCount = sessions.filter((s) => s.status === 'connected').length
   const broadcastActive = broadcastEnabled && connectedCount >= 2
+  const [skinMenuOpen, setSkinMenuOpen] = useState(false)
+  const menuRef = useRef<HTMLDivElement | null>(null)
+  const activeSkinId = normalizeSkinId(currentTheme)
+  const activeSkin = getSkinSpec(activeSkinId)
+
+  useEffect(() => {
+    if (!skinMenuOpen) return
+    const onPointerDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setSkinMenuOpen(false)
+      }
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSkinMenuOpen(false)
+    }
+    window.addEventListener('mousedown', onPointerDown)
+    window.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown)
+      window.removeEventListener('keydown', onKeyDown)
+    }
+  }, [skinMenuOpen])
 
   return (
-    <div className="h-10 bg-[#0d1017] border-b border-ag-border flex items-center justify-between px-2 gap-2 shrink-0 select-none">
+    <div className="h-10 bg-ag-sidebar border-b border-ag-border flex items-center justify-between px-2 gap-2 shrink-0 select-none relative z-30">
       <div role="tablist" className="flex items-center gap-1 overflow-x-auto min-w-0 flex-1">
         {sessions.map((sess) => {
           const isSelected = isServersView && activeSessionId === sess.sessionId
@@ -113,6 +140,60 @@ export const SessionTabsBar: React.FC<Props> = React.memo(({
             <span>{broadcastActive ? `广播 (${connectedCount})` : '广播'}</span>
           </button>
         )}
+
+        {onSelectTheme && (
+          <div ref={menuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setSkinMenuOpen((v) => !v)}
+              title={`外观皮肤 · ${activeSkin.label}`}
+              aria-label={`外观皮肤 · ${activeSkin.label}`}
+              aria-expanded={skinMenuOpen}
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-ag-panel hover:bg-ag-elevated border border-ag-border text-ag-muted hover:text-ag-text text-xs transition"
+            >
+              <Palette className="w-3.5 h-3.5 text-indigo-300" />
+              <span className="hidden sm:inline">{activeSkin.label}</span>
+            </button>
+
+            {skinMenuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 top-full mt-1.5 w-36 rounded-xl bg-ag-panel border border-ag-borderStrong shadow-ag p-1 z-50"
+              >
+                {BUILTIN_SKINS.map((skin) => {
+                  const selected = skin.id === activeSkinId
+                  return (
+                    <button
+                      key={skin.id}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={selected}
+                      onClick={() => {
+                        setSkinMenuOpen(false)
+                        onSelectTheme(skin.id)
+                      }}
+                      className={`w-full px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 transition ${
+                        selected
+                          ? 'bg-indigo-500/15 text-ag-text font-medium'
+                          : 'text-ag-muted hover:text-ag-text hover:bg-ag-hover'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 truncate">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full border border-black/20 shrink-0"
+                          style={{ backgroundColor: skin.swatches[2] }}
+                        />
+                        <span className="truncate">{skin.label}</span>
+                      </span>
+                      {selected && <Check className="w-3.5 h-3.5 text-indigo-300 shrink-0" />}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
         {updateInfo?.hasUpdate && (
           <button
             type="button"
