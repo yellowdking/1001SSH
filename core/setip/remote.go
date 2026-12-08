@@ -1222,6 +1222,12 @@ fi
 `, strings.ReplaceAll(scriptURL, "'", "'\\''"), strings.ReplaceAll(scriptURL, "'", "'\\''"))
 
 	if out, err := exec.ExecOnSession(ctx, sessionID, wrapRootShell(strings.TrimSpace(installSetipCmd)), nil, 90*time.Second); err != nil {
+		if strings.TrimSpace(cacheDir) != "" && (len(fallbackScript) == 0 || IsSetipVersionOutdated(ParseSetipScriptVersion(fallbackScript), LatestKnownSetipVersion)) {
+			_, _, _, _ = EnsureLatestSetipScript(ctx, proxyCfg, cacheDir, sources)
+			if raw, rErr := os.ReadFile(filepath.Join(cacheDir, "setip.sh")); rErr == nil && len(raw) > 0 {
+				fallbackScript = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
+			}
+		}
 		if len(fallbackScript) > 0 {
 			fbInstall := `
 set -eu
