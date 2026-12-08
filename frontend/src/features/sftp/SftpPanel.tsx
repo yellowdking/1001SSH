@@ -122,7 +122,7 @@ export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, server
         onUploadDone={sftp.handleUploadProgressDone}
       />
 
-      <div className="px-3 py-1.5 border-t border-ag-border/70 bg-[#0d1017] text-[10px] text-ag-subtle flex items-center justify-between gap-2">
+      <div className="px-3 py-1.5 border-t border-ag-border/70 bg-ag-sidebar text-[10px] text-ag-subtle flex items-center justify-between gap-2">
         <span className="truncate">共 {sftp.visibleEntries.length} 项</span>
       </div>
 
