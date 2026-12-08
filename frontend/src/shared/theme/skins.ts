@@ -2,7 +2,7 @@ export type SkinId = 'dark' | 'minimal_light' | 'apple_glass' | 'celadon_jade'
 
 export interface SkinSpec {
   id: SkinId
-  label: '深空暗夜' | '白灰极简' | '苹果玻璃' | '青花翠绿'
+  label: '深空暗夜' | '白灰极简' | '液态玻璃' | '青花翠绿'
   isLight: boolean
   isGlass: boolean
   swatches: readonly [string, string, string]
@@ -27,10 +27,10 @@ export const BUILTIN_SKINS: readonly SkinSpec[] = [
   },
   {
     id: 'apple_glass',
-    label: '苹果玻璃',
-    isLight: false,
+    label: '液态玻璃',
+    isLight: true,
     isGlass: true,
-    swatches: ['#101f3d', '#243a69', '#0a84ff'],
+    swatches: ['#e8f3ff', '#ffffff', '#007aff'],
   },
   {
     id: 'celadon_jade',
@@ -45,6 +45,7 @@ const VALID_SKIN_IDS = new Set<string>(BUILTIN_SKINS.map((s) => s.id))
 
 export function normalizeSkinId(raw?: string | null): SkinId {
   const cleaned = (raw ?? '').trim().toLowerCase()
+  if (cleaned === 'liquid_glass') return 'apple_glass'
   return VALID_SKIN_IDS.has(cleaned) ? (cleaned as SkinId) : 'dark'
 }
 
