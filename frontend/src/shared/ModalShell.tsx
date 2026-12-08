@@ -92,7 +92,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
   open,
   onClose,
   zIndexClass = 'z-50',
-  backdropClassName = 'bg-black/70',
+  backdropClassName = 'ag-modal-backdrop',
   closeOnBackdrop = false,
   children,
 }) => {
