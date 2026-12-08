@@ -261,6 +261,11 @@ printf '\n__GSSH_CONF_END__\n'
 	return res, nil
 }
 
+// IsTimestampNewer reports whether newerTS is a strictly newer RFC3339 timestamp than olderTS.
+func IsTimestampNewer(newerTS, olderTS string) bool {
+	return isTimestampNewer(newerTS, olderTS)
+}
+
 func isTimestampNewer(localTS, serverTS string) bool {
 	localTS = strings.TrimSpace(localTS)
 	serverTS = strings.TrimSpace(serverTS)
@@ -1106,7 +1111,7 @@ func ApplyConfigWithSources(
 		status := GetCacheStatus(cacheDir, combos)
 		isCustomSource := (strings.TrimSpace(sources.IPListBaseURL) != "" && strings.TrimRight(strings.TrimSpace(sources.IPListBaseURL), "/") != strings.TrimRight(DefaultIPListBaseURL, "/")) ||
 			(strings.TrimSpace(sources.SetipScriptURL) != "" && strings.TrimSpace(sources.SetipScriptURL) != DefaultSetipScriptURL)
-		if isCustomSource || !status.Ready || status.ScriptVersion == "" || IsSetipVersionOutdated(status.ScriptVersion, LatestKnownSetipVersion) {
+		if isCustomSource || !status.Ready || status.ScriptVersion == "" || IsSetipVersionOutdated(status.ScriptVersion, LatestKnownSetipVersion) || CacheListsNeedUpgrade(cacheDir) {
 			refreshed, rErr := RefreshLocalListsWithSources(ctx, proxyCfg, cacheDir, combos, activeRegions, sources)
 			if rErr != nil {
 				if !status.Ready {
