@@ -8,9 +8,10 @@
       (function () {
         try {
           var raw = (localStorage.getItem('gssh-theme') || 'dark').trim().toLowerCase();
+          if (raw === 'liquid_glass') raw = 'apple_glass';
           var valid = { dark: 1, minimal_light: 1, apple_glass: 1, celadon_jade: 1 };
           var t = valid[raw] ? raw : 'dark';
-          var isLight = t === 'minimal_light' || t === 'celadon_jade';
+          var isLight = t === 'minimal_light' || t === 'apple_glass' || t === 'celadon_jade';
           var root = document.documentElement;
           root.dataset.theme = t;
           root.classList.toggle('dark', !isLight);
