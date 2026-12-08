@@ -67,7 +67,7 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
   const viaBadge = formatViaBadge(session.viaSummary)
 
   return (
-    <div className="h-9 px-3 border-b border-ag-border bg-[#0f1219] flex items-center justify-between gap-2 text-xs shrink-0">
+    <div className="h-9 px-3 border-b border-ag-border bg-ag-sidebar flex items-center justify-between gap-2 text-xs shrink-0">
       <div className="flex items-center gap-2 min-w-0">
         <span className={`w-2 h-2 rounded-full shrink-0 ${statusColor}`} />
         <span className="font-mono text-ag-text truncate">
