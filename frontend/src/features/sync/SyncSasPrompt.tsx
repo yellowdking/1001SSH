@@ -32,7 +32,7 @@ export const SyncSasPrompt: React.FC<SyncSasPromptProps> = (props) => {
           <span>请核对 6 位安全码</span>
         </div>
 
-        <div className="rounded-xl bg-[#0b0d12] border border-amber-500/40 py-3.5 px-4 text-center space-y-1">
+        <div className="rounded-xl bg-ag-input border border-amber-500/40 py-3.5 px-4 text-center space-y-1">
           <div className="text-[11px] text-ag-muted">请将此 6 位安全码告知对方并核对一致</div>
           <div className="font-mono text-3xl font-bold tracking-[0.26em] text-amber-300 select-all">
             {formatted}
@@ -96,7 +96,7 @@ export const SyncSasPrompt: React.FC<SyncSasPromptProps> = (props) => {
         onChange={(e) => setDigits(e.target.value.replace(/\D/g, '').slice(0, 6))}
         placeholder="000-000"
         aria-label="6 位安全码输入"
-        className="w-full rounded-xl bg-[#0b0d12] border border-indigo-500/40 px-4 py-3 text-center font-mono text-2xl font-bold tracking-[0.26em] text-indigo-100 placeholder:text-ag-subtle focus:outline-none focus:border-indigo-400 transition disabled:opacity-60"
+        className="w-full rounded-xl bg-ag-input border border-indigo-500/40 px-4 py-3 text-center font-mono text-2xl font-bold tracking-[0.26em] text-indigo-100 placeholder:text-ag-subtle focus:outline-none focus:border-indigo-400 transition disabled:opacity-60"
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
