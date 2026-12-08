@@ -381,6 +381,7 @@ func (m *Manager) failSession(sess *sessionState, errMsg string) {
 	if pendingDial != nil {
 		pendingDial.Close()
 	}
+	m.stopSessionRemoteProxyInternal(infoSnap.SessionID, false)
 	m.deleteSessionEntry(infoSnap.SessionID, sess)
 	m.emitSessionStatus(sess, infoSnap, true, func() {
 		m.sendTerminalText(infoSnap.SessionID, fmt.Sprintf("\r\n\x1b[38;5;203m✗ 连接失败: %s\x1b[0m\r\n", errMsg))
@@ -430,6 +431,7 @@ func (m *Manager) markDisconnected(sess *sessionState, reason string) {
 	if pendingDial != nil && pendingDial != dialRes {
 		pendingDial.Close()
 	}
+	m.stopSessionRemoteProxyInternal(infoSnap.SessionID, false)
 	m.deleteSessionEntry(infoSnap.SessionID, sess)
 	m.emitSessionStatus(sess, infoSnap, true, func() {
 		m.sendTerminalText(infoSnap.SessionID, fmt.Sprintf("\r\n\x1b[38;5;245m● %s\x1b[0m\r\n", reason))
