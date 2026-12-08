@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/yellowdking/GravitySSH/core/models"
 	"github.com/yellowdking/GravitySSH/core/sshclient"
 	"github.com/yellowdking/GravitySSH/core/syncsvc"
 	"github.com/yellowdking/GravitySSH/core/vault"
@@ -22,6 +23,22 @@ type wailsEventSink struct {
 func (w *wailsEventSink) Emit(eventName string, data ...any) {
 	if w == nil || w.app == nil {
 		return
+	}
+	if eventName == "proxy:session-status" && len(data) > 0 {
+		w.app.mu.RLock()
+		store := w.app.store
+		w.app.mu.RUnlock()
+		switch v := data[0].(type) {
+		case models.RemoteProxyStatus:
+			v.ViaAppProxy = isSettingsAppProxyActive(store)
+			data[0] = v
+		case *models.RemoteProxyStatus:
+			if v != nil {
+				cp := *v
+				cp.ViaAppProxy = isSettingsAppProxyActive(store)
+				data[0] = cp
+			}
+		}
 	}
 	if ctx := w.app.appContext(); ctx != nil {
 		runtime.EventsEmit(ctx, eventName, data...)
