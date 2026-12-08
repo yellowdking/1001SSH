@@ -1,11 +1,12 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { AlertCircle, Radio } from 'lucide-react'
-import type { AppSettings, SessionInfo } from '../../types'
+import type { AppSettings, RemoteProxyStatus, SessionInfo } from '../../types'
 import type { TerminalActions } from './terminalStream'
+import { api } from '../../wailsApi'
 import { useAutocomplete } from './useAutocomplete'
 import { useSessionPrompts } from './useSessionPrompts'
 import { useTerminalInstance } from './useTerminalInstance'
-import { copyToClipboard, readFromClipboard } from '../../shared/utils/errors'
+import { copyToClipboard, errMsg, readFromClipboard } from '../../shared/utils/errors'
 import { TerminalToolbar } from './TerminalToolbar'
 import { TerminalSearchBar } from './TerminalSearchBar'
 import { AutocompletePopup } from './AutocompletePopup'
@@ -49,6 +50,65 @@ export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
   const [showSearch, setShowSearch] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
   const [pendingPaste, setPendingPaste] = useState<PendingPaste | null>(null)
+  const [proxyStatus, setProxyStatus] = useState<RemoteProxyStatus | null>(null)
+  const [proxyBusy, setProxyBusy] = useState(false)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!session.sessionId) return
+    return api.onEvent<RemoteProxyStatus>('proxy:session-status', (ev) => {
+      if (!ev || ev.sessionId !== session.sessionId) return
+      setProxyStatus(ev)
+    })
+  }, [session.sessionId])
+
+  useEffect(() => {
+    if (session.status !== 'connected' || !session.sessionId) {
+      setProxyStatus(null)
+      setProxyBusy(false)
+      return
+    }
+    if (!active) return
+    let cancelled = false
+    void api
+      .sessionProxyGetStatus(session.sessionId)
+      .then((st) => {
+        if (!cancelled && mountedRef.current && st) {
+          setProxyStatus(st)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [session.status, session.sessionId, active])
+
+  const handleToggleProxy = useCallback(async () => {
+    if (session.status !== 'connected' || !session.sessionId || proxyBusy) return
+    const nextEnabled = !proxyStatus?.enabled
+    setProxyBusy(true)
+    try {
+      const st = await api.sessionProxySetEnabled(session.sessionId, nextEnabled, true)
+      if (mountedRef.current && st) {
+        setProxyStatus(st)
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        onToast?.(errMsg(err), 'error')
+      }
+    } finally {
+      if (mountedRef.current) {
+        setProxyBusy(false)
+      }
+    }
+  }, [session.status, session.sessionId, proxyBusy, proxyStatus?.enabled, onToast])
 
   const ac = useAutocomplete({
     enabled: settings.autocompleteEnabled,
@@ -155,6 +215,9 @@ export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
         showSftp={showSftp}
         rightDrawer={rightDrawer}
         runningTunnelCount={runningTunnelCount}
+        proxyStatus={proxyStatus}
+        proxyBusy={proxyBusy}
+        onToggleProxy={() => void handleToggleProxy()}
         onReconnect={onReconnect}
         onToggleAutocomplete={onToggleAutocomplete}
         onToggleSearch={toggleSearch}
