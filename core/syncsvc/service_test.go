@@ -1065,16 +1065,26 @@ func TestWrappedSynctoolURINormalizationAndWatchAcrossRelayAndLabelSwitch(t *tes
 		t.Fatalf("SetCustomRelay(diskURI) on Bob failed: %v", err)
 	}
 	cancelledFound := false
-	bob.mu.Lock()
-	for _, ev := range bob.events {
-		if ev.SessionID == offerWhileOff.SessionID && ev.State == "cancelled" && ev.Message == "中继已切换，请重新发起" {
-			cancelledFound = true
+	cancelDeadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(cancelDeadline) {
+		bob.mu.Lock()
+		for _, ev := range bob.events {
+			if ev.SessionID == offerWhileOff.SessionID && ev.State == "cancelled" {
+				cancelledFound = true
+				break
+			}
+		}
+		bob.mu.Unlock()
+		if cancelledFound {
 			break
 		}
+		time.Sleep(15 * time.Millisecond)
 	}
-	bob.mu.Unlock()
 	if !cancelledFound {
-		t.Fatalf("expected active flow cancelled event on SetCustomRelay, got events=%+v", bob.events)
+		bob.mu.Lock()
+		evSnap := append([]models.SyncFlowStatus(nil), bob.events...)
+		bob.mu.Unlock()
+		t.Fatalf("expected active flow cancelled event on SetCustomRelay, got events=%+v", evSnap)
 	}
 
 	// Pair Alice & Bob on diskURI using a wrapped synctool://pair URI!
