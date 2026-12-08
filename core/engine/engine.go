@@ -27,7 +27,7 @@ import (
 
 const (
 	iosMemoryLimitBytes = 256 << 20 // 256 MiB
-	defaultAppVersion   = "2.5.2"
+	defaultAppVersion   = "2.5.3"
 	composeCheckTTL     = 3 * time.Minute
 )
 
@@ -504,11 +504,14 @@ func (e *Engine) onSessionConnectedHook(sessionID, serverID string) {
 	combos := store.ListSetipCombos()
 	localStatus := setip.GetCacheStatus(cacheDir, combos)
 
-	// If local cache is older than 10 minutes (and exists on disk), check upstream setip.sh.sha256 within 5s
-	// so newly published setip versions on GitHub are detected on connect.
+	// If local cache is older than 10 minutes (and exists on disk), check upstream setip.sh.sha256 & ip-data/manifest.json
+	// within 5s so newly published setip versions and fused GeoIP list updates on GitHub are detected on connect.
+	var upstreamManifestAt string
 	if localStatus.Ready && isCacheOlderThan(localStatus.UpdatedAt, 10*time.Minute) {
+		proxyCfg := store.GetSettings().EffectiveAppProxy()
 		upCtx, cancelUp := context.WithTimeout(bgCtx, 5*time.Second)
-		_, updated, _ := setip.CheckUpstreamSetipVersion(upCtx, store.GetSettings().EffectiveAppProxy(), cacheDir)
+		_, updated, _ := setip.CheckUpstreamSetipVersion(upCtx, proxyCfg, cacheDir)
+		upstreamManifestAt, _ = setip.FetchUpstreamIPDataManifestAt(upCtx, proxyCfg)
 		cancelUp()
 		if updated {
 			localStatus = setip.GetCacheStatus(cacheDir, combos)
@@ -548,14 +551,22 @@ func (e *Engine) onSessionConnectedHook(sessionID, serverID string) {
 	if bgCtx.Err() != nil || store.IsLocked() {
 		return
 	}
+	effectiveLocalListAt := localStatus.UpdatedAt
+	if upstreamManifestAt != "" && setip.IsTimestampNewer(upstreamManifestAt, effectiveLocalListAt) {
+		effectiveLocalListAt = upstreamManifestAt
+	}
+	listsOutdated := setip.CacheListsNeedUpgrade(cacheDir) ||
+		(upstreamManifestAt != "" && setip.IsTimestampNewer(upstreamManifestAt, cfg.LastPushedListAt))
 	needsScriptUpgrade := setip.IsSetipVersionOutdated(serverVer, targetVer)
-	needsListRefresh := !localStatus.Ready || cfg.LastPushedListAt == "" || localStatus.UpdatedAt > cfg.LastPushedListAt || needsScriptUpgrade
+	needsListRefresh := !localStatus.Ready || cfg.LastPushedListAt == "" ||
+		setip.IsTimestampNewer(effectiveLocalListAt, cfg.LastPushedListAt) ||
+		listsOutdated || needsScriptUpgrade
 	e.events.push("setip:sync-prompt", models.SetipSyncPromptEvent{
 		SessionID:           sessionID,
 		ServerID:            serverID,
 		ServerName:          srvName,
 		ServerListAt:        cfg.LastPushedListAt,
-		LocalListAt:         localStatus.UpdatedAt,
+		LocalListAt:         effectiveLocalListAt,
 		ServerScriptVersion: serverVer,
 		LocalScriptVersion:  targetVer,
 		NeedsScriptUpgrade:  needsScriptUpgrade,
