@@ -140,7 +140,7 @@ export const SftpPeerTransferModal: React.FC<Props> = ({
   return (
     <ModalShell open={open} onClose={() => { if (!transferring) onClose() }} zIndexClass="z-[60]">
       <div className="w-full max-w-md bg-ag-panel border border-ag-borderStrong rounded-2xl shadow-ag overflow-hidden flex flex-col">
-        <div className="px-4 py-3 border-b border-ag-border flex items-center justify-between bg-[#11151f]">
+        <div className="px-4 py-3 border-b border-ag-border flex items-center justify-between bg-ag-sidebar">
           <div className="flex items-center gap-2">
             <ArrowRightLeft className="w-4 h-4 text-cyan-400" />
             <h2 className="text-sm font-semibold text-ag-text">跨机传输</h2>
@@ -164,7 +164,7 @@ export const SftpPeerTransferModal: React.FC<Props> = ({
             void onSubmit(dstServerId, dstDir)
           }}
         >
-          <div className="rounded-lg bg-[#0d1017] border border-ag-border px-3 py-2 text-xs font-mono text-ag-text truncate">
+          <div className="rounded-lg bg-ag-input border border-ag-border px-3 py-2 text-xs font-mono text-ag-text truncate">
             {entry.path}
           </div>
 
