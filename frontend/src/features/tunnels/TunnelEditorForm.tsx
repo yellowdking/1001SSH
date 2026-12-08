@@ -28,7 +28,7 @@ export const TunnelEditorForm: React.FC<Props> = ({ initial, servers, saving, on
 
   return (
     <form
-      className="rounded-xl bg-[#0d1017] border border-indigo-500/35 p-4 space-y-3.5"
+      className="rounded-xl bg-ag-input border border-indigo-500/35 p-4 space-y-3.5"
       onSubmit={(e) => {
         e.preventDefault()
         void onSubmit(draft)
