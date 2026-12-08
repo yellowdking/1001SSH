@@ -560,7 +560,9 @@ func TestSessionRemoteProxyLifecycleSSHReverseStdioFallbackAndStreamingDownload(
 		FileCmd:  lfs,
 		FileList: lfs,
 	})
+	sftpDone := make(chan struct{})
 	go func() {
+		defer close(sftpDone)
 		_ = sftpSrv.Serve()
 		_ = s2cW.Close()
 	}()
@@ -574,11 +576,10 @@ func TestSessionRemoteProxyLifecycleSSHReverseStdioFallbackAndStreamingDownload(
 		t.Fatal(sftpInitErr)
 	}
 	t.Cleanup(func() {
-		_ = c2sW.Close()
-		_ = sftpSrv.Close()
-		_ = s2cW.Close()
 		_ = sftpCli.Close()
+		_ = c2sW.Close()
 		_ = c2sR.Close()
+		<-sftpDone
 		_ = s2cR.Close()
 	})
 	ptyIn := &recordingPTYWriter{}
@@ -645,13 +646,18 @@ func TestSessionRemoteProxyLifecycleSSHReverseStdioFallbackAndStreamingDownload(
 	}
 
 	// 3. Test ProxyDownloadToServer (binary file to CWD + GitHub script executeInTerminal=true)
-	var progEvents []models.ProxyDownloadProgressEvent
+	var (
+		progMu     sync.Mutex
+		progEvents []models.ProxyDownloadProgressEvent
+	)
 	binRes, err := mgr.ProxyDownloadToServer(context.Background(), "sess-rev", models.ProxyDownloadRequest{
 		SessionID:         "sess-rev",
 		URL:               originSrv.URL + "/releases/tool.tar.gz",
 		ExecuteInTerminal: false,
 	}, getCfg, func(ev models.ProxyDownloadProgressEvent) {
+		progMu.Lock()
 		progEvents = append(progEvents, ev)
+		progMu.Unlock()
 	})
 	if err != nil {
 		t.Fatalf("ProxyDownloadToServer (binary) failed: %v", err)
@@ -665,8 +671,11 @@ func TestSessionRemoteProxyLifecycleSSHReverseStdioFallbackAndStreamingDownload(
 	if savedBinNode == nil || !bytes.Equal(savedBinNode.data, binBody) {
 		t.Fatal("remote SFTP file bytes mismatch after ProxyDownloadToServer")
 	}
-	if len(progEvents) < 2 || !progEvents[len(progEvents)-1].Done || progEvents[len(progEvents)-1].Percent != 100 {
-		t.Fatalf("expected initial + 100%% done progress events, got %+v", progEvents)
+	progMu.Lock()
+	progSnap := append([]models.ProxyDownloadProgressEvent(nil), progEvents...)
+	progMu.Unlock()
+	if len(progSnap) < 2 || !progSnap[len(progSnap)-1].Done || progSnap[len(progSnap)-1].Percent != 100 {
+		t.Fatalf("expected initial + 100%% done progress events, got %+v", progSnap)
 	}
 
 	scriptRes, err := mgr.ProxyDownloadToServer(context.Background(), "sess-rev", models.ProxyDownloadRequest{
@@ -751,14 +760,19 @@ func TestSessionRemoteProxyLifecycleSSHReverseStdioFallbackAndStreamingDownload(
 	}
 
 	// 5. Verify SSH stdin fallback in ProxyDownloadToServer when SFTP subsystem is unavailable on the server!
-	var sshCatReceived []byte
-	var sawChmod755 bool
+	var (
+		execMu         sync.Mutex
+		sshCatReceived []byte
+		sawChmod755    bool
+	)
 	sshCliNoSFTP := startCustomExecSSHServer(t, func(cmd string, stdin []byte) (string, uint32) {
 		if strings.Contains(cmd, "cat > ") {
+			execMu.Lock()
 			sshCatReceived = append([]byte(nil), stdin...)
 			if strings.Contains(cmd, "chmod 0755") {
 				sawChmod755 = true
 			}
+			execMu.Unlock()
 			return "", 0
 		}
 		return "", 0
@@ -786,8 +800,12 @@ func TestSessionRemoteProxyLifecycleSSHReverseStdioFallbackAndStreamingDownload(
 	if err != nil {
 		t.Fatalf("ProxyDownloadToServer SSH stdin fallback failed: %v", err)
 	}
-	if fbDLRes.SavedPath != "/opt/deploy/install.sh" || !sawChmod755 || string(sshCatReceived) != scriptBody {
-		t.Fatalf("unexpected SSH fallback result: res=%+v chmod755=%v body=%q", fbDLRes, sawChmod755, string(sshCatReceived))
+	execMu.Lock()
+	gotChmod755 := sawChmod755
+	gotCatBody := string(sshCatReceived)
+	execMu.Unlock()
+	if fbDLRes.SavedPath != "/opt/deploy/install.sh" || !gotChmod755 || gotCatBody != scriptBody {
+		t.Fatalf("unexpected SSH fallback result: res=%+v chmod755=%v body=%q", fbDLRes, gotChmod755, gotCatBody)
 	}
 
 	// 6. Verify clean Chinese error when BOTH tcpip-forward AND python3 are unavailable!
