@@ -1,7 +1,14 @@
 import React from 'react'
-import { Activity, Bookmark, FolderTree, History, RefreshCw, Search, Shield, Sparkles, Waypoints } from 'lucide-react'
-import type { SessionInfo } from '../../types'
+import { Activity, Bookmark, FolderTree, History, Loader2, RefreshCw, Search, Shield, Sparkles, Waypoints, Zap } from 'lucide-react'
+import type { RemoteProxyStatus, SessionInfo } from '../../types'
 import { isMacPlatform } from '../../shared/utils/errors'
+
+export function formatSessionProxyPillLabel(status?: RemoteProxyStatus | null): string {
+  if (status?.enabled && status.listenPort > 0) {
+    return `会话代理 :${status.listenPort}`
+  }
+  return '会话代理'
+}
 
 interface Props {
   session: SessionInfo
@@ -10,6 +17,9 @@ interface Props {
   showSftp: boolean
   rightDrawer: 'none' | 'history' | 'shortcuts'
   runningTunnelCount?: number
+  proxyStatus?: RemoteProxyStatus | null
+  proxyBusy?: boolean
+  onToggleProxy?: () => void
   onReconnect: (serverId: string) => void
   onToggleAutocomplete: () => void
   onToggleSearch: () => void
@@ -49,6 +59,9 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
   showSftp,
   rightDrawer,
   runningTunnelCount = 0,
+  proxyStatus = null,
+  proxyBusy = false,
+  onToggleProxy,
   onReconnect,
   onToggleAutocomplete,
   onToggleSearch,
@@ -114,6 +127,29 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
         >
           <Search className="w-3.5 h-3.5" />
         </button>
+
+        {onToggleProxy && (
+          <button
+            type="button"
+            onClick={onToggleProxy}
+            disabled={session.status !== 'connected' || proxyBusy}
+            title="会话代理"
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border transition disabled:opacity-40 ${
+              proxyStatus?.enabled
+                ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-200 hover:bg-cyan-500/25'
+                : 'border-transparent text-ag-muted hover:text-cyan-300 hover:bg-ag-hover/70'
+            }`}
+          >
+            {proxyBusy ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Zap className="w-3.5 h-3.5" />
+            )}
+            <span className={proxyStatus?.enabled ? 'font-mono' : ''}>
+              {formatSessionProxyPillLabel(proxyStatus)}
+            </span>
+          </button>
+        )}
 
         {onOpenTunnels && (
           <button
