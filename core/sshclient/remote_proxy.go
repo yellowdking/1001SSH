@@ -130,10 +130,61 @@ while True:
             pass
 `
 
+type lockedWriteCloser struct {
+	mu     sync.Mutex
+	wc     io.WriteCloser
+	closed bool
+}
+
+func newLockedWriteCloser(wc io.WriteCloser) *lockedWriteCloser {
+	return &lockedWriteCloser{wc: wc}
+}
+
+func (l *lockedWriteCloser) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed || l.wc == nil {
+		return 0, io.ErrClosedPipe
+	}
+	return l.wc.Write(p)
+}
+
+func (l *lockedWriteCloser) WriteFrame(hdr []byte, payload []byte) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed || l.wc == nil {
+		return io.ErrClosedPipe
+	}
+	if _, err := l.wc.Write(hdr); err != nil {
+		return err
+	}
+	if len(payload) > 0 {
+		if _, err := l.wc.Write(payload); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (l *lockedWriteCloser) Close() error {
+	if l == nil {
+		return nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.closed || l.wc == nil {
+		return nil
+	}
+	l.closed = true
+	return l.wc.Close()
+}
+
 type activeRemoteProxy struct {
-	sessionID   string
-	listenPort  int
-	transport   string // "ssh-reverse" | "stdio-bridge"
+	sessionID  string
+	listenPort int
+	transport  string // "ssh-reverse" | "stdio-bridge"
+
+	cfgMu       sync.RWMutex
 	getProxyCfg func() models.ProxyConfig
 
 	ctx      context.Context
@@ -141,13 +192,22 @@ type activeRemoteProxy struct {
 	stopOnce sync.Once
 	alive    atomic.Bool
 
-	ln       net.Listener
-	stdioSes *ssh.Session
-	stdioIn  io.WriteCloser
+	ln         net.Listener
+	stdioGuard *guardedSSHSession
+	stdioIn    *lockedWriteCloser
 
 	activeConns      atomic.Int32
 	bytesTransferred atomic.Int64
 	wg               sync.WaitGroup
+}
+
+func (rp *activeRemoteProxy) setProxyCfg(fn func() models.ProxyConfig) {
+	if rp == nil {
+		return
+	}
+	rp.cfgMu.Lock()
+	rp.getProxyCfg = fn
+	rp.cfgMu.Unlock()
 }
 
 func isEffectiveAppProxyConfigured(cfg models.ProxyConfig) bool {
@@ -167,10 +227,7 @@ func (rp *activeRemoteProxy) snapshotStatus() models.RemoteProxyStatus {
 			Enabled:   false,
 		}
 	}
-	viaApp := false
-	if rp.getProxyCfg != nil {
-		viaApp = isEffectiveAppProxyConfigured(rp.getProxyCfg())
-	}
+	viaApp := isEffectiveAppProxyConfigured(rp.currentProxyCfg())
 	conns := int(rp.activeConns.Load())
 	if conns < 0 {
 		conns = 0
@@ -205,8 +262,8 @@ func (rp *activeRemoteProxy) stop() {
 		if rp.stdioIn != nil {
 			_ = rp.stdioIn.Close()
 		}
-		if rp.stdioSes != nil {
-			abortSSHSession(rp.stdioSes)
+		if rp.stdioGuard != nil {
+			rp.stdioGuard.Abort()
 		}
 	})
 }
@@ -281,7 +338,7 @@ func (m *Manager) StartSessionRemoteProxy(
 	m.remoteProxyMu.Lock()
 	existing := m.remoteProxies[sid]
 	if existing != nil && existing.alive.Load() {
-		existing.getProxyCfg = getProxyCfg
+		existing.setProxyCfg(getProxyCfg)
 		st := existing.snapshotStatus()
 		m.remoteProxyMu.Unlock()
 		if injectEnv {
@@ -347,15 +404,10 @@ func (m *Manager) StartSessionRemoteProxy(
 		}()
 	} else {
 		// 2. Fallback transport: inline python3 loopback TCP multiplexer over SSH session stdio
-		port, stdioSes, stdioIn, fbErr := m.startStdioBridgeRemoteProxy(ctx, proxyCtx, sshCli, rp, allowLoopback)
-		if fbErr != nil {
+		if fbErr := m.startStdioBridgeRemoteProxy(ctx, proxyCtx, sshCli, rp, allowLoopback); fbErr != nil {
 			cancelProxy()
 			return models.RemoteProxyStatus{}, fbErr
 		}
-		rp.listenPort = port
-		rp.transport = "stdio-bridge"
-		rp.stdioSes = stdioSes
-		rp.stdioIn = stdioIn
 	}
 
 	// Tie lifecycle to session stopCh so disconnecting the SSH session always tears down the reverse proxy.
@@ -372,10 +424,11 @@ func (m *Manager) StartSessionRemoteProxy(
 	m.remoteProxyMu.Lock()
 	// Re-check session still alive & avoid duplicate race
 	if cur := m.remoteProxies[sid]; cur != nil && cur.alive.Load() {
-		cur.getProxyCfg = getProxyCfg
+		cur.setProxyCfg(getProxyCfg)
 		st := cur.snapshotStatus()
 		m.remoteProxyMu.Unlock()
 		rp.stop()
+		rp.wg.Wait()
 		if injectEnv {
 			_ = m.WriteInputBytes(sid, []byte(buildProxyExportCommand(st.ListenPort)))
 		}
@@ -397,10 +450,16 @@ func (m *Manager) StartSessionRemoteProxy(
 }
 
 func (rp *activeRemoteProxy) currentProxyCfg() models.ProxyConfig {
-	if rp == nil || rp.getProxyCfg == nil {
+	if rp == nil {
 		return models.ProxyConfig{Type: models.ProxyNone}
 	}
-	return rp.getProxyCfg()
+	rp.cfgMu.RLock()
+	fn := rp.getProxyCfg
+	rp.cfgMu.RUnlock()
+	if fn == nil {
+		return models.ProxyConfig{Type: models.ProxyNone}
+	}
+	return fn()
 }
 
 func extractListenerPort(addr net.Addr) (int, error) {
@@ -423,30 +482,32 @@ func (m *Manager) startStdioBridgeRemoteProxy(
 	sshCli *ssh.Client,
 	rp *activeRemoteProxy,
 	allowLoopback bool,
-) (int, *ssh.Session, io.WriteCloser, error) {
+) error {
 	initCtx, cancelInit := context.WithTimeout(startCtx, 10*time.Second)
 	defer cancelInit()
 
 	ses, err := newSessionWithContext(initCtx, sshCli)
 	if err != nil {
-		return 0, nil, nil, errors.New("服务器禁用了 TCP 转发且未安装 python3")
+		return errors.New("服务器禁用了 TCP 转发且未安装 python3")
 	}
 	stdinPipe, err := ses.StdinPipe()
 	if err != nil {
 		_ = ses.Close()
-		return 0, nil, nil, errors.New("服务器禁用了 TCP 转发且未安装 python3")
+		return errors.New("服务器禁用了 TCP 转发且未安装 python3")
 	}
 	stdoutPipe, err := ses.StdoutPipe()
 	if err != nil {
 		_ = ses.Close()
-		return 0, nil, nil, errors.New("服务器禁用了 TCP 转发且未安装 python3")
+		return errors.New("服务器禁用了 TCP 转发且未安装 python3")
 	}
 
+	safeStdin := newLockedWriteCloser(stdinPipe)
 	cmd := "python3 -u -c " + shellQuote(pythonStdioBridgeScript)
 	guard := newGuardedSSHSession(ses)
 	if err := guard.Start(cmd); err != nil {
+		_ = safeStdin.Close()
 		_ = guard.Close()
-		return 0, nil, nil, errors.New("服务器禁用了 TCP 转发且未安装 python3")
+		return errors.New("服务器禁用了 TCP 转发且未安装 python3")
 	}
 
 	br := bufio.NewReaderSize(stdoutPipe, 64*1024)
@@ -478,34 +539,23 @@ func (m *Manager) startStdioBridgeRemoteProxy(
 	select {
 	case res := <-portCh:
 		if res.err != nil {
-			_ = stdinPipe.Close()
+			_ = safeStdin.Close()
 			guard.Abort()
-			return 0, nil, nil, errors.New("服务器禁用了 TCP 转发且未安装 python3")
+			return errors.New("服务器禁用了 TCP 转发且未安装 python3")
 		}
 		port = res.port
 	case <-initCtx.Done():
-		_ = stdinPipe.Close()
+		_ = safeStdin.Close()
 		guard.Abort()
-		return 0, nil, nil, errors.New("服务器禁用了 TCP 转发且未安装 python3")
+		return errors.New("服务器禁用了 TCP 转发且未安装 python3")
 	}
 
-	var writeMu sync.Mutex
 	writeFrame := func(cid uint32, cmdByte uint8, payload []byte) error {
 		var hdr [9]byte
 		binary.BigEndian.PutUint32(hdr[0:4], cid)
 		hdr[4] = cmdByte
 		binary.BigEndian.PutUint32(hdr[5:9], uint32(len(payload)))
-		writeMu.Lock()
-		defer writeMu.Unlock()
-		if _, wErr := stdinPipe.Write(hdr[:]); wErr != nil {
-			return wErr
-		}
-		if len(payload) > 0 {
-			if _, wErr := stdinPipe.Write(payload); wErr != nil {
-				return wErr
-			}
-		}
-		return nil
+		return safeStdin.WriteFrame(hdr[:], payload)
 	}
 
 	type muxPipe struct {
@@ -523,9 +573,16 @@ func (m *Manager) startStdioBridgeRemoteProxy(
 		return mp
 	}
 
+	rp.listenPort = port
+	rp.transport = "stdio-bridge"
+	rp.stdioGuard = guard
+	rp.stdioIn = safeStdin
+
 	rp.wg.Add(1)
 	go func() {
+		var connWg sync.WaitGroup
 		defer rp.wg.Done()
+		defer connWg.Wait()
 		defer func() {
 			connsMu.Lock()
 			all := make([]*muxPipe, 0, len(conns))
@@ -537,7 +594,7 @@ func (m *Manager) startStdioBridgeRemoteProxy(
 			for _, mp := range all {
 				mp.closeOnce.Do(func() { _ = mp.remoteSide.Close() })
 			}
-			_ = stdinPipe.Close()
+			_ = safeStdin.Close()
 			_ = guard.Close()
 			m.cleanupExitedRemoteProxy(rp.sessionID, rp)
 		}()
@@ -570,9 +627,9 @@ func (m *Manager) startStdioBridgeRemoteProxy(
 				connsMu.Unlock()
 
 				rp.activeConns.Add(1)
-				rp.wg.Add(2)
+				connWg.Add(2)
 				go func(connID uint32, pConn net.Conn) {
-					defer rp.wg.Done()
+					defer connWg.Done()
 					defer rp.activeConns.Add(-1)
 					netproxy.ServeMixedProxyConn(
 						proxyCtx,
@@ -584,7 +641,7 @@ func (m *Manager) startStdioBridgeRemoteProxy(
 				}(cid, proxySide)
 
 				go func(connID uint32, rConn net.Conn, entry *muxPipe) {
-					defer rp.wg.Done()
+					defer connWg.Done()
 					buf := make([]byte, 32*1024)
 					for {
 						n, err := rConn.Read(buf)
@@ -625,7 +682,7 @@ func (m *Manager) startStdioBridgeRemoteProxy(
 		}
 	}()
 
-	return port, ses, stdinPipe, nil
+	return nil
 }
 
 func (m *Manager) cleanupExitedRemoteProxy(sessionID string, target *activeRemoteProxy) {
