@@ -1,7 +1,8 @@
 import type {
   AppSettings, BatchExecRequest, BatchExecResult, BuiltinTemplate, CommandRecord, CommandShortcut,
   CompletionItem, ComposeUpdatePrompt, DiagnosticSummary, DockerAction, HostMetrics, KeyDeployResult,
-  OpsSection, OpsSnapshot, PresetLoadResult, ProxyConfig, ProxyTestResult, ServerLatencyResult,
+  OpsSection, OpsSnapshot, PresetLoadResult, ProxyConfig, ProxyDownloadRequest, ProxyDownloadResult,
+  ProxyTestResult, RemoteProxyStatus, ServerLatencyResult,
   ServerSaveRequest, ServerView, SessionInfo, SetipComboPreset, SetipInspectResult,
   SetipListCacheStatus, SetipServerConfig, SSHCacheClearResult, SSHCacheInfo, SSHKeyMeta,
   TunnelRule, TunnelView, UpdateCheckResult, VaultLockState, VaultSecurityInfo, VaultSnapshotInfo,
@@ -133,6 +134,14 @@ export const api = {
     callGo<void>('ComposeRunUpdate', sessionId, dir, mode, images),
   dockerProxyPullImage: (sessionId: string, image: string) =>
     callGo<void>('DockerProxyPullImage', sessionId, image),
+  sessionProxyGetStatus: (sessionId: string) =>
+    callGo<RemoteProxyStatus>('SessionProxyGetStatus', sessionId),
+  sessionProxySetEnabled: (sessionId: string, enabled: boolean, injectEnv = true) =>
+    callGo<RemoteProxyStatus>('SessionProxySetEnabled', sessionId, enabled, injectEnv),
+  sessionProxySystemUpdate: (sessionId: string, mode: 'upgrade' | 'refresh') =>
+    callGo<RemoteProxyStatus>('SessionProxySystemUpdate', sessionId, mode),
+  sessionProxyDownload: (req: ProxyDownloadRequest) =>
+    callGo<ProxyDownloadResult>('SessionProxyDownload', req),
   onEvent: <T>(eventName: string, handler: (payload: T) => void): (() => void) => {
     if (!window.runtime?.EventsOn) return () => {}
     return window.runtime.EventsOn(eventName, (data: unknown) => handler(data as T))
