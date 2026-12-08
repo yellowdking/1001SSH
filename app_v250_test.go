@@ -34,17 +34,17 @@ func TestDesktopV250SessionProxyBindingsDownloadProgressAndSetipVersionUpgradeHo
 	app.cacheDir = cacheDir
 	app.mu.Unlock()
 
-	// Seed local setip cache at v2.1.0 with fresh timestamp (< 10m old)
+	// Seed local setip cache at v2.1.1 with fresh timestamp (< 10m old)
 	rawDir := filepath.Join(cacheDir, "raw")
 	if err := os.MkdirAll(rawDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	scriptContent := "#!/bin/sh\nSETIP_VERSION=\"2.1.0\"\nexit 0\n"
+	scriptContent := "#!/bin/sh\nSETIP_VERSION=\"2.1.1\"\nexit 0\n"
 	if err := os.WriteFile(filepath.Join(cacheDir, "setip.sh"), []byte(scriptContent), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	freshTS := time.Now().UTC().Format(time.RFC3339)
-	metaJSON := fmt.Sprintf(`{"updatedAt":%q,"scriptVersion":"2.1.0"}`, freshTS)
+	metaJSON := fmt.Sprintf(`{"updatedAt":%q,"listScriptVersion":"2.1.1","scriptVersion":"2.1.1"}`, freshTS)
 	if err := os.WriteFile(filepath.Join(cacheDir, "meta.json"), []byte(metaJSON), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestDesktopV250SessionProxyBindingsDownloadProgressAndSetipVersionUpgradeHo
 		t.Fatalf("SetipSaveServerConfig failed: %v", err)
 	}
 
-	// Verify onSessionConnectedHook detects NeedsScriptUpgrade against 2.1.0
+	// Verify onSessionConnectedHook detects NeedsScriptUpgrade against 2.1.1
 	app.onSessionConnectedHook("", srv.ID)
 	var gotUpgradePrompt *models.SetipSyncPromptEvent
 	for _, ev := range sink.snapshot() {
@@ -97,7 +97,7 @@ func TestDesktopV250SessionProxyBindingsDownloadProgressAndSetipVersionUpgradeHo
 	if gotUpgradePrompt == nil {
 		t.Fatalf("expected setip:sync-prompt event emitted on connect")
 	}
-	if !gotUpgradePrompt.NeedsScriptUpgrade || !gotUpgradePrompt.NeedsListRefresh || gotUpgradePrompt.LocalScriptVersion != "2.1.0" || gotUpgradePrompt.ServerScriptVersion != "2.0.0" {
+	if !gotUpgradePrompt.NeedsScriptUpgrade || !gotUpgradePrompt.NeedsListRefresh || gotUpgradePrompt.LocalScriptVersion != "2.1.1" || gotUpgradePrompt.ServerScriptVersion != "2.0.0" {
 		t.Fatalf("unexpected setip:sync-prompt upgrade payload: %+v", gotUpgradePrompt)
 	}
 
