@@ -410,9 +410,7 @@ func (m *Manager) CloseAllOnLock() {
 		return
 	}
 	m.mu.Lock()
-	if m.opCancel != nil {
-		m.opCancel()
-	}
+	oldOpCancel := m.opCancel
 	m.opCtx, m.opCancel = context.WithCancel(context.Background())
 	var st *vault.Store
 	if m.activeHandle != nil {
@@ -422,6 +420,9 @@ func (m *Manager) CloseAllOnLock() {
 
 	m.StopWatchInbox()
 	m.cancelAllFlows("已锁定配置文件，同步已中断")
+	if oldOpCancel != nil {
+		oldOpCancel()
+	}
 
 	m.evictActiveClient(true)
 	if st != nil {
