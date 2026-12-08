@@ -31,9 +31,9 @@ export const PasteGuardModal: React.FC<Props> = ({
   )
 
   return (
-    <ModalShell open={open} onClose={onCancel} backdropClassName="bg-black/75">
+    <ModalShell open={open} onClose={onCancel}>
       <div className="w-full max-w-xl rounded-2xl bg-ag-panel border border-amber-500/40 shadow-ag overflow-hidden flex flex-col max-h-[85vh]">
-        <div className="px-5 py-3.5 border-b border-ag-border bg-[#11151f] flex items-center justify-between">
+        <div className="px-5 py-3.5 border-b border-ag-border bg-ag-sidebar flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-300">
               <ShieldAlert className="w-4 h-4" />
@@ -105,13 +105,13 @@ export const PasteGuardModal: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className="px-5 py-3.5 border-t border-ag-border bg-[#11151f] flex justify-end gap-2">
+        <div className="px-5 py-3.5 border-t border-ag-border bg-ag-sidebar flex justify-end gap-2">
           <button type="button" onClick={onCancel} className="ag-btn-ghost">取消粘贴</button>
           <button
             type="button"
             disabled={!text}
             onClick={() => onConfirm(text)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0b0d12] font-semibold text-xs px-4 py-2 transition disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold text-xs px-4 py-2 transition disabled:opacity-40"
           >
             确认粘贴到终端
           </button>
