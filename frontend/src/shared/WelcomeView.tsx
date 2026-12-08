@@ -8,7 +8,7 @@ interface Props {
 }
 
 export const WelcomeView: React.FC<Props> = ({ onAddServer, onOpenKeys, onOpenShortcuts }) => (
-  <div className="h-full overflow-y-auto flex items-center justify-center p-8 bg-ag-bg">
+  <div className="h-full overflow-y-auto flex items-center justify-center p-8 bg-ag-bg ag-app-root">
     <div className="max-w-md w-full text-center space-y-6">
       <div className="space-y-2.5">
         <div className="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-indigo-500/25 to-violet-500/25 border border-indigo-400/35 flex items-center justify-center shadow-glow">
