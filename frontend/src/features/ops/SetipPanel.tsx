@@ -16,6 +16,8 @@ import {
   findMatchingSavedCombo,
   formatRegionSelectionLabel,
   formatSetipCacheBadge,
+  formatSetipUpgradeBadge,
+  formatSetipVersionTag,
   selectCountryPreset,
   toggleProvinceSelection,
 } from './setipRegionUtils'
@@ -150,7 +152,7 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
         setConfig((prev) => ({ ...prev, ...updated }))
         setCacheStatus(cache)
         if (remote) setInspectRes(remote)
-        onToast('列表已推送')
+        onToast('已更新并推送')
       }
     } catch (err) {
       if (mountedRef.current) onToast(errMsg(err), 'error')
@@ -284,11 +286,20 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
     !selectedRegions.includes('china') &&
     !selectedRegions.includes('cn')
 
+  const versionTag = formatSetipVersionTag(
+    inspectRes?.installed ? inspectRes.version : cacheStatus?.scriptVersion
+  )
+  const upgradeBadge = formatSetipUpgradeBadge(
+    inspectRes?.needsScriptUpgrade,
+    inspectRes?.localScriptVersion || cacheStatus?.scriptVersion
+  )
+  const needsPushHighlight = Boolean(inspectRes?.needsListPush || inspectRes?.needsScriptUpgrade)
+
   return (
     <div className="space-y-3.5 text-xs">
       {/* Top Mode & Local List Sync Row */}
       <div className="rounded-xl bg-ag-input border border-ag-border p-3 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex bg-ag-panel border border-ag-border rounded-lg p-0.5">
             {(
               [
@@ -310,6 +321,18 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
               </button>
             ))}
           </div>
+
+          {versionTag && (
+            <span className="px-2 py-0.5 rounded-md border border-ag-border bg-ag-elevated font-mono text-[11px] text-ag-muted">
+              {versionTag}
+            </span>
+          )}
+
+          {upgradeBadge && (
+            <span className="px-2 py-0.5 rounded-md border border-amber-500/40 bg-amber-500/15 font-mono text-[11px] font-medium text-amber-200">
+              {upgradeBadge}
+            </span>
+          )}
 
           {config.mode === 'local' && (
             <span
@@ -340,14 +363,18 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
                 type="button"
                 disabled={Boolean(busyAction) || !sessionId}
                 onClick={() => void handlePushLists()}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 transition disabled:opacity-45"
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border transition disabled:opacity-45 ${
+                  needsPushHighlight
+                    ? 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-500/45 text-amber-100 font-medium'
+                    : 'bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-500/35 text-cyan-200'
+                }`}
               >
                 {busyAction === 'pushLists' ? (
                   <Loader2 className="w-3 h-3 animate-spin" />
                 ) : (
                   <Upload className="w-3 h-3" />
                 )}
-                推送列表
+                更新并推送
               </button>
             </>
           )}
