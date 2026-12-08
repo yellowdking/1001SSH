@@ -71,33 +71,38 @@ type SetipPortForwardSpec struct {
 }
 
 type SetipServerConfig struct {
-	ServerID         string                 `json:"serverId"`
-	Mode             SetipRunMode           `json:"mode"`
-	Rules            []SetipRuleSpec        `json:"rules"`
-	Forwards         []SetipPortForwardSpec `json:"forwards,omitempty"`
-	WhitelistV4      string                 `json:"whitelistV4,omitempty"`
-	WhitelistV6      string                 `json:"whitelistV6,omitempty"`
-	EnableNPM        bool                   `json:"enableNpm"`
-	NPMGroups        []string               `json:"npmGroups,omitempty"`
-	NPMCFRealIP      bool                   `json:"npmCfRealIp"`
-	LastPushedListAt string                 `json:"lastPushedListAt,omitempty"`
-	LastAppliedAt    string                 `json:"lastAppliedAt,omitempty"`
+	ServerID                string                 `json:"serverId"`
+	Mode                    SetipRunMode           `json:"mode"`
+	Rules                   []SetipRuleSpec        `json:"rules"`
+	Forwards                []SetipPortForwardSpec `json:"forwards,omitempty"`
+	WhitelistV4             string                 `json:"whitelistV4,omitempty"`
+	WhitelistV6             string                 `json:"whitelistV6,omitempty"`
+	EnableNPM               bool                   `json:"enableNpm"`
+	NPMGroups               []string               `json:"npmGroups,omitempty"`
+	NPMCFRealIP             bool                   `json:"npmCfRealIp"`
+	LastPushedListAt        string                 `json:"lastPushedListAt,omitempty"`
+	LastPushedScriptVersion string                 `json:"lastPushedScriptVersion,omitempty"`
+	LastAppliedAt           string                 `json:"lastAppliedAt,omitempty"`
 }
 
 type SetipListCacheStatus struct {
-	Ready      bool                `json:"ready"`
-	UpdatedAt  string              `json:"updatedAt,omitempty"`
-	FileCount  int                 `json:"fileCount"`
-	ComboCount int                 `json:"comboCount"`
-	TotalBytes int64               `json:"totalBytes"`
-	Combos     []SetipComboPreset  `json:"combos"`
-	Provinces  []SetipProvinceInfo `json:"provinces"`
+	Ready         bool                `json:"ready"`
+	UpdatedAt     string              `json:"updatedAt,omitempty"`
+	ScriptVersion string              `json:"scriptVersion,omitempty"`
+	ScriptSHA256  string              `json:"scriptSha256,omitempty"`
+	FileCount     int                 `json:"fileCount"`
+	ComboCount    int                 `json:"comboCount"`
+	TotalBytes    int64               `json:"totalBytes"`
+	Combos        []SetipComboPreset  `json:"combos"`
+	Provinces     []SetipProvinceInfo `json:"provinces"`
 }
 
 type SetipInspectResult struct {
 	ServerID            string                 `json:"serverId"`
 	Installed           bool                   `json:"installed"`
 	Version             string                 `json:"version,omitempty"`
+	LocalScriptVersion  string                 `json:"localScriptVersion,omitempty"`
+	NeedsScriptUpgrade  bool                   `json:"needsScriptUpgrade"`
 	Mode                SetipRunMode           `json:"mode"`
 	Paused              bool                   `json:"paused"`
 	EnableCron          bool                   `json:"enableCron"`
@@ -115,12 +120,15 @@ type SetipInspectResult struct {
 }
 
 type SetipSyncPromptEvent struct {
-	SessionID        string `json:"sessionId"`
-	ServerID         string `json:"serverId"`
-	ServerName       string `json:"serverName"`
-	ServerListAt     string `json:"serverListAt,omitempty"`
-	LocalListAt      string `json:"localListAt,omitempty"`
-	NeedsListRefresh bool   `json:"needsListRefresh"`
+	SessionID           string `json:"sessionId"`
+	ServerID            string `json:"serverId"`
+	ServerName          string `json:"serverName"`
+	ServerListAt        string `json:"serverListAt,omitempty"`
+	LocalListAt         string `json:"localListAt,omitempty"`
+	ServerScriptVersion string `json:"serverScriptVersion,omitempty"`
+	LocalScriptVersion  string `json:"localScriptVersion,omitempty"`
+	NeedsScriptUpgrade  bool   `json:"needsScriptUpgrade"`
+	NeedsListRefresh    bool   `json:"needsListRefresh"`
 }
 
 // Compose Folder Update Watcher & Proxy Docker Update Models
