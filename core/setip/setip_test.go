@@ -142,8 +142,12 @@ func startForwardHTTPProxy(t *testing.T) (models.ProxyConfig, *atomic.Int64) {
 }
 
 func startMockSetipUpstream(t *testing.T, gxCIDR string) UpstreamSources {
+	return startMockSetipUpstreamVersion(t, gxCIDR, "2.1.0")
+}
+
+func startMockSetipUpstreamVersion(t *testing.T, gxCIDR string, scriptVer string) UpstreamSources {
 	t.Helper()
-	fakeScript := "#!/usr/bin/env bash\nSETIP_VERSION=\"2.0.0\"\necho \"setip mock\"\n"
+	fakeScript := fmt.Sprintf("#!/usr/bin/env bash\nSETIP_VERSION=%q\necho \"setip mock\"\n", scriptVer)
 	sum := sha256.Sum256([]byte(fakeScript))
 	fakeSHA := hex.EncodeToString(sum[:]) + "  setip.sh\n"
 
@@ -282,10 +286,24 @@ func readTarGzEntries(t *testing.T, archive []byte) map[string]string {
 	return entries
 }
 
+func setipTestTempDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Cleanup(func() {
+		for i := 0; i < 25; i++ {
+			if err := os.RemoveAll(dir); err == nil {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	})
+	return dir
+}
+
 func TestRefreshLocalListsComboRebuildAndLocalVsServerApply(t *testing.T) {
 	proxyCfg, proxyHits := startForwardHTTPProxy(t)
 	sources1 := startMockSetipUpstream(t, "14.20.0.128/25")
-	cacheDir := t.TempDir()
+	cacheDir := setipTestTempDir(t)
 
 	combos := []models.SetipComboPreset{
 		{
@@ -306,7 +324,7 @@ func TestRefreshLocalListsComboRebuildAndLocalVsServerApply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RefreshLocalListsFromSources failed: %v", err)
 	}
-	if !status.Ready || status.FileCount < 36 || status.ComboCount != 3 {
+	if !status.Ready || status.FileCount < 36 || status.ComboCount != 3 || status.ScriptVersion != "2.1.0" || len(status.ScriptSHA256) != 64 {
 		t.Fatalf("unexpected cache status: %+v", status)
 	}
 	if proxyHits.Load() < 38 {
@@ -373,8 +391,8 @@ func TestRefreshLocalListsComboRebuildAndLocalVsServerApply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ApplyConfigWithSources (local) failed: %v", err)
 	}
-	if !sawLocalApplyCache || appliedLocal.LastPushedListAt == "" || appliedLocal.LastAppliedAt == "" {
-		t.Fatalf("expected local cache apply + timestamps, got %+v", appliedLocal)
+	if !sawLocalApplyCache || appliedLocal.LastPushedListAt == "" || appliedLocal.LastAppliedAt == "" || appliedLocal.LastPushedScriptVersion != "2.1.0" {
+		t.Fatalf("expected local cache apply + timestamps + LastPushedScriptVersion=2.1.0, got %+v", appliedLocal)
 	}
 
 	// Stale bj_tj.txt must be deleted locally and absent from pushed tar.gz!
@@ -388,8 +406,8 @@ func TestRefreshLocalListsComboRebuildAndLocalVsServerApply(t *testing.T) {
 	if gotCombo := strings.TrimSpace(tarEntries["cache/combos/gd_gx.txt"]); gotCombo != "14.20.0.0/25\n14.21.0.0/24" {
 		t.Fatalf("expected refreshed gd_gx.txt in tar.gz, got %q", gotCombo)
 	}
-	if tarEntries["setip.sh"] == "" || tarEntries["cache/china.txt"] == "" || tarEntries["cache/450000.txt"] == "" || tarEntries["cache/.gssh_pushed_at"] == "" {
-		t.Fatal("missing required files in pushed tar.gz bundle")
+	if tarEntries["setip.sh"] == "" || tarEntries["cache/china.txt"] == "" || tarEntries["cache/450000.txt"] == "" || tarEntries["cache/.gssh_pushed_at"] == "" || strings.TrimSpace(tarEntries["cache/.gssh_setip_ver"]) != "2.1.0" {
+		t.Fatalf("missing required files or .gssh_setip_ver in pushed tar.gz bundle: ver=%q", tarEntries["cache/.gssh_setip_ver"])
 	}
 
 	// Verify ENABLE_CRON="no" and PF_DNS_CRON="no" in local mode geoip.conf!
@@ -414,7 +432,7 @@ func TestRefreshLocalListsComboRebuildAndLocalVsServerApply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InspectRemote failed: %v", err)
 	}
-	if !inspected.Installed || inspected.Version != "2.0.0" || !inspected.NeedsListPush || inspected.EnableCron {
+	if !inspected.Installed || inspected.Version != "2.0.0" || inspected.LocalScriptVersion != "2.1.0" || !inspected.NeedsScriptUpgrade || !inspected.NeedsListPush || inspected.EnableCron {
 		t.Fatalf("unexpected InspectRemote result: %+v", inspected)
 	}
 
@@ -438,5 +456,103 @@ func TestRefreshLocalListsComboRebuildAndLocalVsServerApply(t *testing.T) {
 	}
 	if !sawServerUpdate || !strings.Contains(writtenServerConf, `ENABLE_CRON="yes"`) {
 		t.Fatalf("expected server mode ENABLE_CRON=\"yes\" and setip update --force, got saw=%v conf:\n%s", sawServerUpdate, writtenServerConf)
+	}
+}
+
+func TestV250SetipVersionParsingComparisonEnsureLatestAndPushListsMigration(t *testing.T) {
+	// 1. Version parsing & normalization & semver comparison
+	if got := ParseSetipScriptVersion([]byte("#!/usr/bin/env bash\n# comment\nSETIP_VERSION=\"2.1.0\"\n")); got != "2.1.0" {
+		t.Fatalf("ParseSetipScriptVersion got %q, want 2.1.0", got)
+	}
+	if got := NormalizeSetipVersion("setip v2.1.0\n"); got != "2.1.0" {
+		t.Fatalf("NormalizeSetipVersion got %q, want 2.1.0", got)
+	}
+	if !IsSetipVersionOutdated("", "2.1.0") || !IsSetipVersionOutdated("2.0.4", "2.1.0") || !IsSetipVersionOutdated("2.1.0-rc1", "2.1.0") {
+		t.Fatal("expected outdated=true for '', 2.0.4, and 2.1.0-rc1 vs 2.1.0")
+	}
+	if IsSetipVersionOutdated("2.1.0", "2.1.0") || IsSetipVersionOutdated("2.2.0", "2.1.0") || IsSetipVersionOutdated("2.0.0", "") {
+		t.Fatal("expected outdated=false for 2.1.0==2.1.0, 2.2.0>2.1.0, and empty targetVer")
+	}
+
+	// 2. Deterministic offline failure when custom source fails (must NOT fall back to external internet mirrors!)
+	deadSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "upstream down", http.StatusBadGateway)
+	}))
+	t.Cleanup(deadSrv.Close)
+	customFailSrc := UpstreamSources{
+		SetipScriptURL: deadSrv.URL + "/setip.sh",
+		SetipSHA256URL: deadSrv.URL + "/setip.sh.sha256",
+		IPListBaseURL:  deadSrv.URL + "/iplist",
+	}
+	if _, err := RefreshLocalListsWithSources(context.Background(), models.ProxyConfig{Type: models.ProxyNone}, setipTestTempDir(t), nil, nil, customFailSrc); err == nil {
+		t.Fatal("expected custom failing source to fail immediately without internet mirror fallback")
+	}
+
+	// 3. EnsureLatestSetipScript upgrades 2.0.4 -> 2.1.0 -> 2.2.0 and PushLatestListsOnly migrates legacy metowolf BASE_URL + backs up .setip.prev
+	cacheDir := setipTestTempDir(t)
+	src204 := startMockSetipUpstreamVersion(t, "14.20.0.128/25", "2.0.4")
+	st204, err := RefreshLocalListsWithSources(context.Background(), models.ProxyConfig{Type: models.ProxyNone}, cacheDir, nil, nil, src204)
+	if err != nil || st204.ScriptVersion != "2.0.4" {
+		t.Fatalf("seed 2.0.4 failed: st=%+v err=%v", st204, err)
+	}
+
+	// InspectRemote must enforce LatestKnownSetipVersion ("2.1.0") floor even if local cache still has 2.0.4!
+	floorExec := &mockSessionExecutor{
+		handler: func(cmd string, stdin []byte) ([]byte, error) {
+			return []byte("__GSSH_META__|1|2.0.4|0|38|" + st204.UpdatedAt + "\n"), nil
+		},
+	}
+	floorRes, err := InspectRemote(context.Background(), floorExec, "sess-floor", models.SetipServerConfig{Mode: models.SetipModeLocal}, st204)
+	if err != nil {
+		t.Fatalf("InspectRemote floor check failed: %v", err)
+	}
+	if !floorRes.NeedsScriptUpgrade || !floorRes.NeedsListPush || floorRes.LocalScriptVersion != LatestKnownSetipVersion {
+		t.Fatalf("expected LatestKnownSetipVersion floor to flag 2.0.4 server for upgrade, got %+v", floorRes)
+	}
+
+	src220 := startMockSetipUpstreamVersion(t, "14.20.0.128/25", "2.2.0")
+	ver, sha, updated, err := EnsureLatestSetipScript(context.Background(), models.ProxyConfig{Type: models.ProxyNone}, cacheDir, src220)
+	if err != nil || !updated || ver != "2.2.0" || len(sha) != 64 {
+		t.Fatalf("EnsureLatestSetipScript failed: ver=%q sha=%q updated=%v err=%v", ver, sha, updated, err)
+	}
+	// Second call with identical SHA must be a no-op (updated=false)
+	ver2, _, updated2, err := EnsureLatestSetipScript(context.Background(), models.ProxyConfig{Type: models.ProxyNone}, cacheDir, src220)
+	if err != nil || updated2 || ver2 != "2.2.0" {
+		t.Fatalf("expected second EnsureLatestSetipScript updated=false, got ver=%q updated=%v err=%v", ver2, updated2, err)
+	}
+
+	// PushLatestListsOnlyWithSources must backup /opt/geoip/.setip.prev, migrate metowolf BASE_URL, and record LastPushedScriptVersion="2.2.0"
+	var sawPrevBackup, sawBaseURLMigration bool
+	pushExec := &mockSessionExecutor{
+		handler: func(cmd string, stdin []byte) ([]byte, error) {
+			if strings.Contains(cmd, "cat /opt/geoip/geoip.conf") {
+				return []byte("BASE_URL=\"https://metowolf.github.io/iplist/data\"\nENABLE_CRON=\"yes\"\n"), nil
+			}
+			script := decodeWrappedScript(cmd)
+			if strings.Contains(script, "/opt/geoip/.setip.prev") {
+				sawPrevBackup = true
+			}
+			if strings.Contains(script, "https://raw.githubusercontent.com/yellowdking/setip/ip-data") && strings.Contains(script, "metowolf") {
+				sawBaseURLMigration = true
+			}
+			return []byte("OK\n"), nil
+		},
+	}
+	pushedCfg, err := PushLatestListsOnlyWithSources(
+		context.Background(),
+		pushExec,
+		"sess-push",
+		models.ProxyConfig{Type: models.ProxyNone},
+		cacheDir,
+		models.SetipServerConfig{ServerID: "srv-1", Mode: models.SetipModeLocal},
+		nil,
+		src220,
+	)
+	if err != nil {
+		t.Fatalf("PushLatestListsOnlyWithSources failed: %v", err)
+	}
+	if !sawPrevBackup || !sawBaseURLMigration || pushedCfg.LastPushedScriptVersion != "2.2.0" {
+		t.Fatalf("expected .setip.prev backup, BASE_URL migration, and LastPushedScriptVersion=2.2.0; got backup=%v mig=%v cfg=%+v",
+			sawPrevBackup, sawBaseURLMigration, pushedCfg)
 	}
 }
