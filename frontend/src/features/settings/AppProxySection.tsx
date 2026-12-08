@@ -92,7 +92,7 @@ export const AppProxySection: React.FC<Props> = ({ draft, patch }) => {
         )}
       </div>
 
-      <div className="rounded-xl bg-[#0d1017] border border-ag-border divide-y divide-ag-border/70">
+      <div className="rounded-xl bg-ag-input border border-ag-border divide-y divide-ag-border/70">
         <label className="flex items-center justify-between p-2.5 cursor-pointer">
           <span className="pr-3 text-xs text-ag-text">启用代理</span>
           <input
@@ -116,7 +116,7 @@ export const AppProxySection: React.FC<Props> = ({ draft, patch }) => {
             <div className="grid grid-cols-12 gap-2.5">
               <div className="col-span-4">
                 <label className="block text-[11px] text-ag-muted mb-1">类型</label>
-                <div className="grid grid-cols-2 gap-1 bg-[#0b0e15] border border-ag-border rounded-lg p-0.5">
+                <div className="grid grid-cols-2 gap-1 bg-ag-elevated border border-ag-border rounded-lg p-0.5">
                   {(['http', 'socks5'] as const).map((t) => (
                     <button
                       key={t}
