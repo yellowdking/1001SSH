@@ -62,32 +62,32 @@
 }
 
 :root[data-theme='apple_glass'] {
-  --ag-bg: 13 21 38;
-  --ag-sidebar: 24 34 56;
-  --ag-panel: 34 48 78;
-  --ag-elevated: 44 62 98;
-  --ag-hover: 56 78 120;
-  --ag-input: 17 26 48;
-  --ag-border: 92 122 174;
-  --ag-border-strong: 126 162 220;
-  --ag-accent: 10 132 255;
-  --ag-accent-end: 56 189 248;
-  --ag-secondary: 100 210 255;
-  --ag-text: 240 246 255;
-  --ag-muted: 174 194 228;
-  --ag-subtle: 120 144 184;
-  --ag-shadow: 0 20px 48px rgba(4, 9, 22, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.20);
-  --ag-glow: 0 0 0 1px rgba(10, 132, 255, 0.42), 0 8px 26px rgba(10, 132, 255, 0.24);
-  --ag-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20);
-  --ag-term-bg: rgba(13, 21, 38, 0.78);
-  --ag-btn-from: #0a84ff;
-  --ag-btn-to: #38bdf8;
-  --ag-btn-hover-from: #2d95ff;
-  --ag-btn-hover-to: #60cdfa;
-  --ag-scrollbar: rgba(180, 206, 255, 0.24);
-  --ag-scrollbar-hover: rgba(180, 206, 255, 0.44);
-  --ag-backdrop: rgba(6, 12, 28, 0.54);
-  color-scheme: dark;
+  --ag-bg: 229 241 252;
+  --ag-sidebar: 245 250 255;
+  --ag-panel: 255 255 255;
+  --ag-elevated: 255 255 255;
+  --ag-hover: 224 239 255;
+  --ag-input: 255 255 255;
+  --ag-border: 255 255 255;
+  --ag-border-strong: 186 218 250;
+  --ag-accent: 0 122 255;
+  --ag-accent-end: 50 173 230;
+  --ag-secondary: 0 113 227;
+  --ag-text: 11 25 46;
+  --ag-muted: 58 80 112;
+  --ag-subtle: 108 130 162;
+  --ag-shadow: 0 18px 42px -10px rgba(14, 58, 118, 0.16), 0 4px 12px -2px rgba(0, 122, 255, 0.08), inset 0 1.5px 0.8px rgba(255, 255, 255, 0.96);
+  --ag-glow: 0 0 0 1px rgba(255, 255, 255, 0.65), 0 8px 22px -4px rgba(0, 122, 255, 0.28);
+  --ag-card-shadow: inset 0 1.5px 0.8px rgba(255, 255, 255, 0.96), 0 10px 26px -6px rgba(14, 58, 118, 0.11);
+  --ag-term-bg: rgba(246, 251, 255, 0.56);
+  --ag-btn-from: #2e9bff;
+  --ag-btn-to: #007aff;
+  --ag-btn-hover-from: #4cadff;
+  --ag-btn-hover-to: #006ee6;
+  --ag-scrollbar: rgba(58, 112, 178, 0.24);
+  --ag-scrollbar-hover: rgba(0, 122, 255, 0.44);
+  --ag-backdrop: rgba(180, 206, 238, 0.34);
+  color-scheme: light;
 }
 
 :root[data-theme='celadon_jade'] {
@@ -158,16 +158,18 @@
   }
 }
 
-/* Apple Glass multi-stop sapphire/ultramarine/icy-cyan aurora mesh + frosted translucent surfaces */
+/* Apple Liquid Glass (WWDC25 iOS 26 / macOS Tahoe 26) 5-Layer Optical Material System */
 :root[data-theme='apple_glass'] body,
 :root[data-theme='apple_glass'] #root {
-  background-color: #0b1325;
+  background-color: #e4f0fb;
   background-image:
-    radial-gradient(ellipse 68% 58% at 14% 12%, rgba(10, 132, 255, 0.36), transparent 64%),
-    radial-gradient(ellipse 62% 54% at 86% 18%, rgba(56, 189, 248, 0.28), transparent 62%),
-    radial-gradient(ellipse 64% 60% at 72% 88%, rgba(79, 70, 229, 0.32), transparent 66%),
-    radial-gradient(ellipse 55% 48% at 22% 84%, rgba(14, 165, 233, 0.22), transparent 62%),
-    linear-gradient(135deg, #0b1326 0%, #101e3b 48%, #0d1830 100%);
+    radial-gradient(ellipse 68% 58% at 12% 10%, rgba(0, 122, 255, 0.22), transparent 64%),
+    radial-gradient(ellipse 64% 56% at 88% 14%, rgba(50, 173, 230, 0.26), transparent 62%),
+    radial-gradient(ellipse 56% 46% at 50% 4%, rgba(255, 255, 255, 0.72), transparent 58%),
+    radial-gradient(ellipse 66% 60% at 78% 88%, rgba(125, 122, 255, 0.20), transparent 66%),
+    radial-gradient(ellipse 58% 50% at 18% 86%, rgba(45, 212, 191, 0.16), transparent 62%),
+    radial-gradient(ellipse 52% 48% at 52% 54%, rgba(244, 218, 255, 0.28), transparent 68%),
+    linear-gradient(135deg, #dfeeff 0%, #eef4ff 38%, #e2f6fa 72%, #efeaff 100%);
   background-attachment: fixed;
 }
 
@@ -175,33 +177,125 @@
   background-color: transparent !important;
 }
 
-:root[data-theme='apple_glass'] .bg-ag-sidebar {
-  background-color: rgba(24, 34, 56, 0.50) !important;
-  backdrop-filter: blur(26px) saturate(185%);
-  -webkit-backdrop-filter: blur(26px) saturate(185%);
+:root[data-theme='apple_glass'] .bg-ag-sidebar,
+:root[data-theme='apple_glass'] .bg-ag-sidebar\/95,
+:root[data-theme='apple_glass'] .bg-ag-sidebar\/90,
+:root[data-theme='apple_glass'] .bg-ag-sidebar\/60 {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.62) 0%, rgba(244, 250, 255, 0.38) 55%, rgba(226, 243, 255, 0.48) 100%) !important;
+  backdrop-filter: blur(24px) saturate(210%) brightness(1.04);
+  -webkit-backdrop-filter: blur(24px) saturate(210%) brightness(1.04);
+  border-color: rgba(255, 255, 255, 0.82) !important;
+  box-shadow:
+    inset -1px 0 0 rgba(255, 255, 255, 0.65),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.92),
+    6px 0 28px -8px rgba(15, 58, 118, 0.10);
+}
+
+:root[data-theme='apple_glass'] .bg-ag-sidebar.border-r {
+  border-right: 1px solid rgba(255, 255, 255, 0.82) !important;
 }
 
 :root[data-theme='apple_glass'] .bg-ag-panel,
+:root[data-theme='apple_glass'] .bg-ag-panel\/95,
+:root[data-theme='apple_glass'] .bg-ag-panel\/80,
+:root[data-theme='apple_glass'] .bg-ag-panel\/70,
 :root[data-theme='apple_glass'] .ag-glass-surface {
-  background-color: rgba(34, 48, 78, 0.44) !important;
-  backdrop-filter: blur(26px) saturate(185%);
-  -webkit-backdrop-filter: blur(26px) saturate(185%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20), 0 14px 36px rgba(4, 9, 22, 0.45);
-  border-color: rgba(255, 255, 255, 0.18);
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.64) 0%, rgba(255, 255, 255, 0.36) 46%, rgba(232, 246, 255, 0.48) 100%) !important;
+  backdrop-filter: blur(24px) saturate(215%) brightness(1.05);
+  -webkit-backdrop-filter: blur(24px) saturate(215%) brightness(1.05);
+  border-color: rgba(255, 255, 255, 0.78) !important;
+  box-shadow:
+    inset 0 1.5px 0.8px rgba(255, 255, 255, 0.96),
+    inset 1px 0 0.6px rgba(255, 255, 255, 0.78),
+    inset 0 -1.5px 2px rgba(255, 255, 255, 0.48),
+    0 14px 34px -8px rgba(14, 58, 118, 0.14),
+    0 3px 10px -2px rgba(0, 122, 255, 0.07),
+    0 0 0 0.5px rgba(148, 196, 245, 0.42) !important;
 }
 
-:root[data-theme='apple_glass'] .bg-ag-elevated {
-  background-color: rgba(44, 62, 98, 0.52) !important;
-  border-color: rgba(255, 255, 255, 0.16);
+:root[data-theme='apple_glass'] .bg-ag-elevated,
+:root[data-theme='apple_glass'] .bg-ag-elevated\/95,
+:root[data-theme='apple_glass'] .bg-ag-elevated\/90 {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.72) 0%, rgba(242, 249, 255, 0.46) 100%) !important;
+  backdrop-filter: blur(18px) saturate(195%);
+  -webkit-backdrop-filter: blur(18px) saturate(195%);
+  border-color: rgba(255, 255, 255, 0.84) !important;
+  box-shadow:
+    inset 0 1.2px 0.5px rgba(255, 255, 255, 0.95),
+    inset 0 -1px 1.5px rgba(186, 224, 255, 0.36),
+    0 4px 12px -3px rgba(14, 58, 118, 0.09);
 }
 
-:root[data-theme='apple_glass'] .bg-ag-input {
-  background-color: rgba(15, 24, 45, 0.54) !important;
-  border-color: rgba(255, 255, 255, 0.18);
+:root[data-theme='apple_glass'] .bg-ag-input,
+:root[data-theme='apple_glass'] .bg-ag-input\/80,
+:root[data-theme='apple_glass'] .ag-input {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.62) 0%, rgba(246, 251, 255, 0.76) 100%) !important;
+  backdrop-filter: blur(14px) saturate(180%);
+  -webkit-backdrop-filter: blur(14px) saturate(180%);
+  border-color: rgba(255, 255, 255, 0.86) !important;
+  box-shadow:
+    inset 0 1px 2px rgba(14, 58, 118, 0.07),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.92),
+    0 0 0 0.5px rgba(148, 196, 245, 0.45);
+}
+
+:root[data-theme='apple_glass'] .ag-input:focus {
+  border-color: rgba(0, 122, 255, 0.62) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 0 0 3px rgba(0, 122, 255, 0.18) !important;
 }
 
 :root[data-theme='apple_glass'] .ag-terminal-shell {
-  background-color: rgba(13, 21, 38, 0.36) !important;
+  background: linear-gradient(180deg, rgba(250, 253, 255, 0.42) 0%, rgba(236, 247, 255, 0.34) 100%) !important;
+  backdrop-filter: blur(20px) saturate(195%);
+  -webkit-backdrop-filter: blur(20px) saturate(195%);
+}
+
+:root[data-theme='apple_glass'] .ag-btn-primary {
+  background-image: linear-gradient(180deg, rgba(84, 184, 255, 0.95) 0%, rgba(0, 122, 255, 0.90) 52%, rgba(0, 102, 232, 0.95) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.82),
+    inset 0 -2px 4px rgba(0, 52, 150, 0.28),
+    0 8px 20px -4px rgba(0, 122, 255, 0.38);
+}
+
+:root[data-theme='apple_glass'] .ag-btn-primary:hover:not(:disabled) {
+  background-image: linear-gradient(180deg, rgba(112, 198, 255, 0.98) 0%, rgba(16, 134, 255, 0.94) 52%, rgba(0, 110, 240, 0.98) 100%);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.90),
+    inset 0 -2px 4px rgba(0, 52, 150, 0.24),
+    0 10px 24px -4px rgba(0, 122, 255, 0.46);
+}
+
+:root[data-theme='apple_glass'] .ag-btn-secondary {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.78) 0%, rgba(238, 247, 255, 0.52) 100%) !important;
+  backdrop-filter: blur(18px) saturate(195%);
+  -webkit-backdrop-filter: blur(18px) saturate(195%);
+  border-color: rgba(255, 255, 255, 0.90) !important;
+  box-shadow:
+    inset 0 1.5px 0.6px rgba(255, 255, 255, 0.98),
+    0 4px 12px -2px rgba(14, 58, 118, 0.10),
+    0 0 0 0.5px rgba(148, 196, 245, 0.48) !important;
+}
+
+:root[data-theme='apple_glass'] .ag-btn-secondary:hover:not(:disabled) {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.90) 0%, rgba(226, 241, 255, 0.68) 100%) !important;
+}
+
+:root[data-theme='apple_glass'] .ag-modal-backdrop {
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+}
+
+:root[data-theme='apple_glass'] [role="tab"][aria-selected="true"] {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.84) 0%, rgba(236, 247, 255, 0.62) 100%) !important;
+  border-color: rgba(255, 255, 255, 0.92) !important;
+  box-shadow:
+    inset 0 1.5px 0.6px rgba(255, 255, 255, 0.98),
+    0 4px 12px -3px rgba(0, 88, 196, 0.14),
+    0 0 0 0.5px rgba(132, 188, 246, 0.52) !important;
 }
 
 /* Celadon Jade subtle porcelain glaze sheen */
@@ -334,36 +428,78 @@
   border-color: rgba(30, 64, 175, 0.28);
 }
 
-/* Apple Glass Apple SF Blue accent mapping */
-:root[data-theme='apple_glass'] .bg-indigo-500 {
-  background-color: #0a84ff;
-}
-:root[data-theme='apple_glass'] .hover\:bg-indigo-400:hover {
-  background-color: #38bdf8;
-}
+/* Apple Liquid Glass daylight HIG Blue (#007AFF / #0066DC) accent & badge mapping */
+:root[data-theme='apple_glass'] .text-indigo-100,
 :root[data-theme='apple_glass'] .text-indigo-200,
 :root[data-theme='apple_glass'] .text-indigo-300,
 :root[data-theme='apple_glass'] .text-indigo-400 {
-  color: #7dd3fc;
+  color: #0066dc;
+}
+:root[data-theme='apple_glass'] .text-indigo-200\/95,
+:root[data-theme='apple_glass'] .text-indigo-200\/90,
+:root[data-theme='apple_glass'] .text-indigo-300\/60 {
+  color: #0055b8;
+}
+:root[data-theme='apple_glass'] .bg-indigo-500 {
+  background-color: #007aff;
+  background-image: linear-gradient(180deg, rgba(84, 184, 255, 0.95) 0%, rgba(0, 122, 255, 0.92) 55%, rgba(0, 102, 232, 0.96) 100%);
+  box-shadow: inset 0 1px 0.6px rgba(255, 255, 255, 0.78), 0 4px 12px -2px rgba(0, 122, 255, 0.34);
+}
+:root[data-theme='apple_glass'] .hover\:bg-indigo-400:hover {
+  background-color: #1a88ff;
+  background-image: linear-gradient(180deg, rgba(112, 198, 255, 0.98) 0%, rgba(16, 134, 255, 0.95) 55%, rgba(0, 110, 240, 0.98) 100%);
+}
+:root[data-theme='apple_glass'] .bg-indigo-500\/10,
+:root[data-theme='apple_glass'] .bg-indigo-500\/15,
+:root[data-theme='apple_glass'] .bg-indigo-500\/20,
+:root[data-theme='apple_glass'] .bg-indigo-500\/25,
+:root[data-theme='apple_glass'] .bg-indigo-500\/\[0\.12\],
+:root[data-theme='apple_glass'] .bg-indigo-500\/\[0\.18\],
+:root[data-theme='apple_glass'] .bg-indigo-500\/\[0\.22\],
+:root[data-theme='apple_glass'] .bg-indigo-950\/30 {
+  background-color: rgba(0, 122, 255, 0.11);
+}
+:root[data-theme='apple_glass'] .border-indigo-400,
+:root[data-theme='apple_glass'] .border-indigo-400\/60,
+:root[data-theme='apple_glass'] .border-indigo-400\/35,
+:root[data-theme='apple_glass'] .border-indigo-400\/30,
+:root[data-theme='apple_glass'] .border-indigo-500\/45,
+:root[data-theme='apple_glass'] .border-indigo-500\/40,
+:root[data-theme='apple_glass'] .border-indigo-500\/35,
+:root[data-theme='apple_glass'] .border-indigo-500\/30,
+:root[data-theme='apple_glass'] .border-indigo-500\/25,
+:root[data-theme='apple_glass'] .border-indigo-500\/20 {
+  border-color: rgba(0, 122, 255, 0.32);
 }
 :root[data-theme='apple_glass'] .bg-indigo-400 {
-  background-color: #38bdf8;
+  background-color: #007aff;
 }
 
-/* Shared high-contrast daylight status & semantic text across both light skins */
+/* Shared high-contrast daylight status & semantic text across all 3 light skins (minimal_light, apple_glass, celadon_jade) */
 :root[data-theme='minimal_light'] .text-cyan-200,
 :root[data-theme='minimal_light'] .text-cyan-300,
 :root[data-theme='minimal_light'] .text-cyan-300\/85,
 :root[data-theme='minimal_light'] .text-cyan-400,
 :root[data-theme='minimal_light'] .text-sky-200,
 :root[data-theme='minimal_light'] .text-sky-300,
-:root[data-theme='minimal_light'] .text-sky-400 {
+:root[data-theme='minimal_light'] .text-sky-400,
+:root[data-theme='apple_glass'] .text-cyan-200,
+:root[data-theme='apple_glass'] .text-cyan-300,
+:root[data-theme='apple_glass'] .text-cyan-300\/85,
+:root[data-theme='apple_glass'] .text-cyan-400,
+:root[data-theme='apple_glass'] .text-sky-200,
+:root[data-theme='apple_glass'] .text-sky-300,
+:root[data-theme='apple_glass'] .text-sky-400 {
   color: #0284c7;
 }
 :root[data-theme='minimal_light'] .text-emerald-200,
 :root[data-theme='minimal_light'] .text-emerald-300,
 :root[data-theme='minimal_light'] .text-emerald-300\/90,
 :root[data-theme='minimal_light'] .text-emerald-400,
+:root[data-theme='apple_glass'] .text-emerald-200,
+:root[data-theme='apple_glass'] .text-emerald-300,
+:root[data-theme='apple_glass'] .text-emerald-300\/90,
+:root[data-theme='apple_glass'] .text-emerald-400,
 :root[data-theme='celadon_jade'] .text-emerald-200,
 :root[data-theme='celadon_jade'] .text-emerald-300,
 :root[data-theme='celadon_jade'] .text-emerald-300\/90,
@@ -375,6 +511,11 @@
 :root[data-theme='minimal_light'] .text-amber-300,
 :root[data-theme='minimal_light'] .text-amber-300\/90,
 :root[data-theme='minimal_light'] .text-amber-400,
+:root[data-theme='apple_glass'] .text-amber-100,
+:root[data-theme='apple_glass'] .text-amber-200,
+:root[data-theme='apple_glass'] .text-amber-300,
+:root[data-theme='apple_glass'] .text-amber-300\/90,
+:root[data-theme='apple_glass'] .text-amber-400,
 :root[data-theme='celadon_jade'] .text-amber-100,
 :root[data-theme='celadon_jade'] .text-amber-200,
 :root[data-theme='celadon_jade'] .text-amber-300,
@@ -386,6 +527,10 @@
 :root[data-theme='minimal_light'] .text-rose-200,
 :root[data-theme='minimal_light'] .text-rose-300,
 :root[data-theme='minimal_light'] .text-rose-400,
+:root[data-theme='apple_glass'] .text-rose-100,
+:root[data-theme='apple_glass'] .text-rose-200,
+:root[data-theme='apple_glass'] .text-rose-300,
+:root[data-theme='apple_glass'] .text-rose-400,
 :root[data-theme='celadon_jade'] .text-rose-100,
 :root[data-theme='celadon_jade'] .text-rose-200,
 :root[data-theme='celadon_jade'] .text-rose-300,
@@ -395,21 +540,28 @@
 :root[data-theme='minimal_light'] .text-violet-200,
 :root[data-theme='minimal_light'] .text-violet-300,
 :root[data-theme='minimal_light'] .text-violet-400,
+:root[data-theme='apple_glass'] .text-violet-200,
+:root[data-theme='apple_glass'] .text-violet-300,
+:root[data-theme='apple_glass'] .text-violet-400,
 :root[data-theme='celadon_jade'] .text-violet-200,
 :root[data-theme='celadon_jade'] .text-violet-300,
 :root[data-theme='celadon_jade'] .text-violet-400 {
   color: #6d28d9;
 }
 :root[data-theme='minimal_light'] .text-teal-300,
+:root[data-theme='apple_glass'] .text-teal-300,
 :root[data-theme='celadon_jade'] .text-teal-300 {
   color: #0f766e;
 }
 :root[data-theme='minimal_light'] .text-fuchsia-300,
+:root[data-theme='apple_glass'] .text-fuchsia-300,
 :root[data-theme='celadon_jade'] .text-fuchsia-300 {
   color: #a21caf;
 }
 :root[data-theme='minimal_light'] .text-slate-300,
 :root[data-theme='minimal_light'] .text-slate-400,
+:root[data-theme='apple_glass'] .text-slate-300,
+:root[data-theme='apple_glass'] .text-slate-400,
 :root[data-theme='celadon_jade'] .text-slate-300,
 :root[data-theme='celadon_jade'] .text-slate-400 {
   color: #475569;
@@ -417,6 +569,9 @@
 :root[data-theme='minimal_light'] .bg-rose-950\/90,
 :root[data-theme='minimal_light'] .bg-rose-950\/50,
 :root[data-theme='minimal_light'] .bg-rose-950\/40,
+:root[data-theme='apple_glass'] .bg-rose-950\/90,
+:root[data-theme='apple_glass'] .bg-rose-950\/50,
+:root[data-theme='apple_glass'] .bg-rose-950\/40,
 :root[data-theme='celadon_jade'] .bg-rose-950\/90,
 :root[data-theme='celadon_jade'] .bg-rose-950\/50,
 :root[data-theme='celadon_jade'] .bg-rose-950\/40 {
