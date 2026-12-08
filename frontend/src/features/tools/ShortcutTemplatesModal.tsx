@@ -151,7 +151,7 @@ export const ShortcutTemplatesModal: React.FC<Props> = ({ open, hasActiveSession
   return (
     <ModalShell open={open} onClose={handleClose}>
       <div className="w-full max-w-2xl rounded-2xl bg-ag-panel border border-ag-borderStrong shadow-ag overflow-hidden flex flex-col max-h-[86vh]">
-        <div className="px-5 py-3.5 border-b border-ag-border bg-[#11151f] flex items-center justify-between gap-3">
+        <div className="px-5 py-3.5 border-b border-ag-border bg-ag-sidebar flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-violet-500/15 border border-violet-500/30 flex items-center justify-center text-violet-300 shrink-0">
               <Sparkles className="w-4 h-4" />
@@ -202,7 +202,7 @@ export const ShortcutTemplatesModal: React.FC<Props> = ({ open, hasActiveSession
           ))}
         </div>
 
-        <div className="px-5 py-3 border-t border-ag-border bg-[#11151f] flex items-center justify-between text-[11px] text-ag-subtle">
+        <div className="px-5 py-3 border-t border-ag-border bg-ag-sidebar flex items-center justify-between text-[11px] text-ag-subtle">
           <span>共 {templates.length} 个模板</span>
           <button type="button" disabled={anyBusy} onClick={handleClose} className="ag-btn-ghost text-xs">关闭</button>
         </div>
