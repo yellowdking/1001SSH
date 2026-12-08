@@ -127,7 +127,7 @@ export const ShortcutsPanel: React.FC<ShortcutsPanelProps> = React.memo(({
   const handleDeleteCb = useCallback((sc: CommandShortcut) => { void handleDeleteShortcut(sc) }, [handleDeleteShortcut])
 
   return (
-    <div className={`flex flex-col h-full min-w-0 ${compact ? 'w-full bg-ag-sidebar' : 'flex-1 bg-ag-bg'}`}>
+    <div className={`flex flex-col h-full min-w-0 ${compact ? 'w-full bg-ag-sidebar' : 'flex-1 bg-ag-bg ag-app-root'}`}>
       <ShortcutsHeader
         search={search}
         categories={categories}
