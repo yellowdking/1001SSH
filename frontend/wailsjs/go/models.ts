@@ -1315,11 +1315,14 @@ export namespace models {
 	    npmGroups?: string[];
 	    npmCfRealIp: boolean;
 	    lastPushedListAt?: string;
+	    lastPushedScriptVersion?: string;
 	    lastAppliedAt?: string;
 	}
 	export interface SetipListCacheStatus {
 	    ready: boolean;
 	    updatedAt?: string;
+	    scriptVersion?: string;
+	    scriptSha256?: string;
 	    fileCount: number;
 	    comboCount: number;
 	    totalBytes: number;
@@ -1330,6 +1333,8 @@ export namespace models {
 	    serverId: string;
 	    installed: boolean;
 	    version?: string;
+	    localScriptVersion?: string;
+	    needsScriptUpgrade?: boolean;
 	    mode: string;
 	    paused: boolean;
 	    enableCron: boolean;
@@ -1344,6 +1349,53 @@ export namespace models {
 	    serverListUpdatedAt?: string;
 	    localListUpdatedAt?: string;
 	    needsListPush: boolean;
+	}
+	export interface SetipSyncPromptEvent {
+	    sessionId: string;
+	    serverId: string;
+	    serverName: string;
+	    serverListAt?: string;
+	    localListAt?: string;
+	    serverScriptVersion?: string;
+	    localScriptVersion?: string;
+	    needsScriptUpgrade?: boolean;
+	    needsListRefresh: boolean;
+	}
+	export interface RemoteProxyStatus {
+	    sessionId: string;
+	    enabled: boolean;
+	    listenPort: number;
+	    httpProxyUrl?: string;
+	    socksProxyUrl?: string;
+	    viaAppProxy: boolean;
+	    transport?: string;
+	    activeConns: number;
+	    bytesTransferred: number;
+	}
+	export interface ProxyDownloadRequest {
+	    sessionId: string;
+	    url: string;
+	    destPath?: string;
+	    executeInTerminal: boolean;
+	    scriptArgs?: string;
+	}
+	export interface ProxyDownloadResult {
+	    sessionId: string;
+	    url: string;
+	    savedPath: string;
+	    bytesWritten: number;
+	    executed: boolean;
+	}
+	export interface ProxyDownloadProgressEvent {
+	    sessionId: string;
+	    url: string;
+	    destPath?: string;
+	    bytesRead: number;
+	    totalBytes: number;
+	    percent: number;
+	    message: string;
+	    done: boolean;
+	    error?: string;
 	}
 	export interface ComposeImageUpdateItem {
 	    service: string;
