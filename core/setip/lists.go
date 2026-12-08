@@ -30,7 +30,7 @@ const (
 	LegacyMetowolfBaseURL  = "https://metowolf.github.io/iplist/data"
 	DefaultCFIPv4URL        = "https://www.cloudflare.com/ips-v4"
 	DefaultCFIPv6URL        = "https://www.cloudflare.com/ips-v6"
-	LatestKnownSetipVersion = "2.1.1"
+	LatestKnownSetipVersion = "2.1.2"
 
 	maxDownloadBytes = 8 << 20 // 8 MiB per list / script
 	downloadWorkers  = 8
@@ -42,7 +42,7 @@ type SetipScriptMirror struct {
 	SHA256URL string
 }
 
-// DefaultIPListMirrorURLs matches setip v2.1.1 primary + jsDelivr + legacy metowolf fallbacks.
+// DefaultIPListMirrorURLs matches setip v2.1.2 primary + jsDelivr + legacy metowolf fallbacks.
 var DefaultIPListMirrorURLs = []string{
 	"https://raw.githubusercontent.com/yellowdking/setip/ip-data",
 	"https://cdn.jsdelivr.net/gh/yellowdking/setip@ip-data",
@@ -285,7 +285,7 @@ func fetchBytes(ctx context.Context, client *http.Client, targetURL string) ([]b
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "GravitySSH/2.5.3")
+	req.Header.Set("User-Agent", "GravitySSH/2.5.4")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
