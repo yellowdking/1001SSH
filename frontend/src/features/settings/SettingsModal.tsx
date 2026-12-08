@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { RefreshCw, Settings, X } from 'lucide-react'
+import { Check, Palette, RefreshCw, Settings, X } from 'lucide-react'
 import type { SyncRelayStatus } from '../../syncTypes'
 import type { AppSettings, UpdateCheckResult, VaultLockState, VaultSecurityInfo } from '../../types'
 import { errMsg } from '../../shared/utils/errors'
+import { applyDomSkin, BUILTIN_SKINS, normalizeSkinId, type SkinId } from '../../shared/theme/skins'
 import { formatRelaySummary } from '../sync/syncUri'
 import { api } from '../../wailsApi'
 import { ModalShell } from '../../shared/ModalShell'
@@ -26,6 +27,7 @@ interface SettingsModalProps {
   onUpdateFound: (info: UpdateCheckResult) => void
   onClose: () => void
   onOpenSync: () => void
+  onSelectSkin?: (skinId: SkinId) => void
   onSaved: (next: AppSettings) => void
   onLockStateChanged: () => void
   onToast: (msg: string, type?: 'info' | 'error') => void
@@ -43,6 +45,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdateFound,
   onClose,
   onOpenSync,
+  onSelectSkin,
   onSaved,
   onLockStateChanged,
   onToast,
@@ -94,6 +97,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const patch = (p: Partial<AppSettings>) => setDraft((prev) => ({ ...prev, ...p }))
 
+  const activeSkinId = normalizeSkinId(draft.theme)
+
+  const handlePickSkin = (skinId: SkinId) => {
+    applyDomSkin(skinId)
+    patch({ theme: skinId })
+    if (onSelectSkin) {
+      onSelectSkin(skinId)
+    } else {
+      const nextPayload: AppSettings = { ...settings, theme: skinId }
+      void api
+        .saveSettings(nextPayload)
+        .then((saved) => {
+          if (mountedRef.current) onSaved(saved)
+        })
+        .catch(() => {})
+    }
+  }
+
   const handleSave = async () => {
     if (savingRef.current || vaultBusyRef.current) return
     const fallbackKeepAlive =
@@ -121,6 +142,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         : 0
     const payload: AppSettings = {
       ...draft,
+      theme: normalizeSkinId(draft.theme),
       defaultKeepAliveSeconds: sanitizedKeepAlive,
       terminalFontSize: sanitizedFontSize,
       appProxyType: draft.appProxyType === 'socks5' ? 'socks5' : 'http',
@@ -133,6 +155,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     try {
       const saved = await api.saveSettings(payload)
       if (!mountedRef.current) return
+      applyDomSkin(saved.theme)
       onSaved(saved)
       savingRef.current = false
       setSaving(false)
@@ -150,7 +173,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   return (
     <ModalShell open={open} onClose={handleClose}>
       <div className="w-full max-w-xl bg-ag-panel border border-ag-borderStrong rounded-2xl shadow-ag overflow-hidden flex flex-col max-h-[88vh]">
-        <div className="px-5 py-4 border-b border-ag-border flex items-center justify-between bg-[#11151f]">
+        <div className="px-5 py-4 border-b border-ag-border flex items-center justify-between bg-ag-sidebar">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-300">
               <Settings className="w-4 h-4" />
@@ -169,7 +192,47 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
-          <div className="rounded-xl bg-[#0d111a] border border-cyan-500/25 p-3.5 flex items-center justify-between gap-3">
+          <section className="space-y-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-indigo-300 uppercase tracking-wider">
+              <Palette className="w-3.5 h-3.5" />
+              外观皮肤
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {BUILTIN_SKINS.map((skin) => {
+                const selected = activeSkinId === skin.id
+                return (
+                  <button
+                    key={skin.id}
+                    type="button"
+                    disabled={modalBusy}
+                    aria-pressed={selected}
+                    onClick={() => handlePickSkin(skin.id)}
+                    className={`group relative rounded-xl p-2.5 border text-left transition flex flex-col gap-2 disabled:opacity-40 ${
+                      selected
+                        ? 'bg-indigo-500/15 border-indigo-400/60 shadow-sm'
+                        : 'bg-ag-input border-ag-border hover:border-ag-borderStrong hover:bg-ag-elevated'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-1">
+                        {skin.swatches.map((hex, i) => (
+                          <span
+                            key={`${skin.id}-${i}`}
+                            className="w-3.5 h-3.5 rounded-full border border-black/15 shadow-inner shrink-0"
+                            style={{ backgroundColor: hex }}
+                          />
+                        ))}
+                      </div>
+                      {selected && <Check className="w-3.5 h-3.5 text-indigo-300 shrink-0" />}
+                    </div>
+                    <span className="text-xs font-medium text-ag-text truncate">{skin.label}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+
+          <div className="rounded-xl bg-ag-input border border-cyan-500/25 p-3.5 flex items-center justify-between gap-3">
             <div>
               <div className="text-xs font-semibold text-ag-text">多端同步</div>
               <p className="text-[11px] text-ag-muted mt-0.5">
@@ -218,7 +281,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           />
         </div>
 
-        <div className="px-5 py-3.5 border-t border-ag-border flex justify-end gap-2 bg-[#11151f]">
+        <div className="px-5 py-3.5 border-t border-ag-border flex justify-end gap-2 bg-ag-sidebar">
           <button type="button" disabled={modalBusy} onClick={handleClose} className="ag-btn-ghost">
             取消
           </button>
