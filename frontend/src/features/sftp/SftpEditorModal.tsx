@@ -61,9 +61,9 @@ export const SftpEditorModal: React.FC<Props> = ({ open, editorToken, remotePath
   }
 
   return (
-    <ModalShell open={open} onClose={() => { void handleClose() }} backdropClassName="bg-black/75">
+    <ModalShell open={open} onClose={() => { void handleClose() }}>
       <div className="w-full max-w-4xl h-[82vh] rounded-2xl bg-ag-panel border border-ag-borderStrong shadow-ag flex flex-col overflow-hidden">
-        <div className="px-4 py-3 border-b border-ag-border bg-[#11151f] flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 py-3 border-b border-ag-border bg-ag-sidebar flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <FileCode2 className="w-4 h-4 text-indigo-400 shrink-0" />
             <span className="text-xs font-mono text-ag-text truncate" title={remotePath}>{remotePath}</span>
@@ -106,7 +106,7 @@ export const SftpEditorModal: React.FC<Props> = ({ open, editorToken, remotePath
             }
           }}
           spellCheck={false}
-          className="flex-1 w-full bg-[#0b0d12] text-[#e6eaf5] font-mono text-[13px] leading-relaxed p-4 resize-none focus:outline-none"
+          className="flex-1 w-full bg-ag-input text-ag-text font-mono text-[13px] leading-relaxed p-4 resize-none focus:outline-none"
         />
       </div>
       {dialogNode}
