@@ -74,7 +74,7 @@ export const TunnelModal: React.FC<Props> = ({
     <>
       <ModalShell open={open} onClose={onClose}>
         <div className="w-full max-w-2xl bg-ag-panel border border-ag-borderStrong rounded-2xl shadow-ag overflow-hidden flex flex-col max-h-[85vh]">
-          <div className="px-5 py-3.5 border-b border-ag-border flex items-center justify-between gap-3 bg-[#11151f]">
+          <div className="px-5 py-3.5 border-b border-ag-border flex items-center justify-between gap-3 bg-ag-sidebar">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-lg bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-300 shrink-0">
                 <Waypoints className="w-4 h-4" />
@@ -83,7 +83,7 @@ export const TunnelModal: React.FC<Props> = ({
               <select
                 value={filterServerId}
                 onChange={(e) => setFilterServerId(e.target.value)}
-                className="rounded-lg bg-[#0d1017] border border-ag-border px-2.5 py-1 text-xs text-ag-text focus:outline-none focus:border-indigo-500/60 max-w-[180px]"
+                className="rounded-lg bg-ag-input border border-ag-border px-2.5 py-1 text-xs text-ag-text focus:outline-none focus:border-indigo-500/60 max-w-[180px]"
               >
                 <option value="">全部</option>
                 {servers.map((s) => (
@@ -155,7 +155,7 @@ export const TunnelModal: React.FC<Props> = ({
                 return (
                   <div
                     key={t.id}
-                    className="rounded-xl bg-[#0d1017] border border-ag-border px-3.5 py-2.5 flex items-center justify-between gap-3"
+                    className="rounded-xl bg-ag-input border border-ag-border px-3.5 py-2.5 flex items-center justify-between gap-3"
                   >
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex items-center gap-1.5 flex-wrap">
