@@ -68,6 +68,28 @@ type fwListJSON struct {
 	} `json:"rules"`
 }
 
+// ProbeRemoteSetipVersion executes a fast single-command read-only check for /usr/local/bin/setip --version
+// (falling back to /opt/geoip/cache/.gssh_setip_ver) and returns the normalized installed version (or "").
+func ProbeRemoteSetipVersion(ctx context.Context, exec SessionExecutor, sessionID string, timeout time.Duration) (installed bool, version string, err error) {
+	if exec == nil || strings.TrimSpace(sessionID) == "" {
+		return false, "", errors.New("SSH 会话未就绪")
+	}
+	if timeout <= 0 {
+		timeout = 5 * time.Second
+	}
+	probeCmd := `if [ -x /usr/local/bin/setip ]; then printf '1|'; /usr/local/bin/setip --version 2>/dev/null | head -n 1; elif [ -f /opt/geoip/cache/.gssh_setip_ver ]; then printf '0|'; head -n 1 /opt/geoip/cache/.gssh_setip_ver 2>/dev/null; else printf '0|\n'; fi`
+	out, err := exec.ExecOnSession(ctx, sessionID, probeCmd, nil, timeout)
+	if err != nil {
+		return false, "", err
+	}
+	line, _, _ := strings.Cut(strings.ReplaceAll(string(out), "\r\n", "\n"), "\n")
+	instFlag, rawVer, ok := strings.Cut(strings.TrimSpace(line), "|")
+	if !ok {
+		return false, "", nil
+	}
+	return strings.TrimSpace(instFlag) == "1", NormalizeSetipVersion(rawVer), nil
+}
+
 // InspectRemote runs a fast single-roundtrip read-only inspection on the remote server.
 func InspectRemote(
 	ctx context.Context,
@@ -89,6 +111,9 @@ VER=""
 if [ -x /usr/local/bin/setip ]; then
   INSTALLED=1
   VER="$(/usr/local/bin/setip --version 2>/dev/null | head -n 1 | sed 's/^setip[[:space:]]*//')"
+fi
+if [ -z "$VER" ]; then
+  VER="$(run_ro cat /opt/geoip/cache/.gssh_setip_ver 2>/dev/null | head -n 1 | tr -d '\r')"
 fi
 PAUSED=0
 if run_ro test -f /opt/geoip/.pause_fw 2>/dev/null; then
@@ -129,7 +154,7 @@ printf '\n__GSSH_CONF_END__\n'
 		parts := strings.Split(line, "|")
 		if len(parts) >= 6 {
 			res.Installed = strings.TrimSpace(parts[1]) == "1"
-			res.Version = strings.TrimSpace(parts[2])
+			res.Version = NormalizeSetipVersion(parts[2])
 			res.Paused = strings.TrimSpace(parts[3]) == "1"
 			if cnt, cErr := strconv.Atoi(strings.TrimSpace(parts[4])); cErr == nil {
 				res.CacheFileCount = cnt
@@ -211,8 +236,21 @@ printf '\n__GSSH_CONF_END__\n'
 	if res.ServerListUpdatedAt == "" && savedCfg.LastPushedListAt != "" {
 		res.ServerListUpdatedAt = savedCfg.LastPushedListAt
 	}
+	if res.Version == "" && savedCfg.LastPushedScriptVersion != "" {
+		res.Version = NormalizeSetipVersion(savedCfg.LastPushedScriptVersion)
+	}
+
+	targetVer := NormalizeSetipVersion(localStatus.ScriptVersion)
+	if IsSetipVersionOutdated(targetVer, LatestKnownSetipVersion) {
+		targetVer = LatestKnownSetipVersion
+	}
+	res.LocalScriptVersion = targetVer
 
 	if res.Mode == models.SetipModeLocal {
+		if !res.Installed || IsSetipVersionOutdated(res.Version, targetVer) {
+			res.NeedsScriptUpgrade = true
+			res.NeedsListPush = true
+		}
 		if res.CacheFileCount < 36 {
 			res.NeedsListPush = true
 		} else if isTimestampNewer(res.LocalListUpdatedAt, res.ServerListUpdatedAt) {
@@ -352,7 +390,12 @@ func parseGeoipConf(raw string) parsedGeoipConf {
 			out.proxy = val
 		case "BASE_URL":
 			if val != "" {
-				out.baseURL = val
+				trimmedBase := strings.TrimRight(strings.TrimSpace(val), "/")
+				if trimmedBase == LegacyMetowolfBaseURL {
+					out.baseURL = DefaultIPListBaseURL
+				} else {
+					out.baseURL = val
+				}
 			}
 		case "ENABLE_NPM":
 			out.enableNPM = strings.EqualFold(val, "yes")
@@ -920,6 +963,13 @@ func BuildCacheBundleTarGz(cacheDir string, pushedAt string) ([]byte, error) {
 	if err := writeEntry("cache/.gssh_pushed_at", 0o644, []byte(pushedAt+"\n")); err != nil {
 		return nil, err
 	}
+	scriptVer := ParseSetipScriptVersion(scriptBytes)
+	if scriptVer == "" {
+		scriptVer = LatestKnownSetipVersion
+	}
+	if err := writeEntry("cache/.gssh_setip_ver", 0o644, []byte(scriptVer+"\n")); err != nil {
+		return nil, err
+	}
 
 	if err := tw.Close(); err != nil {
 		return nil, err
@@ -992,6 +1042,9 @@ rm -rf "$STAGE" /opt/geoip/cache.old /opt/geoip/cache.new
 mkdir -p /opt/geoip /usr/local/bin "$STAGE"
 tar -xzf - -C "$STAGE"
 chmod 0755 "$STAGE/setip.sh"
+if [ -f /usr/local/bin/setip ]; then
+  cp -f /usr/local/bin/setip /opt/geoip/.setip.prev && chmod 0700 /opt/geoip/.setip.prev
+fi
 mv -f "$STAGE/setip.sh" /usr/local/bin/.setip.gssh.tmp
 mv -f /usr/local/bin/.setip.gssh.tmp /usr/local/bin/setip
 mv -f "$STAGE/cache" /opt/geoip/cache.new
@@ -1050,8 +1103,29 @@ func ApplyConfigWithSources(
 
 	if mode == models.SetipModeLocal {
 		activeRegions := collectActiveRuleRegions(cfg)
-		if _, err := RefreshLocalListsFromSources(ctx, proxyCfg, cacheDir, combos, activeRegions, sources); err != nil {
-			return models.SetipServerConfig{}, err
+		status := GetCacheStatus(cacheDir, combos)
+		isCustomSource := (strings.TrimSpace(sources.IPListBaseURL) != "" && strings.TrimRight(strings.TrimSpace(sources.IPListBaseURL), "/") != strings.TrimRight(DefaultIPListBaseURL, "/")) ||
+			(strings.TrimSpace(sources.SetipScriptURL) != "" && strings.TrimSpace(sources.SetipScriptURL) != DefaultSetipScriptURL)
+		if isCustomSource || !status.Ready || status.ScriptVersion == "" || IsSetipVersionOutdated(status.ScriptVersion, LatestKnownSetipVersion) {
+			refreshed, rErr := RefreshLocalListsWithSources(ctx, proxyCfg, cacheDir, combos, activeRegions, sources)
+			if rErr != nil {
+				if !status.Ready {
+					return models.SetipServerConfig{}, rErr
+				}
+				// Best-effort offline apply when local cache is already ready
+				if _, cErr := RebuildAllComboFiles(cacheDir, combos, activeRegions); cErr != nil {
+					return models.SetipServerConfig{}, cErr
+				}
+			} else {
+				status = refreshed
+			}
+		} else {
+			// Best-effort script freshness check before rebuilding combos & pushing bundle
+			_, _, _, _ = EnsureLatestSetipScript(ctx, proxyCfg, cacheDir, sources)
+			if _, cErr := RebuildAllComboFiles(cacheDir, combos, activeRegions); cErr != nil {
+				return models.SetipServerConfig{}, cErr
+			}
+			status = GetCacheStatus(cacheDir, combos)
 		}
 		pushedAt, err := PushCacheBundleToServer(ctx, exec, sessionID, cacheDir)
 		if err != nil {
@@ -1080,7 +1154,15 @@ SETIP_SKIP_CRON=0 /usr/local/bin/setip apply --cache --force
 			}
 			return models.SetipServerConfig{}, fmt.Errorf("应用本地模式规则失败: %w", err)
 		}
-		cfg.LastPushedListAt = pushedAt
+		if status.UpdatedAt != "" {
+			cfg.LastPushedListAt = status.UpdatedAt
+		}
+		if pushedAt > cfg.LastPushedListAt {
+			cfg.LastPushedListAt = pushedAt
+		}
+		if status.ScriptVersion != "" {
+			cfg.LastPushedScriptVersion = status.ScriptVersion
+		}
 		cfg.LastAppliedAt = time.Now().UTC().Format(time.RFC3339)
 		return cfg, nil
 	}
@@ -1122,6 +1204,9 @@ if [ "$DL_OK" -eq 0 ] && command -v wget >/dev/null 2>&1; then
 fi
 if [ "$DL_OK" -eq 1 ]; then
   chmod 0755 "$TMP_BIN"
+  if [ -f /usr/local/bin/setip ]; then
+    cp -f /usr/local/bin/setip /opt/geoip/.setip.prev && chmod 0700 /opt/geoip/.setip.prev
+  fi
   mv -f "$TMP_BIN" /usr/local/bin/setip
 else
   rm -f "$TMP_BIN"
@@ -1135,10 +1220,13 @@ fi
 		if len(fallbackScript) > 0 {
 			fbInstall := `
 set -eu
-mkdir -p /usr/local/bin
+mkdir -p /usr/local/bin /opt/geoip
 TMP_BIN="/usr/local/bin/.setip.fb.$$"
 cat > "$TMP_BIN"
 chmod 0755 "$TMP_BIN"
+if [ -f /usr/local/bin/setip ]; then
+  cp -f /usr/local/bin/setip /opt/geoip/.setip.prev && chmod 0700 /opt/geoip/.setip.prev
+fi
 mv -f "$TMP_BIN" /usr/local/bin/setip
 `
 			if fbOut, fbErr := exec.ExecOnSession(ctx, sessionID, wrapRootShellWithStdin(strings.TrimSpace(fbInstall)), bytes.NewReader(fallbackScript), 60*time.Second); fbErr != nil {
@@ -1211,7 +1299,8 @@ func PushLatestListsOnlyWithSources(
 		return models.SetipServerConfig{}, errors.New("SSH 会话执行器未就绪")
 	}
 	activeRegions := collectActiveRuleRegions(cfg)
-	if _, err := RefreshLocalListsFromSources(ctx, proxyCfg, cacheDir, combos, activeRegions, sources); err != nil {
+	status, err := RefreshLocalListsWithSources(ctx, proxyCfg, cacheDir, combos, activeRegions, sources)
+	if err != nil {
 		return models.SetipServerConfig{}, err
 	}
 	pushedAt, err := PushCacheBundleToServer(ctx, exec, sessionID, cacheDir)
@@ -1219,7 +1308,7 @@ func PushLatestListsOnlyWithSources(
 		return models.SetipServerConfig{}, err
 	}
 
-	// Ensure ENABLE_CRON="no" and PF_DNS_CRON="no" in existing /opt/geoip/geoip.conf (or write from cfg if missing), then apply from cache.
+	// Ensure ENABLE_CRON="no", PF_DNS_CRON="no", and migrate legacy metowolf BASE_URL in existing /opt/geoip/geoip.conf (or write from cfg if missing), then apply from cache.
 	base := readRemoteBaseConf(ctx, exec, sessionID)
 	var syncScript string
 	if !base.found && (len(cfg.Rules) > 0 || len(cfg.Forwards) > 0 || cfg.EnableNPM) {
@@ -1242,7 +1331,11 @@ SETIP_SKIP_CRON=0 /usr/local/bin/setip apply --cache --force
 set -eu
 if [ -f /opt/geoip/geoip.conf ]; then
   TMP_CONF="/opt/geoip/.geoip.conf.gssh.$$"
-  sed -e 's/^ENABLE_CRON=.*/ENABLE_CRON="no"/' -e 's/^PF_DNS_CRON=.*/PF_DNS_CRON="no"/' /opt/geoip/geoip.conf > "$TMP_CONF"
+  sed -e 's/^ENABLE_CRON=.*/ENABLE_CRON="no"/' \
+      -e 's/^PF_DNS_CRON=.*/PF_DNS_CRON="no"/' \
+      -e 's|^BASE_URL=.*metowolf\.github\.io/iplist/data.*|BASE_URL="https://raw.githubusercontent.com/yellowdking/setip/ip-data"|' \
+      /opt/geoip/geoip.conf > "$TMP_CONF"
+  grep -q '^BASE_URL=' "$TMP_CONF" || printf '\nBASE_URL="https://raw.githubusercontent.com/yellowdking/setip/ip-data"\n' >> "$TMP_CONF"
   grep -q '^ENABLE_CRON=' "$TMP_CONF" || printf '\nENABLE_CRON="no"\n' >> "$TMP_CONF"
   grep -q '^PF_DNS_CRON=' "$TMP_CONF" || printf '\nPF_DNS_CRON="no"\n' >> "$TMP_CONF"
   chmod 0600 "$TMP_CONF"
@@ -1261,7 +1354,15 @@ SETIP_SKIP_CRON=0 /usr/local/bin/setip apply --cache --force
 	}
 
 	cfg.Mode = models.SetipModeLocal
-	cfg.LastPushedListAt = pushedAt
+	if status.UpdatedAt != "" {
+		cfg.LastPushedListAt = status.UpdatedAt
+	}
+	if pushedAt > cfg.LastPushedListAt {
+		cfg.LastPushedListAt = pushedAt
+	}
+	if status.ScriptVersion != "" {
+		cfg.LastPushedScriptVersion = status.ScriptVersion
+	}
 	cfg.LastAppliedAt = time.Now().UTC().Format(time.RFC3339)
 	return cfg, nil
 }
