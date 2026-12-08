@@ -6,7 +6,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11'
 import type { AppSettings, CompletionItem } from '../../types'
 import { api } from '../../wailsApi'
 import { copyToClipboard, isAllowedExternalUrl, isMacPlatform, readFromClipboard } from '../../shared/utils/errors'
-import { ANTIGRAVITY_TERM_THEME, resolveTerminalFontFamily } from './terminalTheme'
+import { getTerminalTheme, resolveTerminalFontFamily } from './terminalTheme'
 
 function openTerminalExternalUrl(uri: string) {
   if (!isAllowedExternalUrl(uri)) return
@@ -29,13 +29,14 @@ export function createConfiguredTerminal(el: HTMLDivElement, settings: AppSettin
     windowsMode: false,
     scrollSensitivity: 0.34,
     scrollback: settings.scrollbackLines || 8000,
+    allowTransparency: true,
     allowProposedApi: true,
     linkHandler: {
       activate: (_ev, uri) => {
         openTerminalExternalUrl(uri)
       },
     },
-    theme: ANTIGRAVITY_TERM_THEME,
+    theme: getTerminalTheme(settings.theme),
   })
   const fit = new FitAddon()
   const searchAddon = new SearchAddon()
