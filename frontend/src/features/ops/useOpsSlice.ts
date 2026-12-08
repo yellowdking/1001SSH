@@ -9,7 +9,7 @@ import type {
 import { api } from '../../wailsApi'
 import { copyToClipboard, errMsg } from '../../shared/utils/errors'
 
-export type OpsTab = 'ports' | 'processes' | 'containers' | 'setip'
+export type OpsTab = 'ports' | 'processes' | 'containers' | 'setip' | 'proxy'
 
 export const EMPTY_OPS_SNAPSHOT: OpsSnapshot = {
   ports: [],
