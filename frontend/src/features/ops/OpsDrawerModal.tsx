@@ -5,6 +5,7 @@ import { api } from '../../wailsApi'
 import { ModalShell } from '../../shared/ModalShell'
 import { useActionDialogs } from '../../shared/hooks/useActionDialogs'
 import { SetipPanel } from './SetipPanel'
+import { ProxyAccelPanel } from './ProxyAccelPanel'
 import { formatPortProcess, isContainerRunning, useOpsSlice, type OpsTab } from './useOpsSlice'
 
 interface Props {
@@ -110,6 +111,7 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, initialTab = 'p
     { id: 'processes', label: '进程', count: snapshot.processes.length },
     { id: 'containers', label: '容器', count: snapshot.containers.length },
     { id: 'setip', label: '区域限制' },
+    { id: 'proxy', label: '代理加速' },
   ]
 
   return (
@@ -128,7 +130,7 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, initialTab = 'p
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              {tab !== 'setip' && (
+              {tab !== 'setip' && tab !== 'proxy' && (
                 <div className="relative w-32">
                   <Search className="w-3.5 h-3.5 text-ag-subtle absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
@@ -418,6 +420,10 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, initialTab = 'p
 
             {tab === 'setip' && (
               <SetipPanel session={session} onToast={onToast} />
+            )}
+
+            {tab === 'proxy' && (
+              <ProxyAccelPanel session={session} onClose={onClose} onToast={onToast} />
             )}
           </div>
         </div>
