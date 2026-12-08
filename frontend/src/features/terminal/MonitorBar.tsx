@@ -134,8 +134,8 @@ export const MonitorBar: React.FC<Props> = React.memo(({ sessionId, status, acti
             }
           : undefined
       }
-      className={`h-7 px-3 border-t border-ag-border bg-[#0d1017] flex items-center justify-between gap-3 text-[11px] font-mono tabular-nums select-none shrink-0 overflow-hidden ${
-        onOpenOps ? 'cursor-pointer hover:bg-[#121622] transition' : ''
+      className={`h-7 px-3 border-t border-ag-border bg-ag-sidebar flex items-center justify-between gap-3 text-[11px] font-mono tabular-nums select-none shrink-0 overflow-hidden ${
+        onOpenOps ? 'cursor-pointer hover:bg-ag-hover transition' : ''
       }`}
     >
       {!m ? (
