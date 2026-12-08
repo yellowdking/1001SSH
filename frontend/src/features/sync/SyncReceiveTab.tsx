@@ -126,7 +126,7 @@ export const SyncReceiveTab: React.FC<Props> = ({ active = true, onBusyChange, o
     return (
       <div className="space-y-4">
         {st === 'waiting_peer' && (
-          <div className="rounded-xl bg-[#0d111a] border border-indigo-500/35 p-5 flex items-center justify-center gap-2 text-xs font-medium text-indigo-300">
+          <div className="rounded-xl bg-ag-input border border-indigo-500/35 p-5 flex items-center justify-center gap-2 text-xs font-medium text-indigo-300">
             <Loader2 className="w-4 h-4 animate-spin" />
             <span>正在连接发送端...</span>
           </div>
@@ -234,7 +234,7 @@ export const SyncReceiveTab: React.FC<Props> = ({ active = true, onBusyChange, o
               if (e.key === 'Enter' && isReadySyncCodeOrUri(inputCodeOrUri)) void handleStartReceive()
             }}
             placeholder="XXXX-XXXX 或 synctool://pair?..."
-            className={`w-full rounded-xl bg-[#0b0d12] border border-ag-border px-4 py-3 font-mono text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-indigo-500/70 transition disabled:opacity-60 ${
+            className={`w-full rounded-xl bg-ag-input border border-ag-border px-4 py-3 font-mono text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-indigo-500/70 transition disabled:opacity-60 ${
               isSynctoolUri(inputCodeOrUri) ? 'text-xs pr-10' : 'text-center text-xl tracking-[0.22em]'
             }`}
           />
