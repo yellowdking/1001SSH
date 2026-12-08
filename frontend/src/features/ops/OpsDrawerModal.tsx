@@ -116,7 +116,7 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, initialTab = 'p
     <>
       <ModalShell open={open} onClose={onClose}>
         <div className="w-full max-w-3xl bg-ag-panel border border-ag-borderStrong rounded-2xl shadow-ag overflow-hidden flex flex-col max-h-[86vh]">
-          <div className="px-5 py-3.5 border-b border-ag-border flex items-center justify-between gap-3 bg-[#11151f]">
+          <div className="px-5 py-3.5 border-b border-ag-border flex items-center justify-between gap-3 bg-ag-sidebar">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-300 shrink-0">
                 <Activity className="w-4 h-4" />
@@ -136,11 +136,11 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, initialTab = 'p
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="搜索"
-                    className="w-full rounded-lg bg-[#0d1017] border border-ag-border pl-7 pr-2 py-1 text-xs text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-indigo-500/60"
+                    className="w-full rounded-lg bg-ag-input border border-ag-border pl-7 pr-2 py-1 text-xs text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-indigo-500/60"
                   />
                 </div>
               )}
-              <div className="flex items-center bg-[#0d1017] border border-ag-border rounded-lg p-0.5">
+              <div className="flex items-center bg-ag-input border border-ag-border rounded-lg p-0.5">
                 {tabs.map((t) => (
                   <button
                     key={t.id}
@@ -283,7 +283,7 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, initialTab = 'p
               ) : (
                 <div className="space-y-3">
                   {/* Proxy Docker Pull Bar */}
-                  <div className="rounded-xl bg-[#0d1017] border border-ag-border p-2.5 flex items-center gap-2">
+                  <div className="rounded-xl bg-ag-input border border-ag-border p-2.5 flex items-center gap-2">
                     <input
                       type="text"
                       value={pullImageInput}
@@ -296,7 +296,7 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, initialTab = 'p
                         }
                       }}
                       placeholder="镜像名称"
-                      className="flex-1 rounded-lg bg-[#090c12] border border-ag-border px-2.5 py-1.5 text-xs font-mono text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-cyan-500/60"
+                      className="flex-1 rounded-lg bg-ag-bg border border-ag-border px-2.5 py-1.5 text-xs font-mono text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-cyan-500/60"
                     />
                     {pullProgress && (
                       <span className="text-[11px] font-mono text-cyan-300 shrink-0">
@@ -333,7 +333,7 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, initialTab = 'p
                         return (
                           <div
                             key={c.id}
-                            className="rounded-xl bg-[#0d1017] border border-ag-border px-3.5 py-2.5 flex items-center justify-between gap-3"
+                            className="rounded-xl bg-ag-input border border-ag-border px-3.5 py-2.5 flex items-center justify-between gap-3"
                           >
                             <div className="min-w-0 flex-1 space-y-1">
                               <div className="flex items-center gap-2">
@@ -426,7 +426,7 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, initialTab = 'p
       {logModal && (
         <ModalShell open onClose={closeLogs} zIndexClass="z-[60]">
           <div className="w-full max-w-2xl bg-ag-panel border border-ag-borderStrong rounded-2xl shadow-ag overflow-hidden flex flex-col max-h-[80vh]">
-            <div className="px-4 py-3 border-b border-ag-border flex items-center justify-between bg-[#11151f]">
+            <div className="px-4 py-3 border-b border-ag-border flex items-center justify-between bg-ag-sidebar">
               <span className="text-xs font-semibold text-ag-text font-mono truncate">
                 日志 · {logModal.name}
               </span>
@@ -459,7 +459,7 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, initialTab = 'p
                 </button>
               </div>
             </div>
-            <pre className="flex-1 overflow-auto p-4 bg-[#0b0d12] text-[11px] font-mono text-ag-text whitespace-pre-wrap break-all">
+            <pre className="flex-1 overflow-auto p-4 bg-ag-input text-[11px] font-mono text-ag-text whitespace-pre-wrap break-all">
               {logsLoading ? '加载中...' : logModal.logs || '暂无日志'}
             </pre>
           </div>
