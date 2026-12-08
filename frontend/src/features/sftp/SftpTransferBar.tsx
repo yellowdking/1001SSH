@@ -126,7 +126,7 @@ export const SftpTransferBar: React.FC<Props> = React.memo(({ sessionId, session
   const finishedCount = transferList.filter((tr) => tr.status === 'done' || tr.status === 'completed' || tr.status === 'error').length
 
   return (
-    <div className="shrink-0 max-h-40 overflow-y-auto p-2.5 border-t border-ag-border bg-[#0d1017] space-y-2">
+    <div className="shrink-0 max-h-40 overflow-y-auto p-2.5 border-t border-ag-border bg-ag-sidebar space-y-2">
       {finishedCount > 0 && (
         <div className="flex items-center justify-between text-[10px] text-ag-muted px-0.5">
           <span>传输任务 ({transferList.length})</span>
@@ -182,7 +182,7 @@ export const SftpTransferBar: React.FC<Props> = React.memo(({ sessionId, session
               )}
             </div>
           </div>
-          <div className="h-1.5 rounded-full bg-[#0b0d12] overflow-hidden">
+          <div className="h-1.5 rounded-full bg-ag-hover overflow-hidden">
             <div
               className={`h-full transition-all ${
                 tr.status === 'error'
