@@ -1,6 +1,7 @@
 export namespace models {
 	
 	export class AppSettings {
+	    theme: string;
 	    autocompleteEnabled: boolean;
 	    autocompleteFromHistory: boolean;
 	    autocompleteFromShortcut: boolean;
@@ -32,6 +33,7 @@ export namespace models {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.theme = source["theme"];
 	        this.autocompleteEnabled = source["autocompleteEnabled"];
 	        this.autocompleteFromHistory = source["autocompleteFromHistory"];
 	        this.autocompleteFromShortcut = source["autocompleteFromShortcut"];
