@@ -102,6 +102,8 @@ func TestSanitizeSettings(t *testing.T) {
 		{" MINIMAL_LIGHT ", models.ThemeMinimalLight},
 		{"apple_glass", models.ThemeAppleGlass},
 		{" Apple_Glass ", models.ThemeAppleGlass},
+		{"liquid_glass", models.ThemeAppleGlass},
+		{" LIQUID_GLASS ", models.ThemeAppleGlass},
 		{"celadon_jade", models.ThemeCeladonJade},
 		{" CELADON_JADE ", models.ThemeCeladonJade},
 		{"", models.ThemeDark},
