@@ -71,6 +71,7 @@ func normalizeSetipServerConfig(cfg models.SetipServerConfig) models.SetipServer
 	cfg.WhitelistV4 = strings.TrimSpace(cfg.WhitelistV4)
 	cfg.WhitelistV6 = strings.TrimSpace(cfg.WhitelistV6)
 	cfg.LastPushedListAt = strings.TrimSpace(cfg.LastPushedListAt)
+	cfg.LastPushedScriptVersion = strings.TrimSpace(cfg.LastPushedScriptVersion)
 	cfg.LastAppliedAt = strings.TrimSpace(cfg.LastAppliedAt)
 
 	cleanRules := make([]models.SetipRuleSpec, 0, len(cfg.Rules))
