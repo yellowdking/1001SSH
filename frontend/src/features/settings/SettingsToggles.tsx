@@ -29,7 +29,7 @@ export const SettingsToggles: React.FC<Props> = ({ draft, patch }) => {
         <div className="flex items-center gap-2 text-xs font-semibold text-indigo-300 uppercase tracking-wider">
           <Sparkles className="w-3.5 h-3.5" />命令补齐
         </div>
-        <div className="rounded-xl bg-[#0d1017] border border-ag-border divide-y divide-ag-border/70">
+        <div className="rounded-xl bg-ag-input border border-ag-border divide-y divide-ag-border/70">
           <ToggleRow label="智能命令与路径补齐" checked={draft.autocompleteEnabled} onChange={(v) => patch({ autocompleteEnabled: v })} />
           <ToggleRow label="包含历史命令" checked={draft.autocompleteFromHistory} disabled={!draft.autocompleteEnabled} onChange={(v) => patch({ autocompleteFromHistory: v })} />
         </div>
@@ -39,7 +39,7 @@ export const SettingsToggles: React.FC<Props> = ({ draft, patch }) => {
         <div className="flex items-center gap-2 text-xs font-semibold text-sky-300 uppercase tracking-wider">
           <FolderTree className="w-3.5 h-3.5" />监控与 SFTP
         </div>
-        <div className="rounded-xl bg-[#0d1017] border border-ag-border divide-y divide-ag-border/70">
+        <div className="rounded-xl bg-ag-input border border-ag-border divide-y divide-ag-border/70">
           <ToggleRow label="底部状态监控栏" checked={draft.monitorBarEnabled} onChange={(v) => patch({ monitorBarEnabled: v })} />
           <ToggleRow label="连接后自动展开 SFTP" checked={draft.autoOpenSftp} onChange={(v) => patch({ autoOpenSftp: v })} />
           <ToggleRow label="SFTP 跟随终端目录" checked={draft.sftpFollowTerminal} onChange={(v) => patch({ sftpFollowTerminal: v })} />
@@ -51,7 +51,7 @@ export const SettingsToggles: React.FC<Props> = ({ draft, patch }) => {
         <div className="flex items-center gap-2 text-xs font-semibold text-ag-muted uppercase tracking-wider">
           <Terminal className="w-3.5 h-3.5" />终端与安全
         </div>
-        <div className="rounded-xl bg-[#0d1017] border border-ag-border divide-y divide-ag-border/70">
+        <div className="rounded-xl bg-ag-input border border-ag-border divide-y divide-ag-border/70">
           {!isMac && (
             <ToggleRow label="自动切换英文输入法" checked={draft.autoSwitchEnglishIme} onChange={(v) => patch({ autoSwitchEnglishIme: v })} />
           )}
