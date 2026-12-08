@@ -84,8 +84,24 @@ func hasComposeFileInEntries(entries []models.SFTPFileEntry) bool {
 	return false
 }
 
+func isCacheOlderThan(updatedAt string, maxAge time.Duration) bool {
+	ts := strings.TrimSpace(updatedAt)
+	if ts == "" {
+		return true
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, ts)
+	if err != nil {
+		return true
+	}
+	return time.Since(parsed) > maxAge
+}
+
 func (a *App) onSessionConnectedHook(sessionID, serverID string) {
-	store, _, _, err := a.unlockedDeps()
+	bgCtx := a.bgContext()
+	if bgCtx.Err() != nil {
+		return
+	}
+	store, sshMgr, _, err := a.unlockedDeps()
 	if err != nil {
 		return
 	}
@@ -93,7 +109,38 @@ func (a *App) onSessionConnectedHook(sessionID, serverID string) {
 	if !ok || cfg.Mode != models.SetipModeLocal {
 		return
 	}
-	localStatus := setip.GetCacheStatus(a.setipCacheDir(), store.ListSetipCombos())
+	cacheDir := a.setipCacheDir()
+	combos := store.ListSetipCombos()
+	localStatus := setip.GetCacheStatus(cacheDir, combos)
+
+	if localStatus.Ready && isCacheOlderThan(localStatus.UpdatedAt, 10*time.Minute) {
+		upCtx, cancelUp := context.WithTimeout(bgCtx, 5*time.Second)
+		_, updated, _ := setip.CheckUpstreamSetipVersion(upCtx, store.GetSettings().EffectiveAppProxy(), cacheDir)
+		cancelUp()
+		if updated {
+			localStatus = setip.GetCacheStatus(cacheDir, combos)
+		}
+	}
+
+	targetVer := setip.NormalizeSetipVersion(localStatus.ScriptVersion)
+	if setip.IsSetipVersionOutdated(targetVer, setip.LatestKnownSetipVersion) {
+		targetVer = setip.LatestKnownSetipVersion
+	}
+
+	serverVer := setip.NormalizeSetipVersion(cfg.LastPushedScriptVersion)
+	if sshMgr != nil && strings.TrimSpace(sessionID) != "" {
+		inspectCtx, cancelInspect := context.WithTimeout(bgCtx, 5*time.Second)
+		installed, probedVer, pErr := setip.ProbeRemoteSetipVersion(inspectCtx, sshMgr, sessionID, 5*time.Second)
+		cancelInspect()
+		if pErr == nil {
+			if installed && probedVer != "" {
+				serverVer = probedVer
+			} else if !installed {
+				serverVer = ""
+			}
+		}
+	}
+
 	var srvName string
 	for _, srv := range store.ListServers() {
 		if srv.ID == serverID {
@@ -107,16 +154,21 @@ func (a *App) onSessionConnectedHook(sessionID, serverID string) {
 	a.mu.RLock()
 	closing := a.closing
 	a.mu.RUnlock()
-	if closing || store.IsLocked() {
+	if closing || bgCtx.Err() != nil || store.IsLocked() {
 		return
 	}
+	needsScriptUpgrade := setip.IsSetipVersionOutdated(serverVer, targetVer)
+	needsListRefresh := !localStatus.Ready || cfg.LastPushedListAt == "" || localStatus.UpdatedAt > cfg.LastPushedListAt || needsScriptUpgrade
 	a.emitEvent("setip:sync-prompt", models.SetipSyncPromptEvent{
-		SessionID:        sessionID,
-		ServerID:         serverID,
-		ServerName:       srvName,
-		ServerListAt:     cfg.LastPushedListAt,
-		LocalListAt:      localStatus.UpdatedAt,
-		NeedsListRefresh: !localStatus.Ready || cfg.LastPushedListAt == "" || localStatus.UpdatedAt > cfg.LastPushedListAt,
+		SessionID:           sessionID,
+		ServerID:            serverID,
+		ServerName:          srvName,
+		ServerListAt:        cfg.LastPushedListAt,
+		LocalListAt:         localStatus.UpdatedAt,
+		ServerScriptVersion: serverVer,
+		LocalScriptVersion:  targetVer,
+		NeedsScriptUpgrade:  needsScriptUpgrade,
+		NeedsListRefresh:    needsListRefresh,
 	})
 }
 
