@@ -188,14 +188,25 @@ func TestDesktopV230AppProxySetipCombosLifecycleHooksAndLockGating(t *testing.T)
 		t.Fatalf("unexpected initial SetipGetCacheStatus: %+v err=%v", st0, err)
 	}
 
+	binDir := filepath.Join(cacheDir, "bin")
 	rawDir := filepath.Join(cacheDir, "raw")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(rawDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(cacheDir, "setip.sh"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+	elfStub := append([]byte{0x7f, 'E', 'L', 'F', 2, 1, 1, 0}, make([]byte, 1024)...)
+	if err := os.WriteFile(filepath.Join(binDir, "setip-linux-amd64"), elfStub, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(cacheDir, "meta.json"), []byte(`{"updatedAt":"2026-12-08T01:00:00Z"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(cacheDir, "meta.json"), []byte(`{"updatedAt":"2026-12-08T01:00:00Z","scriptVersion":"3.0.1","listScriptVersion":"3.0.1"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rawDir, "manifest.json"), []byte(`{"schema_version":2,"generated_at":"2026-12-08T01:00:00Z"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rawDir, "manifest.json.sig"), []byte("deadbeef\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(rawDir, "china.txt"), []byte("1.0.1.0/24\n"), 0o644); err != nil {

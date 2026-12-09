@@ -1,0 +1,184 @@
+package setip
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/yellowdking/GravitySSH/core/models"
+)
+
+func TestLegacyUpgradePrefetchFailureAbortsBeforeCleanup(t *testing.T) {
+	deadSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "down", http.StatusBadGateway)
+	}))
+	t.Cleanup(deadSrv.Close)
+
+	cleanupRan := false
+	exec := &mockSessionExecutor{
+		handler: func(cmd string, stdin []byte) ([]byte, error) {
+			if strings.Contains(cmd, "__LEG_META__") {
+				return []byte("__LEG_META__|x86_64|2.1.2|1|1|22\n__LEG_CONF_START__\nENABLE_FW=\"yes\"\nRULES=(\n\"gx|22|on\"\n)\n__LEG_CONF_END__\n"), nil
+			}
+			script := decodeWrappedScript(cmd)
+			if strings.Contains(script, "rm -rf /opt/geoip") {
+				cleanupRan = true
+			}
+			return []byte("OK\n"), nil
+		},
+	}
+
+	cacheDir := setipTestTempDir(t)
+	badSources := UpstreamSources{
+		ReleaseBaseURL: deadSrv.URL + "/rel",
+		IPListBaseURL:  deadSrv.URL + "/iplist",
+	}
+	_, err := RunLegacyUpgradeWithSources(
+		context.Background(),
+		exec,
+		"sess-fail",
+		models.ProxyConfig{Type: models.ProxyNone},
+		cacheDir,
+		models.SetipServerConfig{ServerID: "srv-fail", Mode: models.SetipModeLocal},
+		models.SetipModeLocal,
+		nil,
+		badSources,
+		nil,
+	)
+	if err == nil {
+		t.Fatal("expected prefetch failure to abort upgrade")
+	}
+	if cleanupRan {
+		t.Fatal("cleanup must NOT run on server when v3 prefetch fails!")
+	}
+}
+
+func TestLegacyUpgradeFullWorkflowSnapshotCleanupReplayApplyConfirm(t *testing.T) {
+	sources := startMockSetipV3Upstream(t, "14.20.0.128/25", "3.0.1")
+	cacheDir := setipTestTempDir(t)
+
+	legacyConf := `
+BASE_URL="https://metowolf.github.io/iplist/data"
+PROXY="http://127.0.0.1:7890"
+ENABLE_FW="yes"
+LOCAL_ALLOW="yes"
+IPV6_MODE="drop"
+EXTRA_ALLOW="203.0.113.9 2001:db8::/32"
+ENABLE_SSH_ROLLBACK="yes"
+SSH_ROLLBACK_TIMEOUT="45"
+ENABLE_PF="yes"
+PF_DNS_CRON="yes"
+ENABLE_NPM="yes"
+NPM_RUNTIME="docker"
+NPM_CONTAINER="npm"
+NPM_OUT_DIR="/opt/npm/data/geoip"
+NPM_INCLUDE_PREFIX="/data/geoip"
+NPM_ALL_PROVINCES="yes"
+ENABLE_CRON="yes"
+RULES=(
+    "gx,gd|22,443|on"
+    "china|8443|off"
+    "gx,gd|south_group|on"
+)
+PF_RULES=(
+    "40588|192.168.5.14|same|both|nas|on"
+)
+`
+
+	var (
+		sawCleanup         bool
+		sawBundleInstall   bool
+		replayScript       string
+		sawSafeApply       bool
+		sawStatusCheck     bool
+		sawConfirm         bool
+		stages             []string
+	)
+
+	exec := &mockSessionExecutor{
+		handler: func(cmd string, stdin []byte) ([]byte, error) {
+			if strings.Contains(cmd, "__LEG_META__") {
+				return []byte("__LEG_META__|x86_64|2.1.2|1|1|22\n__LEG_CONF_START__\n" + legacyConf + "\n__LEG_CONF_END__\n"), nil
+			}
+			if strings.TrimSpace(cmd) == "/usr/local/bin/setip --version" {
+				return []byte("setip v3.0.1\n"), nil
+			}
+			script := decodeWrappedScript(cmd)
+			if strings.Contains(script, "rm -rf /opt/geoip") && strings.Contains(script, "nft delete table inet setip_geoip") {
+				sawCleanup = true
+				return []byte("OK\n"), nil
+			}
+			if len(stdin) > 0 && strings.Contains(script, "tar -xzf -") {
+				sawBundleInstall = true
+				return []byte("OK\n"), nil
+			}
+			if strings.Contains(script, "/usr/local/bin/setip fw add") {
+				replayScript = script
+				return []byte("OK\n"), nil
+			}
+			if strings.TrimSpace(script) == "/usr/local/bin/setip apply --cache" {
+				sawSafeApply = true
+				return []byte("OK\n"), nil
+			}
+			if strings.TrimSpace(script) == "/usr/local/bin/setip status --json" {
+				sawStatusCheck = true
+				return []byte(`{"ok":true,"version":"3.0.1"}`), nil
+			}
+			if strings.TrimSpace(script) == "/usr/local/bin/setip confirm --json" {
+				sawConfirm = true
+				return []byte(`{"ok":true,"confirmed":true}`), nil
+			}
+			return []byte("OK\n"), nil
+		},
+	}
+
+	res, err := RunLegacyUpgradeWithSources(
+		context.Background(),
+		exec,
+		"sess-up",
+		models.ProxyConfig{Type: models.ProxyNone},
+		cacheDir,
+		models.SetipServerConfig{ServerID: "srv-up-1", Mode: models.SetipModeLocal},
+		models.SetipModeLocal,
+		nil,
+		sources,
+		func(ev models.SetipLegacyUpgradeProgressEvent) {
+			stages = append(stages, ev.Stage)
+		},
+	)
+	if err != nil {
+		t.Fatalf("RunLegacyUpgradeWithSources failed: %v", err)
+	}
+
+	if !sawCleanup || !sawBundleInstall || !sawSafeApply || !sawStatusCheck || !sawConfirm {
+		t.Fatalf("missing upgrade phase: cleanup=%v install=%v apply=%v status=%v confirm=%v",
+			sawCleanup, sawBundleInstall, sawSafeApply, sawStatusCheck, sawConfirm)
+	}
+	if res.OldVersion != "2.1.2" || res.NewVersion != "3.0.1" || res.FWRulesMigrated != 2 || res.PFRulesMigrated != 1 || res.NPMGroupsMigrated != 1 {
+		t.Fatalf("unexpected upgrade result counts: %+v", res)
+	}
+
+	// Verify local backup JSON was written before touching server
+	rawBackup, err := os.ReadFile(res.BackupPath)
+	if err != nil {
+		t.Fatalf("expected backup file at %s: %v", res.BackupPath, err)
+	}
+	var snap legacySnapshotRecord
+	if err := json.Unmarshal(rawBackup, &snap); err != nil || !strings.Contains(snap.RawConf, "40588|192.168.5.14") {
+		t.Fatalf("invalid backup snapshot: %v", err)
+	}
+
+	// Verify one-by-one CLI replay commands and disabled rule preservation
+	if !strings.Contains(replayScript, `/usr/local/bin/setip fw add 'gx,gd' '22,443' --json`) ||
+		!strings.Contains(replayScript, `/usr/local/bin/setip pf add '40588' '192.168.5.14' 'same' --proto 'both' --label 'nas' --json`) ||
+		!strings.Contains(replayScript, `/usr/local/bin/setip npm add 'south_group' 'gx,gd' --json`) {
+		t.Fatalf("unexpected replay CLI commands:\n%s", replayScript)
+	}
+	if len(stages) == 0 || stages[len(stages)-1] != "done" {
+		t.Fatalf("expected final progress stage done, got %v", stages)
+	}
+}

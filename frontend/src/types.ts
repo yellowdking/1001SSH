@@ -508,6 +508,9 @@ export interface SetipInspectResult {
   version?: string
   localScriptVersion?: string
   needsScriptUpgrade?: boolean
+  legacyDetected?: boolean
+  arch?: string
+  unconfirmed?: boolean
   mode: SetipRunMode
   paused: boolean
   enableCron: boolean
@@ -534,6 +537,55 @@ export interface SetipSyncPromptEvent {
   localScriptVersion?: string
   needsScriptUpgrade?: boolean
   needsListRefresh: boolean
+}
+
+export interface SetipLegacyNPMGroup {
+  name: string
+  regions: string
+  enabled: boolean
+}
+
+export interface SetipLegacyUpgradePlan {
+  serverId: string
+  oldVersion: string
+  targetVersion: string
+  arch: string
+  mode: SetipRunMode
+  rules: SetipRuleSpec[]
+  forwards?: SetipPortForwardSpec[]
+  npmGroups?: SetipLegacyNPMGroup[]
+  whitelistV4?: string
+  whitelistV6?: string
+  enableFw: boolean
+  enablePf: boolean
+  enableNpm: boolean
+  enableCron: boolean
+  warnings?: string[]
+  hasLegacyConf: boolean
+  hasLegacyBin: boolean
+}
+
+export interface SetipLegacyUpgradeProgressEvent {
+  sessionId: string
+  serverId: string
+  stage: string
+  percent: number
+  message: string
+  done: boolean
+  error?: string
+}
+
+export interface SetipLegacyUpgradeResult {
+  serverId: string
+  oldVersion: string
+  newVersion: string
+  mode: SetipRunMode
+  arch: string
+  fwRulesMigrated: number
+  pfRulesMigrated: number
+  npmGroupsMigrated: number
+  backupPath: string
+  config: SetipServerConfig
 }
 
 export interface RemoteProxyStatus {

@@ -34,18 +34,28 @@ func TestDesktopV250SessionProxyBindingsDownloadProgressAndSetipVersionUpgradeHo
 	app.cacheDir = cacheDir
 	app.mu.Unlock()
 
-	// Seed local setip cache at v2.1.2 with fresh timestamp (< 10m old)
+	// Seed local setip v3 cache at v3.0.1 with fresh timestamp (< 10m old)
+	binDir := filepath.Join(cacheDir, "bin")
 	rawDir := filepath.Join(cacheDir, "raw")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(rawDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	scriptContent := "#!/bin/sh\nSETIP_VERSION=\"2.1.2\"\nexit 0\n"
-	if err := os.WriteFile(filepath.Join(cacheDir, "setip.sh"), []byte(scriptContent), 0o755); err != nil {
+	elfStub := append([]byte{0x7f, 'E', 'L', 'F', 2, 1, 1, 0}, make([]byte, 1024)...)
+	if err := os.WriteFile(filepath.Join(binDir, "setip-linux-amd64"), elfStub, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	freshTS := time.Now().UTC().Format(time.RFC3339)
-	metaJSON := fmt.Sprintf(`{"updatedAt":%q,"listScriptVersion":"2.1.2","scriptVersion":"2.1.2"}`, freshTS)
+	metaJSON := fmt.Sprintf(`{"updatedAt":%q,"listScriptVersion":"3.0.1","scriptVersion":"3.0.1"}`, freshTS)
 	if err := os.WriteFile(filepath.Join(cacheDir, "meta.json"), []byte(metaJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rawDir, "manifest.json"), []byte(`{"schema_version":2,"generated_at":"2026-12-10T00:00:00Z"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rawDir, "manifest.json.sig"), []byte("deadbeef\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, fn := range []string{"china.txt", "cn.txt"} {
@@ -83,7 +93,7 @@ func TestDesktopV250SessionProxyBindingsDownloadProgressAndSetipVersionUpgradeHo
 		t.Fatalf("SetipSaveServerConfig failed: %v", err)
 	}
 
-	// Verify onSessionConnectedHook detects NeedsScriptUpgrade against 2.1.2
+	// Verify onSessionConnectedHook detects NeedsScriptUpgrade against 3.0.1
 	app.onSessionConnectedHook("", srv.ID)
 	var gotUpgradePrompt *models.SetipSyncPromptEvent
 	for _, ev := range sink.snapshot() {
@@ -97,7 +107,7 @@ func TestDesktopV250SessionProxyBindingsDownloadProgressAndSetipVersionUpgradeHo
 	if gotUpgradePrompt == nil {
 		t.Fatalf("expected setip:sync-prompt event emitted on connect")
 	}
-	if !gotUpgradePrompt.NeedsScriptUpgrade || !gotUpgradePrompt.NeedsListRefresh || gotUpgradePrompt.LocalScriptVersion != "2.1.2" || gotUpgradePrompt.ServerScriptVersion != "2.0.0" {
+	if !gotUpgradePrompt.NeedsScriptUpgrade || !gotUpgradePrompt.NeedsListRefresh || gotUpgradePrompt.LocalScriptVersion != "3.0.1" || gotUpgradePrompt.ServerScriptVersion != "2.0.0" {
 		t.Fatalf("unexpected setip:sync-prompt upgrade payload: %+v", gotUpgradePrompt)
 	}
 

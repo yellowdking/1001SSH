@@ -30,6 +30,7 @@ const (
 	remoteSetipBin   = "/usr/local/bin/setip"
 	remoteSetipDir   = "/opt/geoip"
 	remoteCacheDir   = "/opt/geoip/cache"
+	remoteConfigTOML = "/opt/geoip/config.toml"
 	remoteConfFile   = "/opt/geoip/geoip.conf"
 	remotePauseFile  = "/opt/geoip/.pause_fw"
 	remotePushedFile = "/opt/geoip/cache/.gssh_pushed_at"
@@ -49,7 +50,6 @@ func wrapRootShell(script string) string {
 }
 
 func wrapRootShellWithStdin(script string) string {
-	// Pass the script via -c (base64 decoded in subshell) while keeping stdin connected to the piped tar.gz stream!
 	b64 := base64.StdEncoding.EncodeToString([]byte(script))
 	return fmt.Sprintf(
 		`if [ "$(id -u)" -eq 0 ]; then sh -c "$(printf '%%s' '%s' | base64 -d)"; elif command -v sudo >/dev/null 2>&1; then sudo -n sh -c "$(printf '%%s' '%s' | base64 -d)"; else echo "需要 root 或免密 sudo 权限" >&2; exit 1; fi`,
@@ -57,15 +57,48 @@ func wrapRootShellWithStdin(script string) string {
 	)
 }
 
-type fwListJSON struct {
-	EnableFW string `json:"enable_fw"`
-	Paused   bool   `json:"paused"`
-	Rules    []struct {
-		Index   int    `json:"index"`
-		Ports   string `json:"ports"`
-		Regions string `json:"regions"`
-		State   string `json:"state"`
-	} `json:"rules"`
+type v3StatusJSON struct {
+	OK            bool   `json:"ok"`
+	Version       string `json:"version"`
+	AppliedDataTS string `json:"applied_data_ts"`
+	Modules       struct {
+		FW struct {
+			Enabled     bool `json:"enabled"`
+			TableLoaded bool `json:"table_loaded"`
+			Dirty       bool `json:"dirty"`
+			Paused      bool `json:"paused"`
+			Unconfirmed bool `json:"unconfirmed"`
+		} `json:"fw"`
+		PF struct {
+			Enabled     bool `json:"enabled"`
+			TableLoaded bool `json:"table_loaded"`
+			Dirty       bool `json:"dirty"`
+			Paused      bool `json:"paused"`
+		} `json:"pf"`
+		NPM struct {
+			Enabled bool   `json:"enabled"`
+			Dirty   bool   `json:"dirty"`
+			Runtime string `json:"runtime"`
+		} `json:"npm"`
+	} `json:"modules"`
+	FWRules []struct {
+		Regions []string `json:"regions"`
+		Ports   []string `json:"ports"`
+		Enabled bool     `json:"enabled"`
+	} `json:"fw_rules"`
+	PFRules []struct {
+		ListenPort string `json:"listen_port"`
+		TargetHost string `json:"target_host"`
+		TargetPort string `json:"target_port"`
+		Proto      string `json:"proto"`
+		Label      string `json:"label"`
+		Enabled    bool   `json:"enabled"`
+	} `json:"pf_rules"`
+	NPMGroups []struct {
+		Name    string   `json:"name"`
+		Regions []string `json:"regions"`
+		Enabled bool     `json:"enabled"`
+	} `json:"npm_groups"`
 }
 
 // ProbeRemoteSetipVersion executes a fast single-command read-only check for /usr/local/bin/setip --version
@@ -90,6 +123,14 @@ func ProbeRemoteSetipVersion(ctx context.Context, exec SessionExecutor, sessionI
 	return strings.TrimSpace(instFlag) == "1", NormalizeSetipVersion(rawVer), nil
 }
 
+func probeRemoteArch(ctx context.Context, exec SessionExecutor, sessionID string) (string, error) {
+	out, err := exec.ExecOnSession(ctx, sessionID, "uname -m", nil, 8*time.Second)
+	if err != nil {
+		return "", fmt.Errorf("检测服务器架构失败: %w", err)
+	}
+	return NormalizeLinuxArch(string(out))
+}
+
 // InspectRemote runs a fast single-roundtrip read-only inspection on the remote server.
 func InspectRemote(
 	ctx context.Context,
@@ -106,29 +147,57 @@ func InspectRemote(
 run_ro() {
   if [ "$(id -u)" -eq 0 ]; then "$@"; elif command -v sudo >/dev/null 2>&1; then sudo -n "$@" 2>/dev/null || "$@"; else "$@"; fi
 }
+ARCH="$(uname -m 2>/dev/null || true)"
 INSTALLED=0
+IS_BASH=0
 VER=""
 if [ -x /usr/local/bin/setip ]; then
   INSTALLED=1
+  if head -c 2 /usr/local/bin/setip 2>/dev/null | grep -q '^#!'; then
+    IS_BASH=1
+  fi
   VER="$(/usr/local/bin/setip --version 2>/dev/null | head -n 1 | sed 's/^setip[[:space:]]*//')"
 fi
 if [ -z "$VER" ]; then
   VER="$(run_ro cat /opt/geoip/cache/.gssh_setip_ver 2>/dev/null | head -n 1 | tr -d '\r')"
 fi
+HAS_TOML=0
+HAS_LEGACY_CONF=0
+if run_ro test -f /opt/geoip/config.toml 2>/dev/null; then
+  HAS_TOML=1
+fi
+if run_ro test -f /opt/geoip/geoip.conf 2>/dev/null; then
+  HAS_LEGACY_CONF=1
+fi
 PAUSED=0
 if run_ro test -f /opt/geoip/.pause_fw 2>/dev/null; then
   PAUSED=1
 fi
+UNCONFIRMED=0
+if run_ro test -s /opt/geoip/.fw_unconfirmed 2>/dev/null; then
+  UNCONFIRMED=1
+fi
+HAS_SIG=0
+if run_ro test -s /opt/geoip/cache/manifest.json.sig 2>/dev/null; then
+  HAS_SIG=1
+fi
 PUSHED_AT="$(run_ro cat /opt/geoip/cache/.gssh_pushed_at 2>/dev/null | head -n 1 | tr -d '\r')"
 CACHE_CNT="$(run_ro sh -c 'ls -1 /opt/geoip/cache/*.txt 2>/dev/null | wc -l' | tr -d '[:space:]')"
-printf '__GSSH_META__|%s|%s|%s|%s|%s\n' "$INSTALLED" "$VER" "$PAUSED" "${CACHE_CNT:-0}" "$PUSHED_AT"
-printf '__GSSH_FW_JSON_START__\n'
-if [ "$INSTALLED" -eq 1 ]; then
-  run_ro /usr/local/bin/setip fw list --json 2>/dev/null || true
+printf '__GSSH_META__|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$INSTALLED" "$VER" "$PAUSED" "${CACHE_CNT:-0}" "$PUSHED_AT" "$ARCH" "$IS_BASH" "$HAS_TOML" "$HAS_LEGACY_CONF" "$UNCONFIRMED" "$HAS_SIG"
+printf '__GSSH_STATUS_JSON_START__\n'
+if [ "$INSTALLED" -eq 1 ] && [ "$IS_BASH" -eq 0 ]; then
+  run_ro /usr/local/bin/setip status --json 2>/dev/null || true
 fi
-printf '\n__GSSH_FW_JSON_END__\n'
+printf '\n__GSSH_STATUS_JSON_END__\n'
+printf '__GSSH_TOML_START__\n'
+if [ "$HAS_TOML" -eq 1 ]; then
+  run_ro cat /opt/geoip/config.toml 2>/dev/null || true
+fi
+printf '\n__GSSH_TOML_END__\n'
 printf '__GSSH_CONF_START__\n'
-run_ro cat /opt/geoip/geoip.conf 2>/dev/null || true
+if [ "$HAS_LEGACY_CONF" -eq 1 ]; then
+  run_ro cat /opt/geoip/geoip.conf 2>/dev/null || true
+fi
 printf '\n__GSSH_CONF_END__\n'
 `
 	outBytes, err := exec.ExecOnSession(ctx, sessionID, strings.TrimSpace(inspectScript), nil, 20*time.Second)
@@ -146,13 +215,11 @@ printf '\n__GSSH_CONF_END__\n'
 		res.Mode = models.SetipModeLocal
 	}
 
-	var fwJSONRaw string
-	var confRaw string
-
+	var isBash, hasTOML, hasLegacyConf, hasSig bool
 	if idx := strings.Index(outText, "__GSSH_META__|"); idx >= 0 {
 		line, _, _ := strings.Cut(outText[idx:], "\n")
 		parts := strings.Split(line, "|")
-		if len(parts) >= 6 {
+		if len(parts) >= 12 {
 			res.Installed = strings.TrimSpace(parts[1]) == "1"
 			res.Version = NormalizeSetipVersion(parts[2])
 			res.Paused = strings.TrimSpace(parts[3]) == "1"
@@ -160,23 +227,38 @@ printf '\n__GSSH_CONF_END__\n'
 				res.CacheFileCount = cnt
 			}
 			res.ServerListUpdatedAt = strings.TrimSpace(parts[5])
+			if normArch, aErr := NormalizeLinuxArch(parts[6]); aErr == nil {
+				res.Arch = normArch
+			} else {
+				res.Arch = strings.TrimSpace(parts[6])
+			}
+			isBash = strings.TrimSpace(parts[7]) == "1"
+			hasTOML = strings.TrimSpace(parts[8]) == "1"
+			hasLegacyConf = strings.TrimSpace(parts[9]) == "1"
+			res.Unconfirmed = strings.TrimSpace(parts[10]) == "1"
+			hasSig = strings.TrimSpace(parts[11]) == "1"
 		}
 	}
-	fwJSONRaw = extractSection(outText, "__GSSH_FW_JSON_START__", "__GSSH_FW_JSON_END__")
-	confRaw = extractSection(outText, "__GSSH_CONF_START__", "__GSSH_CONF_END__")
 
-	confParsed := parseGeoipConf(confRaw)
-	if confParsed.found {
-		res.EnableCron = confParsed.enableCron
-		res.EnableNPM = confParsed.enableNPM
-		res.NPMCFRealIP = confParsed.npmCFRealIP
-		res.WhitelistV4 = confParsed.whitelistV4
-		res.WhitelistV6 = confParsed.whitelistV6
-		res.Rules = confParsed.rules
-		res.Forwards = confParsed.forwards
-		res.NPMGroups = confParsed.npmGroups
+	statusJSONRaw := extractSection(outText, "__GSSH_STATUS_JSON_START__", "__GSSH_STATUS_JSON_END__")
+	tomlRaw := extractSection(outText, "__GSSH_TOML_START__", "__GSSH_TOML_END__")
+	confRaw := extractSection(outText, "__GSSH_CONF_START__", "__GSSH_CONF_END__")
+
+	// Detect legacy v1/v2 installation
+	verOutdatedMajor := res.Installed && isVersionMajorLessThan(res.Version, 3)
+	res.LegacyDetected = (res.Installed && (isBash || verOutdatedMajor)) || (hasLegacyConf && !hasTOML)
+
+	tomlParsed := parseConfigTOML(tomlRaw)
+	if tomlParsed.found {
+		res.EnableCron = tomlParsed.cronEnabled
+		res.EnableNPM = tomlParsed.npmEnabled
+		res.WhitelistV4 = tomlParsed.whitelistV4
+		res.WhitelistV6 = tomlParsed.whitelistV6
+		res.Rules = tomlParsed.rules
+		res.Forwards = tomlParsed.forwards
+		res.NPMGroups = tomlParsed.npmGroups
 		if savedCfg.Mode == "" {
-			if confParsed.enableCron {
+			if tomlParsed.cronEnabled {
 				res.Mode = models.SetipModeServer
 			} else {
 				res.Mode = models.SetipModeLocal
@@ -184,27 +266,84 @@ printf '\n__GSSH_CONF_END__\n'
 		}
 	}
 
-	if strings.TrimSpace(fwJSONRaw) != "" {
-		var fj fwListJSON
-		if json.Unmarshal([]byte(strings.TrimSpace(fwJSONRaw)), &fj) == nil {
-			if fj.Paused {
+	if strings.TrimSpace(statusJSONRaw) != "" {
+		var sj v3StatusJSON
+		if json.Unmarshal([]byte(strings.TrimSpace(statusJSONRaw)), &sj) == nil && sj.OK {
+			if v := NormalizeSetipVersion(sj.Version); v != "" {
+				res.Version = v
+			}
+			if sj.Modules.FW.Paused || sj.Modules.PF.Paused {
 				res.Paused = true
 			}
-			if len(fj.Rules) > 0 && len(res.Rules) == 0 {
-				rules := make([]models.SetipRuleSpec, 0, len(fj.Rules))
-				for _, r := range fj.Rules {
+			if sj.Modules.FW.Unconfirmed {
+				res.Unconfirmed = true
+			}
+			res.EnableNPM = sj.Modules.NPM.Enabled
+			if res.ServerListUpdatedAt == "" && strings.TrimSpace(sj.AppliedDataTS) != "" {
+				res.ServerListUpdatedAt = strings.TrimSpace(sj.AppliedDataTS)
+			}
+			if len(sj.FWRules) > 0 {
+				rules := make([]models.SetipRuleSpec, 0, len(sj.FWRules))
+				for _, r := range sj.FWRules {
 					rules = append(rules, models.SetipRuleSpec{
-						Ports:   strings.TrimSpace(r.Ports),
-						Regions: strings.TrimSpace(r.Regions),
-						Enabled: !strings.EqualFold(strings.TrimSpace(r.State), "off"),
+						Ports:   strings.Join(r.Ports, " "),
+						Regions: strings.Join(r.Regions, ","),
+						Enabled: r.Enabled,
 					})
 				}
 				res.Rules = rules
 			}
+			if len(sj.PFRules) > 0 {
+				fwds := make([]models.SetipPortForwardSpec, 0, len(sj.PFRules))
+				for _, p := range sj.PFRules {
+					fwds = append(fwds, models.SetipPortForwardSpec{
+						ListenPort: p.ListenPort,
+						TargetHost: p.TargetHost,
+						TargetPort: p.TargetPort,
+						Proto:      p.Proto,
+						Label:      p.Label,
+						Enabled:    p.Enabled,
+					})
+				}
+				res.Forwards = fwds
+			}
+			if len(sj.NPMGroups) > 0 {
+				grps := make([]string, 0, len(sj.NPMGroups))
+				for _, g := range sj.NPMGroups {
+					entry := g.Name + "|" + strings.Join(g.Regions, ",")
+					if !g.Enabled {
+						entry += "|off"
+					}
+					grps = append(grps, entry)
+				}
+				res.NPMGroups = grps
+			}
 		}
 	}
 
-	// Merge labels or fall back to saved vault config if remote has no rules yet
+	if res.LegacyDetected && hasLegacyConf {
+		confParsed := parseGeoipConf(confRaw)
+		if confParsed.found {
+			if len(res.Rules) == 0 {
+				res.Rules = confParsed.rules
+			}
+			if len(res.Forwards) == 0 {
+				res.Forwards = confParsed.forwards
+			}
+			if len(res.NPMGroups) == 0 {
+				res.NPMGroups = confParsed.npmGroups
+			}
+			if res.WhitelistV4 == "" {
+				res.WhitelistV4 = confParsed.whitelistV4
+			}
+			if res.WhitelistV6 == "" {
+				res.WhitelistV6 = confParsed.whitelistV6
+			}
+			res.EnableNPM = confParsed.enableNPM
+			res.EnableCron = confParsed.enableCron
+		}
+	}
+
 	if len(res.Rules) == 0 && len(savedCfg.Rules) > 0 {
 		res.Rules = append([]models.SetipRuleSpec(nil), savedCfg.Rules...)
 	} else if len(savedCfg.Rules) > 0 {
@@ -223,12 +362,11 @@ printf '\n__GSSH_CONF_END__\n'
 	if len(res.Forwards) == 0 && len(savedCfg.Forwards) > 0 {
 		res.Forwards = append([]models.SetipPortForwardSpec(nil), savedCfg.Forwards...)
 	}
-	if !confParsed.found {
+	if !tomlParsed.found && !hasLegacyConf {
 		res.WhitelistV4 = savedCfg.WhitelistV4
 		res.WhitelistV6 = savedCfg.WhitelistV6
 		res.EnableNPM = savedCfg.EnableNPM
 		res.NPMGroups = append([]string(nil), savedCfg.NPMGroups...)
-		res.NPMCFRealIP = savedCfg.NPMCFRealIP
 	}
 	if res.Rules == nil {
 		res.Rules = []models.SetipRuleSpec{}
@@ -246,12 +384,15 @@ printf '\n__GSSH_CONF_END__\n'
 	}
 	res.LocalScriptVersion = targetVer
 
+	if res.LegacyDetected {
+		res.NeedsScriptUpgrade = true
+	}
 	if res.Mode == models.SetipModeLocal {
 		if !res.Installed || IsSetipVersionOutdated(res.Version, targetVer) {
 			res.NeedsScriptUpgrade = true
 			res.NeedsListPush = true
 		}
-		if res.CacheFileCount < 36 {
+		if res.CacheFileCount < 36 || !hasSig {
 			res.NeedsListPush = true
 		} else if isTimestampNewer(res.LocalListUpdatedAt, res.ServerListUpdatedAt) {
 			res.NeedsListPush = true
@@ -259,6 +400,14 @@ printf '\n__GSSH_CONF_END__\n'
 	}
 
 	return res, nil
+}
+
+func isVersionMajorLessThan(ver string, wantMajor int) bool {
+	nums, _, ok := parseSemverParts(ver)
+	if !ok || len(nums) == 0 {
+		return false
+	}
+	return nums[0] < wantMajor
 }
 
 // IsTimestampNewer reports whether newerTS is a strictly newer RFC3339 timestamp than olderTS.
@@ -295,6 +444,542 @@ func extractSection(text, startMarker, endMarker string) string {
 	}
 	return strings.TrimSpace(rest[:e])
 }
+
+type parsedConfigTOML struct {
+	found          bool
+	proxy          string
+	baseURL        string
+	fwEnabled      bool
+	localAllow     bool
+	ipv6Mode       string
+	whitelistV4    string
+	whitelistV6    string
+	sshRollback    bool
+	sshTimeout     int
+	pfEnabled      bool
+	pfDNSCron      bool
+	npmEnabled     bool
+	npmRuntime     string
+	npmContainer   string
+	npmOutDir      string
+	npmIncludePref string
+	npmAllProv     bool
+	cronEnabled    bool
+	cronSchedule   string
+	rules          []models.SetipRuleSpec
+	forwards       []models.SetipPortForwardSpec
+	npmGroups      []string
+}
+
+func defaultParsedConfigTOML() parsedConfigTOML {
+	return parsedConfigTOML{
+		baseURL:        DefaultIPListBaseURL,
+		fwEnabled:      true,
+		localAllow:     true,
+		ipv6Mode:       "drop",
+		sshRollback:    true,
+		sshTimeout:     60,
+		pfEnabled:      true,
+		pfDNSCron:      true,
+		npmRuntime:     "auto",
+		npmContainer:   "npm",
+		npmOutDir:      "/opt/npm/data/geoip",
+		npmIncludePref: "/data/geoip",
+		npmAllProv:     true,
+		cronEnabled:    true,
+		cronSchedule:   "30 4 * * 2",
+	}
+}
+
+func parseConfigTOML(raw string) parsedConfigTOML {
+	out := defaultParsedConfigTOML()
+	if strings.TrimSpace(raw) == "" {
+		return out
+	}
+	lines := strings.Split(strings.ReplaceAll(strings.TrimPrefix(raw, "\ufeff"), "\r\n", "\n"), "\n")
+	section := ""
+	var curFW *models.SetipRuleSpec
+	var curPF *models.SetipPortForwardSpec
+	type rawNPM struct {
+		name    string
+		regions string
+		enabled bool
+	}
+	var npmList []rawNPM
+	var curNPM *rawNPM
+
+	for _, rawLine := range lines {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if strings.HasPrefix(line, "[[") && strings.HasSuffix(line, "]]") {
+			out.found = true
+			name := strings.TrimSpace(line[2 : len(line)-2])
+			curFW, curPF, curNPM = nil, nil, nil
+			section = "[[" + name + "]]"
+			switch name {
+			case "fw_rules":
+				out.rules = append(out.rules, models.SetipRuleSpec{Enabled: true})
+				curFW = &out.rules[len(out.rules)-1]
+			case "pf_rules":
+				out.forwards = append(out.forwards, models.SetipPortForwardSpec{Proto: "tcp", Enabled: true})
+				curPF = &out.forwards[len(out.forwards)-1]
+			case "npm_groups":
+				npmList = append(npmList, rawNPM{enabled: true})
+				curNPM = &npmList[len(npmList)-1]
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			out.found = true
+			section = strings.TrimSpace(line[1 : len(line)-1])
+			curFW, curPF, curNPM = nil, nil, nil
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		out.found = true
+		k = strings.TrimSpace(k)
+		v = stripTOMLInlineComment(strings.TrimSpace(v))
+		switch section {
+		case "general":
+			switch k {
+			case "proxy":
+				out.proxy = unquoteTOMLStr(v)
+			case "base_url":
+				if s := unquoteTOMLStr(v); s != "" && !strings.Contains(s, "metowolf.github.io") {
+					out.baseURL = s
+				}
+			}
+		case "firewall":
+			switch k {
+			case "enabled":
+				out.fwEnabled = v == "true"
+			case "local_allow":
+				out.localAllow = v == "true"
+			case "ipv6_mode":
+				if s := unquoteTOMLStr(v); s != "" {
+					out.ipv6Mode = s
+				}
+			case "extra_allow":
+				items := parseTOMLStrArray(v)
+				v4, v6 := splitExtraAllowV4V6(strings.Join(items, " "))
+				out.whitelistV4 = strings.Join(v4, " ")
+				out.whitelistV6 = strings.Join(v6, " ")
+			case "ssh_rollback":
+				out.sshRollback = v == "true"
+			case "ssh_rollback_timeout":
+				if n, err := strconv.Atoi(v); err == nil && n >= 15 && n <= 600 {
+					out.sshTimeout = n
+				}
+			}
+		case "forward":
+			switch k {
+			case "enabled":
+				out.pfEnabled = v == "true"
+			case "dns_cron":
+				out.pfDNSCron = v == "true"
+			}
+		case "npm":
+			switch k {
+			case "enabled":
+				out.npmEnabled = v == "true"
+			case "runtime":
+				if s := unquoteTOMLStr(v); s != "" {
+					out.npmRuntime = s
+				}
+			case "container":
+				if s := unquoteTOMLStr(v); s != "" {
+					out.npmContainer = s
+				}
+			case "out_dir":
+				if s := unquoteTOMLStr(v); s != "" {
+					out.npmOutDir = s
+				}
+			case "include_prefix":
+				if s := unquoteTOMLStr(v); s != "" {
+					out.npmIncludePref = s
+				}
+			case "all_provinces":
+				out.npmAllProv = v == "true"
+			}
+		case "cron":
+			switch k {
+			case "enabled":
+				out.cronEnabled = v == "true"
+			case "schedule":
+				if s := unquoteTOMLStr(v); s != "" {
+					out.cronSchedule = s
+				}
+			}
+		case "[[fw_rules]]":
+			if curFW != nil {
+				switch k {
+				case "regions":
+					curFW.Regions = strings.Join(parseTOMLStrArray(v), ",")
+				case "ports":
+					curFW.Ports = strings.Join(parseTOMLStrArray(v), " ")
+				case "enabled":
+					curFW.Enabled = v == "true"
+				}
+			}
+		case "[[pf_rules]]":
+			if curPF != nil {
+				switch k {
+				case "listen_port":
+					curPF.ListenPort = unquoteTOMLStr(v)
+				case "target_host":
+					curPF.TargetHost = unquoteTOMLStr(v)
+				case "target_port":
+					curPF.TargetPort = unquoteTOMLStr(v)
+				case "proto":
+					curPF.Proto = unquoteTOMLStr(v)
+				case "label":
+					curPF.Label = unquoteTOMLStr(v)
+				case "enabled":
+					curPF.Enabled = v == "true"
+				}
+			}
+		case "[[npm_groups]]":
+			if curNPM != nil {
+				switch k {
+				case "name":
+					curNPM.name = unquoteTOMLStr(v)
+				case "regions":
+					curNPM.regions = strings.Join(parseTOMLStrArray(v), ",")
+				case "enabled":
+					curNPM.enabled = v == "true"
+				}
+			}
+		}
+	}
+	for _, g := range npmList {
+		if g.name == "" || g.regions == "" {
+			continue
+		}
+		entry := g.name + "|" + g.regions
+		if !g.enabled {
+			entry += "|off"
+		}
+		out.npmGroups = append(out.npmGroups, entry)
+	}
+	return out
+}
+
+func stripTOMLInlineComment(s string) string {
+	inStr, esc := false, false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if esc {
+			esc = false
+			continue
+		}
+		if c == '\\' && inStr {
+			esc = true
+			continue
+		}
+		if c == '"' {
+			inStr = !inStr
+			continue
+		}
+		if c == '#' && !inStr {
+			return strings.TrimSpace(s[:i])
+		}
+	}
+	return s
+}
+
+func unquoteTOMLStr(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
+		if u, err := strconv.Unquote(s); err == nil {
+			return u
+		}
+		return s[1 : len(s)-1]
+	}
+	return s
+}
+
+func parseTOMLStrArray(s string) []string {
+	s = strings.TrimSpace(s)
+	if len(s) < 2 || s[0] != '[' || s[len(s)-1] != ']' {
+		return nil
+	}
+	inner := strings.TrimSpace(s[1 : len(s)-1])
+	if inner == "" {
+		return nil
+	}
+	var out []string
+	var cur strings.Builder
+	inStr, esc := false, false
+	for i := 0; i < len(inner); i++ {
+		c := inner[i]
+		if esc {
+			cur.WriteByte(c)
+			esc = false
+			continue
+		}
+		if c == '\\' && inStr {
+			cur.WriteByte(c)
+			esc = true
+			continue
+		}
+		if c == '"' {
+			inStr = !inStr
+			cur.WriteByte(c)
+			continue
+		}
+		if c == ',' && !inStr {
+			if tok := unquoteTOMLStr(cur.String()); tok != "" {
+				out = append(out, tok)
+			}
+			cur.Reset()
+			continue
+		}
+		cur.WriteByte(c)
+	}
+	if rem := strings.TrimSpace(cur.String()); rem != "" {
+		if tok := unquoteTOMLStr(rem); tok != "" {
+			out = append(out, tok)
+		}
+	}
+	return out
+}
+
+func formatTOMLStringArray(items []string) string {
+	if len(items) == 0 {
+		return "[]"
+	}
+	q := make([]string, len(items))
+	for i, s := range items {
+		q[i] = strconv.Quote(s)
+	}
+	return "[" + strings.Join(q, ", ") + "]"
+}
+
+func validateExtraAllowForV3(rawList string) (string, error) {
+	p, err := parsePrefixOrAddr(rawList)
+	if err != nil {
+		return "", err
+	}
+	if p.Bits() == 0 {
+		return "", fmt.Errorf("禁止使用 /0 全网放行")
+	}
+	if p.Addr().Is4() && p.Bits() < 8 {
+		return "", fmt.Errorf("禁止使用小于 /8 的超大 IPv4 网段")
+	}
+	return rawList, nil
+}
+
+func buildConfigTOML(cfg models.SetipServerConfig, base parsedConfigTOML, enableCron bool) (string, error) {
+	if base.baseURL == "" || strings.Contains(base.baseURL, "metowolf.github.io") {
+		base.baseURL = DefaultIPListBaseURL
+	}
+	if base.ipv6Mode != "drop" && base.ipv6Mode != "ignore" && base.ipv6Mode != "allow" {
+		base.ipv6Mode = "drop"
+	}
+	if base.sshTimeout < 15 || base.sshTimeout > 600 {
+		base.sshTimeout = 60
+	}
+	if base.npmRuntime != "auto" && base.npmRuntime != "docker" && base.npmRuntime != "podman" && base.npmRuntime != "native" {
+		base.npmRuntime = "auto"
+	}
+	if base.npmContainer == "" {
+		base.npmContainer = "npm"
+	}
+	if base.npmOutDir == "" {
+		base.npmOutDir = "/opt/npm/data/geoip"
+	}
+	if base.npmIncludePref == "" {
+		base.npmIncludePref = "/data/geoip"
+	}
+	if base.cronSchedule == "" {
+		base.cronSchedule = "30 4 * * 2"
+	}
+
+	var extraTokens []string
+	for _, rawList := range []string{cfg.WhitelistV4, cfg.WhitelistV6} {
+		for _, tok := range strings.FieldsFunc(rawList, func(r rune) bool {
+			return r == ' ' || r == ',' || r == '\t' || r == '\r' || r == '\n' || r == ';' || r == '，'
+		}) {
+			tok = strings.TrimSpace(tok)
+			if tok == "" {
+				continue
+			}
+			cleanTok, err := validateExtraAllowForV3(tok)
+			if err != nil {
+				return "", fmt.Errorf("白名单地址无效 %q: %w", tok, err)
+			}
+			extraTokens = append(extraTokens, cleanTok)
+		}
+	}
+
+	type fwRuleTOML struct {
+		regions []string
+		ports   []string
+		enabled bool
+	}
+	var fwRules []fwRuleTOML
+	portCovered := make(map[string]bool)
+	for _, r := range cfg.Rules {
+		portsNorm := normalizeWhitespaceList(r.Ports)
+		if portsNorm == "" {
+			continue
+		}
+		if !isPortTargetSpec(portsNorm) {
+			return "", fmt.Errorf("防火墙端口格式无效: %s", r.Ports)
+		}
+		tokens, _, err := NormalizeRegionTokens(r.Regions)
+		if err != nil {
+			return "", fmt.Errorf("防火墙规则 (%s) 地区无效: %w", portsNorm, err)
+		}
+		portList := strings.Fields(portsNorm)
+		if r.Enabled {
+			for _, pt := range portList {
+				portCovered[pt] = true
+			}
+		}
+		fwRules = append(fwRules, fwRuleTOML{regions: tokens, ports: portList, enabled: r.Enabled})
+	}
+
+	var pfRules []models.SetipPortForwardSpec
+	for _, f := range cfg.Forwards {
+		lp := strings.TrimSpace(f.ListenPort)
+		th := strings.TrimSpace(f.TargetHost)
+		if lp == "" || th == "" {
+			continue
+		}
+		if !portTokenRe.MatchString(lp) {
+			return "", fmt.Errorf("转发监听端口格式无效: %s", lp)
+		}
+		tp := strings.TrimSpace(f.TargetPort)
+		if tp == "" {
+			if strings.Contains(lp, "-") {
+				tp = "same"
+			} else {
+				tp = lp
+			}
+		}
+		proto := strings.ToLower(strings.TrimSpace(f.Proto))
+		if proto != "udp" && proto != "both" {
+			proto = "tcp"
+		}
+		label := strings.TrimSpace(f.Label)
+		if label == "" {
+			label = "pf_" + lp
+		}
+		if strings.TrimSpace(f.GeoIP) != "" {
+			geoTokens, _, err := NormalizeRegionTokens(f.GeoIP)
+			if err != nil {
+				return "", fmt.Errorf("端口转发 (%s) 地区限制无效: %w", lp, err)
+			}
+			if !portCovered[lp] {
+				if f.Enabled {
+					portCovered[lp] = true
+				}
+				fwRules = append(fwRules, fwRuleTOML{
+					regions: geoTokens,
+					ports:   []string{lp},
+					enabled: f.Enabled,
+				})
+			}
+		}
+		pfRules = append(pfRules, models.SetipPortForwardSpec{
+			ListenPort: lp,
+			TargetHost: th,
+			TargetPort: tp,
+			Proto:      proto,
+			Label:      label,
+			Enabled:    f.Enabled,
+		})
+	}
+
+	type npmGroupTOML struct {
+		name    string
+		regions []string
+		enabled bool
+	}
+	var npmGroups []npmGroupTOML
+	for _, rawGrp := range cfg.NPMGroups {
+		rawGrp = strings.TrimSpace(rawGrp)
+		if rawGrp == "" {
+			continue
+		}
+		gName, gRegionsCSV, gState, err := parseNPMGroupSpec(rawGrp)
+		if err != nil {
+			return "", err
+		}
+		npmGroups = append(npmGroups, npmGroupTOML{
+			name:    gName,
+			regions: strings.Split(gRegionsCSV, ","),
+			enabled: gState != "off",
+		})
+	}
+
+	enableFW := len(fwRules) > 0 || len(extraTokens) > 0 || (base.found && base.fwEnabled)
+	enablePF := len(pfRules) > 0
+	pfCron := enableCron && base.pfDNSCron
+
+	var sb strings.Builder
+	sb.WriteString("# setip v3 配置文件\n")
+	sb.WriteString("schema_version = 3\n\n")
+
+	sb.WriteString("[general]\n")
+	fmt.Fprintf(&sb, "proxy = %s\n", strconv.Quote(base.proxy))
+	fmt.Fprintf(&sb, "base_url = %s\n\n", strconv.Quote(base.baseURL))
+
+	sb.WriteString("[firewall]\n")
+	fmt.Fprintf(&sb, "enabled = %t\n", enableFW)
+	fmt.Fprintf(&sb, "local_allow = %t\n", base.localAllow)
+	fmt.Fprintf(&sb, "ipv6_mode = %s\n", strconv.Quote(base.ipv6Mode))
+	fmt.Fprintf(&sb, "extra_allow = %s\n", formatTOMLStringArray(extraTokens))
+	fmt.Fprintf(&sb, "ssh_rollback = %t\n", base.sshRollback)
+	fmt.Fprintf(&sb, "ssh_rollback_timeout = %d\n\n", base.sshTimeout)
+
+	sb.WriteString("[forward]\n")
+	fmt.Fprintf(&sb, "enabled = %t\n", enablePF)
+	fmt.Fprintf(&sb, "dns_cron = %t\n\n", pfCron)
+
+	sb.WriteString("[npm]\n")
+	fmt.Fprintf(&sb, "enabled = %t\n", cfg.EnableNPM)
+	fmt.Fprintf(&sb, "runtime = %s\n", strconv.Quote(base.npmRuntime))
+	fmt.Fprintf(&sb, "container = %s\n", strconv.Quote(base.npmContainer))
+	fmt.Fprintf(&sb, "out_dir = %s\n", strconv.Quote(base.npmOutDir))
+	fmt.Fprintf(&sb, "include_prefix = %s\n", strconv.Quote(base.npmIncludePref))
+	fmt.Fprintf(&sb, "all_provinces = %t\n\n", base.npmAllProv)
+
+	sb.WriteString("[cron]\n")
+	fmt.Fprintf(&sb, "enabled = %t\n", enableCron)
+	fmt.Fprintf(&sb, "schedule = %s\n", strconv.Quote(base.cronSchedule))
+
+	for _, r := range fwRules {
+		sb.WriteString("\n[[fw_rules]]\n")
+		fmt.Fprintf(&sb, "regions = %s\n", formatTOMLStringArray(r.regions))
+		fmt.Fprintf(&sb, "ports = %s\n", formatTOMLStringArray(r.ports))
+		fmt.Fprintf(&sb, "enabled = %t\n", r.enabled)
+	}
+	for _, f := range pfRules {
+		sb.WriteString("\n[[pf_rules]]\n")
+		fmt.Fprintf(&sb, "listen_port = %s\n", strconv.Quote(f.ListenPort))
+		fmt.Fprintf(&sb, "target_host = %s\n", strconv.Quote(f.TargetHost))
+		fmt.Fprintf(&sb, "target_port = %s\n", strconv.Quote(f.TargetPort))
+		fmt.Fprintf(&sb, "proto = %s\n", strconv.Quote(f.Proto))
+		fmt.Fprintf(&sb, "label = %s\n", strconv.Quote(f.Label))
+		fmt.Fprintf(&sb, "enabled = %t\n", f.Enabled)
+	}
+	for _, g := range npmGroups {
+		sb.WriteString("\n[[npm_groups]]\n")
+		fmt.Fprintf(&sb, "name = %s\n", strconv.Quote(g.name))
+		fmt.Fprintf(&sb, "regions = %s\n", formatTOMLStringArray(g.regions))
+		fmt.Fprintf(&sb, "enabled = %t\n", g.enabled)
+	}
+	return sb.String(), nil
+}
+
+// Legacy geoip.conf parser — kept for InspectRemote display & legacy upgrade helper.
 
 type parsedGeoipConf struct {
 	found          bool
@@ -356,29 +1041,43 @@ func parseGeoipConf(raw string) parsedGeoipConf {
 				inArray = ""
 				continue
 			}
-			val := unquoteBashString(line)
-			if val == "" {
-				continue
-			}
-			if inArray == "RULES" {
-				parseConfRuleItem(val, &out)
-			} else if inArray == "PF_RULES" {
-				if pf, ok := parseConfPFRuleItem(val); ok {
-					out.forwards = append(out.forwards, pf)
+			val := unquoteBashString(strings.TrimSuffix(line, ")"))
+			if val != "" {
+				if inArray == "RULES" {
+					parseConfRuleItem(val, &out)
+				} else if inArray == "PF_RULES" {
+					if pf, ok := parseConfPFRuleItem(val); ok {
+						out.forwards = append(out.forwards, pf)
+					}
 				}
+			}
+			if strings.HasSuffix(line, ")") {
+				inArray = ""
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "RULES=(") {
 			out.found = true
-			if !strings.HasSuffix(line, ")") {
+			rest := strings.TrimSpace(strings.TrimPrefix(line, "RULES=("))
+			if strings.HasSuffix(rest, ")") {
+				if item := unquoteBashString(strings.TrimSuffix(rest, ")")); item != "" {
+					parseConfRuleItem(item, &out)
+				}
+			} else {
 				inArray = "RULES"
 			}
 			continue
 		}
 		if strings.HasPrefix(line, "PF_RULES=(") {
 			out.found = true
-			if !strings.HasSuffix(line, ")") {
+			rest := strings.TrimSpace(strings.TrimPrefix(line, "PF_RULES=("))
+			if strings.HasSuffix(rest, ")") {
+				if item := unquoteBashString(strings.TrimSuffix(rest, ")")); item != "" {
+					if pf, ok := parseConfPFRuleItem(item); ok {
+						out.forwards = append(out.forwards, pf)
+					}
+				}
+			} else {
 				inArray = "PF_RULES"
 			}
 			continue
@@ -482,20 +1181,6 @@ func unquoteBashString(s string) string {
 		}
 	}
 	return s
-}
-
-func escapeBashConfVal(s string) string {
-	s = strings.ReplaceAll(s, "\r", "")
-	s = strings.ReplaceAll(s, "\n", "")
-	var sb strings.Builder
-	for i := 0; i < len(s); i++ {
-		ch := s[i]
-		if ch == '\\' || ch == '"' || ch == '$' || ch == '`' {
-			sb.WriteByte('\\')
-		}
-		sb.WriteByte(ch)
-	}
-	return sb.String()
 }
 
 func isPortTargetSpec(target string) bool {
@@ -605,190 +1290,6 @@ func normalizeWhitespaceList(raw string) string {
 	return strings.Join(toks, " ")
 }
 
-func buildGeoipConfText(cfg models.SetipServerConfig, base parsedGeoipConf, enableCron bool) (string, error) {
-	yesNo := func(b bool) string {
-		if b {
-			return "yes"
-		}
-		return "no"
-	}
-
-	var extraTokens []string
-	for _, rawList := range []string{cfg.WhitelistV4, cfg.WhitelistV6} {
-		for _, tok := range strings.FieldsFunc(rawList, func(r rune) bool {
-			return r == ' ' || r == ',' || r == '\t' || r == '\r' || r == '\n' || r == ';' || r == '，'
-		}) {
-			tok = strings.TrimSpace(tok)
-			if tok == "" {
-				continue
-			}
-			if _, err := parsePrefixOrAddr(tok); err != nil {
-				return "", fmt.Errorf("白名单地址格式无效 %q: %w", tok, err)
-			}
-			extraTokens = append(extraTokens, tok)
-		}
-	}
-
-	var ruleLines []string
-	portCovered := make(map[string]bool)
-	for _, r := range cfg.Rules {
-		ports := normalizeWhitespaceList(r.Ports)
-		if ports == "" {
-			continue
-		}
-		if !isPortTargetSpec(ports) {
-			return "", fmt.Errorf("防火墙端口格式无效: %s", r.Ports)
-		}
-		tokens, _, err := NormalizeRegionTokens(r.Regions)
-		if err != nil {
-			return "", fmt.Errorf("防火墙规则 (%s) 地区无效: %w", ports, err)
-		}
-		line := strings.Join(tokens, ",") + "|" + ports
-		if !r.Enabled {
-			line += "|off"
-		} else {
-			for _, pt := range strings.Fields(ports) {
-				portCovered[pt] = true
-			}
-		}
-		ruleLines = append(ruleLines, line)
-	}
-
-	var pfLines []string
-	for _, f := range cfg.Forwards {
-		lp := strings.TrimSpace(f.ListenPort)
-		th := strings.TrimSpace(f.TargetHost)
-		if lp == "" || th == "" {
-			continue
-		}
-		if !portTokenRe.MatchString(lp) {
-			return "", fmt.Errorf("转发监听端口格式无效: %s", lp)
-		}
-		tp := strings.TrimSpace(f.TargetPort)
-		if tp == "" {
-			if strings.Contains(lp, "-") {
-				tp = "same"
-			} else {
-				tp = lp
-			}
-		}
-		proto := strings.ToLower(strings.TrimSpace(f.Proto))
-		if proto != "udp" && proto != "both" {
-			proto = "tcp"
-		}
-		label := strings.TrimSpace(f.Label)
-		if label == "" {
-			label = "pf_" + lp
-		}
-		label = strings.ReplaceAll(label, "|", "_")
-
-		if strings.TrimSpace(f.GeoIP) != "" {
-			geoTokens, _, err := NormalizeRegionTokens(f.GeoIP)
-			if err != nil {
-				return "", fmt.Errorf("端口转发 (%s) 地区限制无效: %w", lp, err)
-			}
-			if !portCovered[lp] {
-				fwLine := strings.Join(geoTokens, ",") + "|" + lp
-				if !f.Enabled {
-					fwLine += "|off"
-				} else {
-					portCovered[lp] = true
-				}
-				ruleLines = append(ruleLines, fwLine)
-			}
-		}
-
-		pfLine := fmt.Sprintf("%s|%s|%s|%s|%s", lp, th, tp, proto, label)
-		if !f.Enabled {
-			pfLine += "|off"
-		}
-		pfLines = append(pfLines, pfLine)
-	}
-
-	// NPM custom groups: accept "groupName|gx,gd", "gx,gd|groupName", or "gx,gd" / "gx_gd" (auto group name = comboKey).
-	for _, rawGrp := range cfg.NPMGroups {
-		rawGrp = strings.TrimSpace(rawGrp)
-		if rawGrp == "" {
-			continue
-		}
-		gName, gRegions, gState, err := parseNPMGroupSpec(rawGrp)
-		if err != nil {
-			return "", err
-		}
-		line := gRegions + "|" + gName
-		if gState == "off" {
-			line += "|off"
-		}
-		ruleLines = append(ruleLines, line)
-	}
-
-	enableFW := len(cfg.Rules) > 0 || len(extraTokens) > 0 || hasGeoIPForwards(cfg.Forwards)
-	if !enableFW && base.found {
-		enableFW = base.enableFW
-	}
-	if len(cfg.Rules) > 0 {
-		enableFW = true
-	}
-	enablePF := len(pfLines) > 0
-
-	var sb strings.Builder
-	sb.WriteString("# =====================================================================\n")
-	sb.WriteString("# setip 配置文件（由 GravitySSH 管理）\n")
-	sb.WriteString("# =====================================================================\n")
-	sb.WriteString(fmt.Sprintf("PROXY=\"%s\"\n", escapeBashConfVal(base.proxy)))
-	sb.WriteString(fmt.Sprintf("BASE_URL=\"%s\"\n\n", escapeBashConfVal(base.baseURL)))
-
-	sb.WriteString("# NPM 地区规则配置\n")
-	sb.WriteString(fmt.Sprintf("ENABLE_NPM=\"%s\"\n", yesNo(cfg.EnableNPM)))
-	sb.WriteString(fmt.Sprintf("NPM_RUNTIME=\"%s\"\n", escapeBashConfVal(base.npmRuntime)))
-	sb.WriteString(fmt.Sprintf("NPM_CONTAINER=\"%s\"\n", escapeBashConfVal(base.npmContainer)))
-	sb.WriteString(fmt.Sprintf("NPM_OUT_DIR=\"%s\"\n", escapeBashConfVal(base.npmOutDir)))
-	sb.WriteString(fmt.Sprintf("NPM_INCLUDE_PREFIX=\"%s\"\n", escapeBashConfVal(base.npmIncludePref)))
-	sb.WriteString(fmt.Sprintf("NPM_ALL_PROVINCES=\"%s\"\n", escapeBashConfVal(base.npmAllProv)))
-	sb.WriteString(fmt.Sprintf("NPM_CF_REALIP=\"%s\"\n\n", yesNo(cfg.NPMCFRealIP)))
-
-	sb.WriteString("# 防火墙配置\n")
-	sb.WriteString(fmt.Sprintf("ENABLE_FW=\"%s\"\n", yesNo(enableFW)))
-	sb.WriteString(fmt.Sprintf("LOCAL_ALLOW=\"%s\"\n", escapeBashConfVal(base.localAllow)))
-	sb.WriteString(fmt.Sprintf("IPV6_MODE=\"%s\"\n", escapeBashConfVal(base.ipv6Mode)))
-	sb.WriteString(fmt.Sprintf("EXTRA_ALLOW=\"%s\"\n", escapeBashConfVal(strings.Join(extraTokens, " "))))
-	sb.WriteString(fmt.Sprintf("ENABLE_SSH_ROLLBACK=\"%s\"\n", escapeBashConfVal(base.sshRollback)))
-	sb.WriteString(fmt.Sprintf("SSH_ROLLBACK_TIMEOUT=\"%s\"\n\n", escapeBashConfVal(base.sshTimeout)))
-
-	sb.WriteString("# 端口转发配置\n")
-	sb.WriteString(fmt.Sprintf("ENABLE_PF=\"%s\"\n", yesNo(enablePF)))
-	// In local mode, BOTH ENABLE_CRON and PF_DNS_CRON are forced to "no" so the server never sets periodic cron/timers!
-	pfCron := enableCron && base.pfDNSCron
-	sb.WriteString(fmt.Sprintf("PF_DNS_CRON=\"%s\"\n\n", yesNo(pfCron)))
-
-	sb.WriteString("# 定时自动更新\n")
-	sb.WriteString(fmt.Sprintf("ENABLE_CRON=\"%s\"\n", yesNo(enableCron)))
-	sb.WriteString(fmt.Sprintf("CRON_SCHEDULE=\"%s\"\n\n", escapeBashConfVal(base.cronSchedule)))
-
-	sb.WriteString("RULES=(\n")
-	for _, r := range ruleLines {
-		sb.WriteString(fmt.Sprintf("    \"%s\"\n", escapeBashConfVal(r)))
-	}
-	sb.WriteString(")\n\n")
-
-	sb.WriteString("PF_RULES=(\n")
-	for _, p := range pfLines {
-		sb.WriteString(fmt.Sprintf("    \"%s\"\n", escapeBashConfVal(p)))
-	}
-	sb.WriteString(")\n")
-
-	return sb.String(), nil
-}
-
-func hasGeoIPForwards(fwds []models.SetipPortForwardSpec) bool {
-	for _, f := range fwds {
-		if strings.TrimSpace(f.GeoIP) != "" {
-			return true
-		}
-	}
-	return false
-}
-
 func isReservedNPMGroupName(name string) bool {
 	low := strings.ToLower(strings.TrimSpace(name))
 	switch low {
@@ -817,7 +1318,6 @@ func parseNPMGroupSpec(raw string) (groupName, regionsCSV, state string, err err
 	if len(parts) == 2 {
 		a := strings.TrimSpace(parts[0])
 		b := strings.TrimSpace(parts[1])
-		// Check whether format is "groupName|regions" or "regions|groupName"
 		if toks, _, e := NormalizeRegionTokens(b); e == nil && (isReservedNPMGroupName(a) || !canParseAsRegions(a)) {
 			groupName = strings.TrimSuffix(a, ".conf")
 			regionsCSV = strings.Join(toks, ",")
@@ -876,18 +1376,30 @@ func collectActiveRuleRegions(cfg models.SetipServerConfig) []string {
 	return out
 }
 
-// BuildCacheBundleTarGz builds an in-memory tar.gz archive containing setip.sh,
-// all raw/*.txt lists, all combos/*.txt combination lists, and .gssh_pushed_at (RFC3339 UTC).
-func BuildCacheBundleTarGz(cacheDir string, pushedAt string) ([]byte, error) {
+// BuildCacheBundleTarGz builds an in-memory tar.gz archive containing the verified ELF binary
+// for `arch`, all 36 unmodified raw .txt files, manifest.json, manifest.json.sig, and metadata markers.
+func BuildCacheBundleTarGz(cacheDir, arch, pushedAt string) ([]byte, error) {
+	normArch, err := NormalizeLinuxArch(arch)
+	if err != nil {
+		return nil, err
+	}
 	if strings.TrimSpace(pushedAt) == "" {
 		pushedAt = time.Now().UTC().Format(time.RFC3339)
 	}
-	scriptBytes, err := os.ReadFile(filepath.Join(cacheDir, "setip.sh"))
-	if err != nil || len(scriptBytes) == 0 {
-		return nil, fmt.Errorf("读取本地缓存 setip.sh 失败: %w", err)
+	binBytes, err := os.ReadFile(cachedBinaryPath(cacheDir, normArch))
+	if err != nil || !bytes.HasPrefix(binBytes, []byte{0x7f, 'E', 'L', 'F'}) {
+		return nil, fmt.Errorf("读取本地缓存 setip-linux-%s 失败: %w", normArch, err)
 	}
-	// Ensure LF line endings on Linux target
-	scriptBytes = bytes.ReplaceAll(scriptBytes, []byte("\r\n"), []byte("\n"))
+
+	rawDir := filepath.Join(cacheDir, "raw")
+	mfBytes, err := os.ReadFile(filepath.Join(rawDir, "manifest.json"))
+	if err != nil || len(mfBytes) == 0 {
+		return nil, fmt.Errorf("本地缓存缺少 manifest.json，请先更新列表")
+	}
+	sigBytes, err := os.ReadFile(filepath.Join(rawDir, "manifest.json.sig"))
+	if err != nil || len(sigBytes) == 0 {
+		return nil, fmt.Errorf("本地缓存缺少 manifest.json.sig，请先更新列表")
+	}
 
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
@@ -908,71 +1420,35 @@ func BuildCacheBundleTarGz(cacheDir string, pushedAt string) ([]byte, error) {
 		return err
 	}
 
-	if err := writeEntry("setip.sh", 0o755, scriptBytes); err != nil {
+	if err := writeEntry("setip", 0o755, binBytes); err != nil {
 		return nil, err
 	}
 
-	rawDir := filepath.Join(cacheDir, "raw")
-	rawEnts, err := os.ReadDir(rawDir)
-	if err != nil {
-		return nil, fmt.Errorf("读取本地 IP 缓存目录失败: %w", err)
-	}
-	rawCount := 0
-	for _, ent := range rawEnts {
-		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".txt") {
-			continue
-		}
-		data, rErr := os.ReadFile(filepath.Join(rawDir, ent.Name()))
+	baseFiles := requiredBaseListFiles()
+	for _, fname := range baseFiles {
+		data, rErr := os.ReadFile(filepath.Join(rawDir, fname))
 		if rErr != nil || len(data) == 0 {
-			continue
+			return nil, fmt.Errorf("本地基础 IP 库缺失或为空: %s", fname)
 		}
-		if err := writeEntry("cache/"+ent.Name(), 0o644, data); err != nil {
+		if err := writeEntry("cache/"+fname, 0o644, data); err != nil {
 			return nil, err
 		}
-		rawCount++
-	}
-	if rawCount < 36 {
-		return nil, fmt.Errorf("本地基础 IP 库数量不足 (%d/36)", rawCount)
 	}
 
-	combosDir := filepath.Join(cacheDir, "combos")
-	if comboEnts, cErr := os.ReadDir(combosDir); cErr == nil {
-		for _, ent := range comboEnts {
-			if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".txt") {
-				continue
-			}
-			data, rErr := os.ReadFile(filepath.Join(combosDir, ent.Name()))
-			if rErr != nil || len(data) == 0 {
-				continue
-			}
-			if err := writeEntry("cache/combos/"+ent.Name(), 0o644, data); err != nil {
-				return nil, err
-			}
-			// Also place at cache/<comboKey>.txt if not colliding with built-in base files so custom references work directly.
-			if ent.Name() != "china.txt" && ent.Name() != "cn.txt" && !isSixDigitTxt(ent.Name()) {
-				if err := writeEntry("cache/"+ent.Name(), 0o644, data); err != nil {
-					return nil, err
-				}
-			}
-		}
+	if err := writeEntry("cache/manifest.json", 0o644, mfBytes); err != nil {
+		return nil, err
 	}
-
-	// Ensure cf-ips-v4.txt and cf-ips-v6.txt exist in bundle even if Cloudflare endpoint was unreachable during refresh.
-	if _, err := os.Stat(filepath.Join(rawDir, "cf-ips-v4.txt")); err != nil {
-		_ = writeEntry("cache/cf-ips-v4.txt", 0o644, defaultCloudflareV4Fallback())
+	if err := writeEntry("cache/manifest.json.sig", 0o644, sigBytes); err != nil {
+		return nil, err
 	}
-	if _, err := os.Stat(filepath.Join(rawDir, "cf-ips-v6.txt")); err != nil {
-		_ = writeEntry("cache/cf-ips-v6.txt", 0o644, defaultCloudflareV6Fallback())
-	}
-
 	if err := writeEntry("cache/.gssh_pushed_at", 0o644, []byte(pushedAt+"\n")); err != nil {
 		return nil, err
 	}
-	scriptVer := ParseSetipScriptVersion(scriptBytes)
-	if scriptVer == "" {
-		scriptVer = LatestKnownSetipVersion
+	binVer, _, _ := readCachedBinaryInfo(cacheDir, normArch)
+	if binVer == "" {
+		binVer = LatestKnownSetipVersion
 	}
-	if err := writeEntry("cache/.gssh_setip_ver", 0o644, []byte(scriptVer+"\n")); err != nil {
+	if err := writeEntry("cache/.gssh_setip_ver", 0o644, []byte(binVer+"\n")); err != nil {
 		return nil, err
 	}
 
@@ -985,57 +1461,48 @@ func BuildCacheBundleTarGz(cacheDir string, pushedAt string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func isSixDigitTxt(name string) bool {
-	base := strings.TrimSuffix(name, ".txt")
-	return len(base) == 6 && isAllDigits(base)
-}
-
-func defaultCloudflareV4Fallback() []byte {
-	return []byte(strings.Join([]string{
-		"173.245.48.0/20",
-		"103.21.244.0/22",
-		"103.22.200.0/22",
-		"103.31.4.0/22",
-		"141.101.64.0/18",
-		"108.162.192.0/18",
-		"190.93.240.0/20",
-		"188.114.96.0/20",
-		"197.234.240.0/22",
-		"198.41.128.0/17",
-		"162.158.0.0/15",
-		"104.16.0.0/13",
-		"104.24.0.0/14",
-		"172.64.0.0/13",
-		"131.0.72.0/22",
-	}, "\n") + "\n")
-}
-
-func defaultCloudflareV6Fallback() []byte {
-	return []byte(strings.Join([]string{
-		"2400:cb00::/32",
-		"2606:4700::/32",
-		"2803:f800::/32",
-		"2405:b500::/32",
-		"2405:8100::/32",
-		"2a06:98c0::/29",
-		"2c0f:f248::/32",
-	}, "\n") + "\n")
-}
-
-// PushCacheBundleToServer packs setip.sh, all raw lists, and all rebuilt combination lists into an in-memory tar.gz,
-// streams it over SSH stdin, atomically installs /usr/local/bin/setip (0755), and swaps /opt/geoip/cache cleanly
-// so stale lists are completely removed. Returns the RFC3339 UTC timestamp written to .gssh_pushed_at.
+// PushCacheBundleToServer detects remote Linux arch, ensures the matching ELF binary is cached,
+// and streams the signed tar.gz bundle over SSH stdin to install /usr/local/bin/setip and /opt/geoip/cache.
 func PushCacheBundleToServer(
 	ctx context.Context,
 	exec SessionExecutor,
 	sessionID string,
 	cacheDir string,
 ) (string, error) {
+	return pushCacheBundleToServerWithSources(ctx, exec, sessionID, models.ProxyConfig{}, cacheDir, "", defaultUpstreamSources())
+}
+
+func pushCacheBundleToServerWithSources(
+	ctx context.Context,
+	exec SessionExecutor,
+	sessionID string,
+	proxyCfg models.ProxyConfig,
+	cacheDir string,
+	arch string,
+	sources UpstreamSources,
+) (string, error) {
 	if exec == nil {
 		return "", errors.New("SSH 会话执行器未就绪")
 	}
+	if strings.TrimSpace(arch) == "" {
+		detected, err := probeRemoteArch(ctx, exec, sessionID)
+		if err != nil {
+			return "", err
+		}
+		arch = detected
+	}
+	normArch, err := NormalizeLinuxArch(arch)
+	if err != nil {
+		return "", err
+	}
+	if _, _, has := readCachedBinaryInfo(cacheDir, normArch); !has {
+		if _, _, _, bErr := EnsureLatestSetipBinary(ctx, proxyCfg, cacheDir, normArch, sources); bErr != nil {
+			return "", fmt.Errorf("获取 %s 架构 setip 二进制失败: %w", normArch, bErr)
+		}
+	}
+
 	pushedAt := time.Now().UTC().Format(time.RFC3339)
-	bundleBytes, err := BuildCacheBundleTarGz(cacheDir, pushedAt)
+	bundleBytes, err := BuildCacheBundleTarGz(cacheDir, normArch, pushedAt)
 	if err != nil {
 		return "", err
 	}
@@ -1046,11 +1513,11 @@ STAGE="/opt/geoip/.stage_$$"
 rm -rf "$STAGE" /opt/geoip/cache.old /opt/geoip/cache.new
 mkdir -p /opt/geoip /usr/local/bin "$STAGE"
 tar -xzf - -C "$STAGE"
-chmod 0755 "$STAGE/setip.sh"
+chmod 0755 "$STAGE/setip"
 if [ -f /usr/local/bin/setip ]; then
   cp -f /usr/local/bin/setip /opt/geoip/.setip.prev && chmod 0700 /opt/geoip/.setip.prev
 fi
-mv -f "$STAGE/setip.sh" /usr/local/bin/.setip.gssh.tmp
+mv -f "$STAGE/setip" /usr/local/bin/.setip.gssh.tmp
 mv -f /usr/local/bin/.setip.gssh.tmp /usr/local/bin/setip
 mv -f "$STAGE/cache" /opt/geoip/cache.new
 if [ -d /opt/geoip/cache ]; then
@@ -1068,6 +1535,26 @@ rm -rf /opt/geoip/cache.old "$STAGE"
 		return "", fmt.Errorf("推送 IP 库至服务器失败: %w", err)
 	}
 	return pushedAt, nil
+}
+
+func checkRemoteNotLegacy(ctx context.Context, exec SessionExecutor, sessionID string) error {
+	probeCmd := `
+if [ -f /opt/geoip/geoip.conf ] && [ ! -f /opt/geoip/config.toml ]; then
+  echo "LEGACY_CONF"
+elif [ -x /usr/local/bin/setip ] && head -c 2 /usr/local/bin/setip 2>/dev/null | grep -q '^#!'; then
+  echo "LEGACY_BIN"
+else
+  echo "OK"
+fi`
+	out, err := exec.ExecOnSession(ctx, sessionID, strings.TrimSpace(probeCmd), nil, 10*time.Second)
+	if err != nil {
+		return nil
+	}
+	s := strings.TrimSpace(string(out))
+	if strings.Contains(s, "LEGACY_CONF") || strings.Contains(s, "LEGACY_BIN") {
+		return errors.New("检测到服务器仍为旧版 setip，请先使用「升级至 v3」向导完成清理与迁移")
+	}
+	return nil
 }
 
 // ApplyConfig applies cfg to the remote server according to cfg.Mode ("local" vs "server").
@@ -1097,60 +1584,62 @@ func ApplyConfigWithSources(
 	if exec == nil {
 		return models.SetipServerConfig{}, errors.New("SSH 会话执行器未就绪")
 	}
+	if err := checkRemoteNotLegacy(ctx, exec, sessionID); err != nil {
+		return models.SetipServerConfig{}, err
+	}
+
 	mode := models.SetipRunMode(strings.ToLower(strings.TrimSpace(string(cfg.Mode))))
 	if mode != models.SetipModeServer {
 		mode = models.SetipModeLocal
 	}
 	cfg.Mode = mode
 
-	// Read existing geoip.conf (if any) to preserve runtime settings like NPM_OUT_DIR, SSH_ROLLBACK_TIMEOUT, etc.
-	existingBase := readRemoteBaseConf(ctx, exec, sessionID)
+	existingBase := readRemoteConfigTOML(ctx, exec, sessionID)
 
 	if mode == models.SetipModeLocal {
 		activeRegions := collectActiveRuleRegions(cfg)
 		status := GetCacheStatus(cacheDir, combos)
 		isCustomSource := (strings.TrimSpace(sources.IPListBaseURL) != "" && strings.TrimRight(strings.TrimSpace(sources.IPListBaseURL), "/") != strings.TrimRight(DefaultIPListBaseURL, "/")) ||
-			(strings.TrimSpace(sources.SetipScriptURL) != "" && strings.TrimSpace(sources.SetipScriptURL) != DefaultSetipScriptURL)
+			(strings.TrimSpace(sources.ReleaseBaseURL) != "" && strings.TrimRight(strings.TrimSpace(sources.ReleaseBaseURL), "/") != DefaultSetipReleaseBaseURL) ||
+			(strings.TrimSpace(sources.SetipScriptURL) != "")
 		if isCustomSource || !status.Ready || status.ScriptVersion == "" || IsSetipVersionOutdated(status.ScriptVersion, LatestKnownSetipVersion) || CacheListsNeedUpgrade(cacheDir) {
 			refreshed, rErr := RefreshLocalListsWithSources(ctx, proxyCfg, cacheDir, combos, activeRegions, sources)
 			if rErr != nil {
 				if !status.Ready {
 					return models.SetipServerConfig{}, rErr
 				}
-				// Best-effort offline apply when local cache is already ready
-				if _, cErr := RebuildAllComboFiles(cacheDir, combos, activeRegions); cErr != nil {
-					return models.SetipServerConfig{}, cErr
-				}
 			} else {
 				status = refreshed
 			}
 		} else {
-			// Best-effort script freshness check before rebuilding combos & pushing bundle
-			_, _, _, _ = EnsureLatestSetipScript(ctx, proxyCfg, cacheDir, sources)
-			if _, cErr := RebuildAllComboFiles(cacheDir, combos, activeRegions); cErr != nil {
-				return models.SetipServerConfig{}, cErr
-			}
+			_, _, _, _ = EnsureLatestSetipBinary(ctx, proxyCfg, cacheDir, "amd64", sources)
 			status = GetCacheStatus(cacheDir, combos)
 		}
-		pushedAt, err := PushCacheBundleToServer(ctx, exec, sessionID, cacheDir)
+
+		arch, err := probeRemoteArch(ctx, exec, sessionID)
 		if err != nil {
 			return models.SetipServerConfig{}, err
 		}
-		confText, err := buildGeoipConfText(cfg, existingBase, false)
+		pushedAt, err := pushCacheBundleToServerWithSources(ctx, exec, sessionID, proxyCfg, cacheDir, arch, sources)
 		if err != nil {
 			return models.SetipServerConfig{}, err
 		}
-		confB64 := base64.StdEncoding.EncodeToString([]byte(confText))
+		tomlText, err := buildConfigTOML(cfg, existingBase, false)
+		if err != nil {
+			return models.SetipServerConfig{}, err
+		}
+		tomlB64 := base64.StdEncoding.EncodeToString([]byte(tomlText))
 
 		applyScript := fmt.Sprintf(`
 set -eu
 mkdir -p /opt/geoip /opt/geoip/cache
-TMP_CONF="/opt/geoip/.geoip.conf.gssh.$$"
+TMP_CONF="/opt/geoip/.config.toml.gssh.$$"
 printf '%%s' '%s' | base64 -d > "$TMP_CONF"
 chmod 0600 "$TMP_CONF"
-mv -f "$TMP_CONF" /opt/geoip/geoip.conf
-SETIP_SKIP_CRON=0 /usr/local/bin/setip apply --cache --force
-`, confB64)
+mv -f "$TMP_CONF" /opt/geoip/config.toml
+rm -f /opt/geoip/.pause_fw /opt/geoip/.pause_pf /opt/geoip/.fw_unconfirmed
+/usr/local/bin/setip apply --cache
+`, tomlB64)
 
 		if out, err := exec.ExecOnSession(ctx, sessionID, wrapRootShell(strings.TrimSpace(applyScript)), nil, 3*time.Minute); err != nil {
 			msg := strings.TrimSpace(string(out))
@@ -1159,6 +1648,15 @@ SETIP_SKIP_CRON=0 /usr/local/bin/setip apply --cache --force
 			}
 			return models.SetipServerConfig{}, fmt.Errorf("应用本地模式规则失败: %w", err)
 		}
+		// Second SSH roundtrip confirms live SSH connectivity and locks in watchdog
+		if out, err := exec.ExecOnSession(ctx, sessionID, wrapRootShell("/usr/local/bin/setip confirm --json"), nil, 20*time.Second); err != nil {
+			msg := strings.TrimSpace(string(out))
+			if msg != "" {
+				return models.SetipServerConfig{}, fmt.Errorf("确认 SSH 防火墙变更失败: %s (%w)", msg, err)
+			}
+			return models.SetipServerConfig{}, fmt.Errorf("确认 SSH 防火墙变更失败: %w", err)
+		}
+
 		if status.UpdatedAt != "" {
 			cfg.LastPushedListAt = status.UpdatedAt
 		}
@@ -1167,98 +1665,34 @@ SETIP_SKIP_CRON=0 /usr/local/bin/setip apply --cache --force
 		}
 		if status.ScriptVersion != "" {
 			cfg.LastPushedScriptVersion = status.ScriptVersion
+		} else {
+			cfg.LastPushedScriptVersion = LatestKnownSetipVersion
 		}
 		cfg.LastAppliedAt = time.Now().UTC().Format(time.RFC3339)
 		return cfg, nil
 	}
 
-	// Server mode: server downloads setip.sh (falling back to local cached setip.sh if server cannot reach GitHub),
-	// sets ENABLE_CRON="yes", writes geoip.conf, and runs `setip update --force` directly on the server.
-	confText, err := buildGeoipConfText(cfg, existingBase, true)
+	// Server mode: install/update verified v3 ELF binary on server (with local fallback), write config.toml, update + confirm.
+	tomlText, err := buildConfigTOML(cfg, existingBase, true)
 	if err != nil {
 		return models.SetipServerConfig{}, err
 	}
-	confB64 := base64.StdEncoding.EncodeToString([]byte(confText))
+	tomlB64 := base64.StdEncoding.EncodeToString([]byte(tomlText))
 
-	scriptURL := strings.TrimSpace(sources.SetipScriptURL)
-	if scriptURL == "" {
-		scriptURL = DefaultSetipScriptURL
-	}
-
-	var fallbackScript []byte
-	if strings.TrimSpace(cacheDir) != "" {
-		if raw, rErr := os.ReadFile(filepath.Join(cacheDir, "setip.sh")); rErr == nil && len(raw) > 0 {
-			fallbackScript = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
-		}
-	}
-
-	installSetipCmd := fmt.Sprintf(`
-set -eu
-mkdir -p /usr/local/bin /opt/geoip /opt/geoip/cache
-DL_OK=0
-TMP_BIN="/usr/local/bin/.setip.dl.$$"
-if command -v curl >/dev/null 2>&1; then
-  if curl -fsSL --connect-timeout 10 --max-time 45 '%s' -o "$TMP_BIN" 2>/dev/null && head -n 1 "$TMP_BIN" | grep -q '^#!'; then
-    DL_OK=1
-  fi
-fi
-if [ "$DL_OK" -eq 0 ] && command -v wget >/dev/null 2>&1; then
-  if wget -qO "$TMP_BIN" --timeout=30 '%s' 2>/dev/null && head -n 1 "$TMP_BIN" | grep -q '^#!'; then
-    DL_OK=1
-  fi
-fi
-if [ "$DL_OK" -eq 1 ]; then
-  chmod 0755 "$TMP_BIN"
-  if [ -f /usr/local/bin/setip ]; then
-    cp -f /usr/local/bin/setip /opt/geoip/.setip.prev && chmod 0700 /opt/geoip/.setip.prev
-  fi
-  mv -f "$TMP_BIN" /usr/local/bin/setip
-else
-  rm -f "$TMP_BIN"
-  if [ ! -x /usr/local/bin/setip ]; then
-    exit 42
-  fi
-fi
-`, strings.ReplaceAll(scriptURL, "'", "'\\''"), strings.ReplaceAll(scriptURL, "'", "'\\''"))
-
-	if out, err := exec.ExecOnSession(ctx, sessionID, wrapRootShell(strings.TrimSpace(installSetipCmd)), nil, 90*time.Second); err != nil {
-		if strings.TrimSpace(cacheDir) != "" && (len(fallbackScript) == 0 || IsSetipVersionOutdated(ParseSetipScriptVersion(fallbackScript), LatestKnownSetipVersion)) {
-			_, _, _, _ = EnsureLatestSetipScript(ctx, proxyCfg, cacheDir, sources)
-			if raw, rErr := os.ReadFile(filepath.Join(cacheDir, "setip.sh")); rErr == nil && len(raw) > 0 {
-				fallbackScript = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
-			}
-		}
-		if len(fallbackScript) > 0 {
-			fbInstall := `
-set -eu
-mkdir -p /usr/local/bin /opt/geoip
-TMP_BIN="/usr/local/bin/.setip.fb.$$"
-cat > "$TMP_BIN"
-chmod 0755 "$TMP_BIN"
-if [ -f /usr/local/bin/setip ]; then
-  cp -f /usr/local/bin/setip /opt/geoip/.setip.prev && chmod 0700 /opt/geoip/.setip.prev
-fi
-mv -f "$TMP_BIN" /usr/local/bin/setip
-`
-			if fbOut, fbErr := exec.ExecOnSession(ctx, sessionID, wrapRootShellWithStdin(strings.TrimSpace(fbInstall)), bytes.NewReader(fallbackScript), 60*time.Second); fbErr != nil {
-				msg := strings.TrimSpace(string(fbOut))
-				return models.SetipServerConfig{}, fmt.Errorf("服务器安装 setip 失败: %s (%w)", msg, fbErr)
-			}
-		} else {
-			msg := strings.TrimSpace(string(out))
-			return models.SetipServerConfig{}, fmt.Errorf("服务器下载 setip.sh 失败: %s (%w)", msg, err)
-		}
+	if err := installSetipV3OnServer(ctx, exec, sessionID, proxyCfg, cacheDir, "", sources); err != nil {
+		return models.SetipServerConfig{}, err
 	}
 
 	serverApplyScript := fmt.Sprintf(`
 set -eu
 mkdir -p /opt/geoip /opt/geoip/cache
-TMP_CONF="/opt/geoip/.geoip.conf.gssh.$$"
+TMP_CONF="/opt/geoip/.config.toml.gssh.$$"
 printf '%%s' '%s' | base64 -d > "$TMP_CONF"
 chmod 0600 "$TMP_CONF"
-mv -f "$TMP_CONF" /opt/geoip/geoip.conf
-SETIP_SKIP_CRON=0 /usr/local/bin/setip update --force
-`, confB64)
+mv -f "$TMP_CONF" /opt/geoip/config.toml
+rm -f /opt/geoip/.pause_fw /opt/geoip/.pause_pf /opt/geoip/.fw_unconfirmed
+/usr/local/bin/setip update
+`, tomlB64)
 
 	if out, err := exec.ExecOnSession(ctx, sessionID, wrapRootShell(strings.TrimSpace(serverApplyScript)), nil, 5*time.Minute); err != nil {
 		msg := strings.TrimSpace(string(out))
@@ -1267,22 +1701,130 @@ SETIP_SKIP_CRON=0 /usr/local/bin/setip update --force
 		}
 		return models.SetipServerConfig{}, fmt.Errorf("服务器更新并应用规则失败: %w", err)
 	}
+	if out, err := exec.ExecOnSession(ctx, sessionID, wrapRootShell("/usr/local/bin/setip confirm --json"), nil, 20*time.Second); err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg != "" {
+			return models.SetipServerConfig{}, fmt.Errorf("确认 SSH 防火墙变更失败: %s (%w)", msg, err)
+		}
+		return models.SetipServerConfig{}, fmt.Errorf("确认 SSH 防火墙变更失败: %w", err)
+	}
 
 	cfg.LastAppliedAt = time.Now().UTC().Format(time.RFC3339)
 	return cfg, nil
 }
 
-func readRemoteBaseConf(ctx context.Context, exec SessionExecutor, sessionID string) parsedGeoipConf {
-	readCmd := `if [ "$(id -u)" -eq 0 ]; then cat /opt/geoip/geoip.conf 2>/dev/null || true; elif command -v sudo >/dev/null 2>&1; then sudo -n cat /opt/geoip/geoip.conf 2>/dev/null || cat /opt/geoip/geoip.conf 2>/dev/null || true; else cat /opt/geoip/geoip.conf 2>/dev/null || true; fi`
-	raw, err := exec.ExecOnSession(ctx, sessionID, readCmd, nil, 15*time.Second)
-	if err != nil {
-		return parseGeoipConf("")
+func installSetipV3OnServer(
+	ctx context.Context,
+	exec SessionExecutor,
+	sessionID string,
+	proxyCfg models.ProxyConfig,
+	cacheDir string,
+	arch string,
+	sources UpstreamSources,
+) error {
+	if strings.TrimSpace(arch) == "" {
+		detected, err := probeRemoteArch(ctx, exec, sessionID)
+		if err != nil {
+			return err
+		}
+		arch = detected
 	}
-	return parseGeoipConf(string(raw))
+	normArch, err := NormalizeLinuxArch(arch)
+	if err != nil {
+		return err
+	}
+
+	relBase := strings.TrimRight(strings.TrimSpace(sources.ReleaseBaseURL), "/")
+	if relBase == "" {
+		relBase = DefaultSetipReleaseBaseURL
+	}
+	assetName := "setip-linux-" + normArch
+	assetURL := relBase + "/" + assetName
+	csURL := relBase + "/checksums.txt"
+	if strings.TrimSpace(sources.SetipScriptURL) != "" && normArch == "amd64" && strings.TrimSpace(sources.ReleaseBaseURL) == "" {
+		assetURL = strings.TrimSpace(sources.SetipScriptURL)
+	}
+	if strings.TrimSpace(sources.SetipSHA256URL) != "" && strings.TrimSpace(sources.ReleaseBaseURL) == "" {
+		csURL = strings.TrimSpace(sources.SetipSHA256URL)
+	}
+
+	dlScript := fmt.Sprintf(`
+set -eu
+mkdir -p /usr/local/bin /opt/geoip /opt/geoip/cache
+TMPD="$(mktemp -d)"
+trap 'rm -rf "$TMPD"' EXIT
+ASSET='%s'
+ASSET_URL='%s'
+CS_URL='%s'
+DL_OK=0
+if command -v curl >/dev/null 2>&1; then
+  if curl -fsSL --connect-timeout 10 --max-time 60 "$ASSET_URL" -o "$TMPD/$ASSET" 2>/dev/null && \
+     curl -fsSL --connect-timeout 10 --max-time 30 "$CS_URL" -o "$TMPD/checksums.txt" 2>/dev/null; then
+    DL_OK=1
+  fi
+fi
+if [ "$DL_OK" -eq 0 ] && command -v wget >/dev/null 2>&1; then
+  if wget -qO "$TMPD/$ASSET" --timeout=45 "$ASSET_URL" 2>/dev/null && \
+     wget -qO "$TMPD/checksums.txt" --timeout=30 "$CS_URL" 2>/dev/null; then
+    DL_OK=1
+  fi
+fi
+if [ "$DL_OK" -ne 1 ]; then
+  exit 42
+fi
+EXPECTED="$(awk -v f="$ASSET" '$2 == f || $2 == "*"f {print $1; exit}' "$TMPD/checksums.txt")"
+ACTUAL="$(sha256sum "$TMPD/$ASSET" | awk '{print $1}')"
+if [ -z "$EXPECTED" ] || [ "$ACTUAL" != "$EXPECTED" ]; then
+  echo "SHA-256 校验失败" >&2
+  exit 43
+fi
+chmod 0755 "$TMPD/$ASSET"
+mv -f "$TMPD/$ASSET" /usr/local/bin/setip
+`, assetName, strings.ReplaceAll(assetURL, "'", "'\\''"), strings.ReplaceAll(csURL, "'", "'\\''"))
+
+	out, dlErr := exec.ExecOnSession(ctx, sessionID, wrapRootShell(strings.TrimSpace(dlScript)), nil, 2*time.Minute)
+	if dlErr == nil {
+		return nil
+	}
+
+	// Fallback: use local cached (or fetched via app proxy) ELF binary streamed over SSH stdin
+	if strings.TrimSpace(cacheDir) == "" {
+		return fmt.Errorf("服务器下载 setip 失败: %s (%w)", strings.TrimSpace(string(out)), dlErr)
+	}
+	if _, _, has := readCachedBinaryInfo(cacheDir, normArch); !has {
+		if _, _, _, bErr := EnsureLatestSetipBinary(ctx, proxyCfg, cacheDir, normArch, sources); bErr != nil {
+			return fmt.Errorf("服务器下载 setip 失败且本地缓存不可用: %s (%w)", strings.TrimSpace(string(out)), bErr)
+		}
+	}
+	binBytes, rErr := os.ReadFile(cachedBinaryPath(cacheDir, normArch))
+	if rErr != nil || !bytes.HasPrefix(binBytes, []byte{0x7f, 'E', 'L', 'F'}) {
+		return fmt.Errorf("服务器下载 setip 失败: %s (%w)", strings.TrimSpace(string(out)), dlErr)
+	}
+	fbInstall := `
+set -eu
+mkdir -p /usr/local/bin /opt/geoip
+TMP_BIN="/usr/local/bin/.setip.fb.$$"
+cat > "$TMP_BIN"
+chmod 0755 "$TMP_BIN"
+mv -f "$TMP_BIN" /usr/local/bin/setip
+`
+	if fbOut, fbErr := exec.ExecOnSession(ctx, sessionID, wrapRootShellWithStdin(strings.TrimSpace(fbInstall)), bytes.NewReader(binBytes), 90*time.Second); fbErr != nil {
+		return fmt.Errorf("服务器安装 setip 失败: %s (%w)", strings.TrimSpace(string(fbOut)), fbErr)
+	}
+	return nil
 }
 
-// PushLatestListsOnly refreshes local lists + combination lists, pushes the fresh cache bundle to replace old lists
-// on the remote server, ensures ENABLE_CRON="no" & PF_DNS_CRON="no", and runs `setip apply --cache --force`.
+func readRemoteConfigTOML(ctx context.Context, exec SessionExecutor, sessionID string) parsedConfigTOML {
+	readCmd := `if [ "$(id -u)" -eq 0 ]; then cat /opt/geoip/config.toml 2>/dev/null || true; elif command -v sudo >/dev/null 2>&1; then sudo -n cat /opt/geoip/config.toml 2>/dev/null || cat /opt/geoip/config.toml 2>/dev/null || true; else cat /opt/geoip/config.toml 2>/dev/null || true; fi`
+	raw, err := exec.ExecOnSession(ctx, sessionID, readCmd, nil, 15*time.Second)
+	if err != nil {
+		return defaultParsedConfigTOML()
+	}
+	return parseConfigTOML(string(raw))
+}
+
+// PushLatestListsOnly refreshes signed local lists + matching arch v3 binary, pushes the bundle,
+// ensures cron.enabled = false in /opt/geoip/config.toml, and runs `setip apply --cache --force`.
 func PushLatestListsOnly(
 	ctx context.Context,
 	exec SessionExecutor,
@@ -1309,52 +1851,59 @@ func PushLatestListsOnlyWithSources(
 	if exec == nil {
 		return models.SetipServerConfig{}, errors.New("SSH 会话执行器未就绪")
 	}
+	if err := checkRemoteNotLegacy(ctx, exec, sessionID); err != nil {
+		return models.SetipServerConfig{}, err
+	}
+
 	activeRegions := collectActiveRuleRegions(cfg)
 	status, err := RefreshLocalListsWithSources(ctx, proxyCfg, cacheDir, combos, activeRegions, sources)
 	if err != nil {
 		return models.SetipServerConfig{}, err
 	}
-	pushedAt, err := PushCacheBundleToServer(ctx, exec, sessionID, cacheDir)
+	arch, err := probeRemoteArch(ctx, exec, sessionID)
+	if err != nil {
+		return models.SetipServerConfig{}, err
+	}
+	pushedAt, err := pushCacheBundleToServerWithSources(ctx, exec, sessionID, proxyCfg, cacheDir, arch, sources)
 	if err != nil {
 		return models.SetipServerConfig{}, err
 	}
 
-	// Ensure ENABLE_CRON="no", PF_DNS_CRON="no", and migrate legacy metowolf BASE_URL in existing /opt/geoip/geoip.conf (or write from cfg if missing), then apply from cache.
-	base := readRemoteBaseConf(ctx, exec, sessionID)
-	var syncScript string
-	if !base.found && (len(cfg.Rules) > 0 || len(cfg.Forwards) > 0 || cfg.EnableNPM) {
-		confText, cErr := buildGeoipConfText(cfg, base, false)
-		if cErr != nil {
-			return models.SetipServerConfig{}, cErr
+	base := readRemoteConfigTOML(ctx, exec, sessionID)
+	// Preserve existing remote rules if remote config.toml already has them, else build from cfg
+	effectiveCfg := cfg
+	if base.found {
+		if len(base.rules) > 0 {
+			effectiveCfg.Rules = base.rules
 		}
-		confB64 := base64.StdEncoding.EncodeToString([]byte(confText))
-		syncScript = fmt.Sprintf(`
+		if len(base.forwards) > 0 {
+			effectiveCfg.Forwards = base.forwards
+		}
+		if len(base.npmGroups) > 0 {
+			effectiveCfg.NPMGroups = base.npmGroups
+		}
+		effectiveCfg.EnableNPM = base.npmEnabled
+		if base.whitelistV4 != "" {
+			effectiveCfg.WhitelistV4 = base.whitelistV4
+		}
+		if base.whitelistV6 != "" {
+			effectiveCfg.WhitelistV6 = base.whitelistV6
+		}
+	}
+	tomlText, cErr := buildConfigTOML(effectiveCfg, base, false)
+	if cErr != nil {
+		return models.SetipServerConfig{}, cErr
+	}
+	tomlB64 := base64.StdEncoding.EncodeToString([]byte(tomlText))
+	syncScript := fmt.Sprintf(`
 set -eu
 mkdir -p /opt/geoip
-TMP_CONF="/opt/geoip/.geoip.conf.gssh.$$"
+TMP_CONF="/opt/geoip/.config.toml.gssh.$$"
 printf '%%s' '%s' | base64 -d > "$TMP_CONF"
 chmod 0600 "$TMP_CONF"
-mv -f "$TMP_CONF" /opt/geoip/geoip.conf
-SETIP_SKIP_CRON=0 /usr/local/bin/setip apply --cache --force
-`, confB64)
-	} else {
-		syncScript = `
-set -eu
-if [ -f /opt/geoip/geoip.conf ]; then
-  TMP_CONF="/opt/geoip/.geoip.conf.gssh.$$"
-  sed -e 's/^ENABLE_CRON=.*/ENABLE_CRON="no"/' \
-      -e 's/^PF_DNS_CRON=.*/PF_DNS_CRON="no"/' \
-      -e 's|^BASE_URL=.*metowolf\.github\.io/iplist/data.*|BASE_URL="https://raw.githubusercontent.com/yellowdking/setip/ip-data"|' \
-      /opt/geoip/geoip.conf > "$TMP_CONF"
-  grep -q '^BASE_URL=' "$TMP_CONF" || printf '\nBASE_URL="https://raw.githubusercontent.com/yellowdking/setip/ip-data"\n' >> "$TMP_CONF"
-  grep -q '^ENABLE_CRON=' "$TMP_CONF" || printf '\nENABLE_CRON="no"\n' >> "$TMP_CONF"
-  grep -q '^PF_DNS_CRON=' "$TMP_CONF" || printf '\nPF_DNS_CRON="no"\n' >> "$TMP_CONF"
-  chmod 0600 "$TMP_CONF"
-  mv -f "$TMP_CONF" /opt/geoip/geoip.conf
-fi
-SETIP_SKIP_CRON=0 /usr/local/bin/setip apply --cache --force
-`
-	}
+mv -f "$TMP_CONF" /opt/geoip/config.toml
+/usr/local/bin/setip apply --cache --force
+`, tomlB64)
 
 	if out, err := exec.ExecOnSession(ctx, sessionID, wrapRootShell(strings.TrimSpace(syncScript)), nil, 3*time.Minute); err != nil {
 		msg := strings.TrimSpace(string(out))
@@ -1373,6 +1922,8 @@ SETIP_SKIP_CRON=0 /usr/local/bin/setip apply --cache --force
 	}
 	if status.ScriptVersion != "" {
 		cfg.LastPushedScriptVersion = status.ScriptVersion
+	} else {
+		cfg.LastPushedScriptVersion = LatestKnownSetipVersion
 	}
 	cfg.LastAppliedAt = time.Now().UTC().Format(time.RFC3339)
 	return cfg, nil

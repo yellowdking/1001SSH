@@ -1,7 +1,6 @@
 package setip
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -24,49 +23,24 @@ import (
 )
 
 const (
-	DefaultSetipScriptURL  = "https://raw.githubusercontent.com/yellowdking/setip/main/setip.sh"
-	DefaultSetipSHA256URL  = "https://raw.githubusercontent.com/yellowdking/setip/main/setip.sh.sha256"
-	DefaultIPListBaseURL   = "https://raw.githubusercontent.com/yellowdking/setip/ip-data"
-	LegacyMetowolfBaseURL  = "https://metowolf.github.io/iplist/data"
-	DefaultCFIPv4URL        = "https://www.cloudflare.com/ips-v4"
-	DefaultCFIPv6URL        = "https://www.cloudflare.com/ips-v6"
-	LatestKnownSetipVersion = "2.1.2"
+	DefaultSetipReleaseBaseURL   = "https://github.com/yellowdking/setip/releases/latest/download"
+	DefaultSetipLatestURL        = "https://github.com/yellowdking/setip/releases/latest"
+	DefaultSetipInstallScriptURL = "https://raw.githubusercontent.com/yellowdking/setip/main/install.sh"
+	DefaultSetipScriptURL        = DefaultSetipReleaseBaseURL + "/setip-linux-amd64"
+	DefaultSetipSHA256URL        = DefaultSetipReleaseBaseURL + "/checksums.txt"
+	DefaultIPListBaseURL         = "https://raw.githubusercontent.com/yellowdking/setip/ip-data"
+	LegacyMetowolfBaseURL        = "https://metowolf.github.io/iplist/data"
+	LatestKnownSetipVersion      = "3.0.1"
 
-	maxDownloadBytes = 8 << 20 // 8 MiB per list / script
+	maxDownloadBytes = 32 << 20 // 32 MiB per binary / list
 	downloadWorkers  = 8
 )
 
-// SetipScriptMirror pairs a setip.sh URL with its corresponding .sha256 verification URL.
-type SetipScriptMirror struct {
-	ScriptURL string
-	SHA256URL string
-}
-
-// DefaultIPListMirrorURLs matches setip v2.1.2 primary + jsDelivr + legacy metowolf fallbacks.
+// DefaultIPListMirrorURLs uses strictly signed yellowdking/setip@ip-data mirrors.
 var DefaultIPListMirrorURLs = []string{
 	"https://raw.githubusercontent.com/yellowdking/setip/ip-data",
 	"https://cdn.jsdelivr.net/gh/yellowdking/setip@ip-data",
 	"https://fastly.jsdelivr.net/gh/yellowdking/setip@ip-data",
-	"https://metowolf.github.io/iplist/data",
-	"https://cdn.jsdelivr.net/gh/metowolf/iplist@master/data",
-	"https://fastly.jsdelivr.net/gh/metowolf/iplist@master/data",
-	"https://raw.githubusercontent.com/metowolf/iplist/master/data",
-}
-
-// DefaultSetipScriptMirrors provides ordered mirror fallbacks for setip.sh + setip.sh.sha256.
-var DefaultSetipScriptMirrors = []SetipScriptMirror{
-	{
-		ScriptURL: "https://raw.githubusercontent.com/yellowdking/setip/main/setip.sh",
-		SHA256URL: "https://raw.githubusercontent.com/yellowdking/setip/main/setip.sh.sha256",
-	},
-	{
-		ScriptURL: "https://cdn.jsdelivr.net/gh/yellowdking/setip@main/setip.sh",
-		SHA256URL: "https://cdn.jsdelivr.net/gh/yellowdking/setip@main/setip.sh.sha256",
-	},
-	{
-		ScriptURL: "https://fastly.jsdelivr.net/gh/yellowdking/setip@main/setip.sh",
-		SHA256URL: "https://fastly.jsdelivr.net/gh/yellowdking/setip@main/setip.sh.sha256",
-	},
 }
 
 var (
@@ -76,36 +50,61 @@ var (
 
 // UpstreamSources allows overriding remote URLs in unit tests while defaulting to production URLs.
 type UpstreamSources struct {
-	SetipScriptURL string
-	SetipSHA256URL string
-	IPListBaseURL  string
-	CFIPv4URL      string
-	CFIPv6URL      string
+	ReleaseBaseURL   string
+	LatestReleaseURL string
+	InstallScriptURL string
+	SetipScriptURL   string
+	SetipSHA256URL   string
+	IPListBaseURL    string
+	CFIPv4URL        string
+	CFIPv6URL        string
 }
 
 func defaultUpstreamSources() UpstreamSources {
 	return UpstreamSources{
-		SetipScriptURL: DefaultSetipScriptURL,
-		SetipSHA256URL: DefaultSetipSHA256URL,
-		IPListBaseURL:  DefaultIPListBaseURL,
-		CFIPv4URL:      DefaultCFIPv4URL,
-		CFIPv6URL:      DefaultCFIPv6URL,
+		ReleaseBaseURL:   DefaultSetipReleaseBaseURL,
+		LatestReleaseURL: DefaultSetipLatestURL,
+		InstallScriptURL: DefaultSetipInstallScriptURL,
+		IPListBaseURL:    DefaultIPListBaseURL,
 	}
 }
 
 type cacheMeta struct {
-	UpdatedAt         string `json:"updatedAt"`
-	ListScriptVersion string `json:"listScriptVersion,omitempty"`
-	ManifestAt        string `json:"manifestAt,omitempty"`
-	ScriptVersion     string `json:"scriptVersion,omitempty"`
-	ScriptSHA256      string `json:"scriptSha256,omitempty"`
+	UpdatedAt         string            `json:"updatedAt"`
+	ListScriptVersion string            `json:"listScriptVersion,omitempty"`
+	ManifestAt        string            `json:"manifestAt,omitempty"`
+	ScriptVersion     string            `json:"scriptVersion,omitempty"`
+	ScriptSHA256      string            `json:"scriptSha256,omitempty"`
+	BinSHA256         map[string]string `json:"binSha256,omitempty"`
+}
+
+type ipDataManifestFile struct {
+	CIDRs  int    `json:"cidrs"`
+	IPs    uint64 `json:"ips"`
+	Bytes  int64  `json:"bytes"`
+	SHA256 string `json:"sha256"`
 }
 
 type ipDataManifest struct {
-	GeneratedAt string `json:"generated_at"`
+	SchemaVersion int                           `json:"schema_version"`
+	GeneratedAt   string                        `json:"generated_at"`
+	TotalFiles    int                           `json:"total_files"`
+	Files         map[string]ipDataManifestFile `json:"files"`
 }
 
-// NormalizeSetipVersion strips leading "setip " / "v" / whitespace and extracts clean semver (e.g. "2.1.0").
+// NormalizeLinuxArch maps Linux uname -m output ("x86_64", "amd64", "aarch64", "arm64") to Go release arch.
+func NormalizeLinuxArch(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "x86_64", "amd64":
+		return "amd64", nil
+	case "aarch64", "arm64":
+		return "arm64", nil
+	default:
+		return "", fmt.Errorf("不支持的目标架构: %q（仅支持 amd64/arm64）", raw)
+	}
+}
+
+// NormalizeSetipVersion strips leading "setip " / "v" / whitespace and extracts clean semver (e.g. "3.0.1").
 func NormalizeSetipVersion(raw string) string {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -126,24 +125,10 @@ func NormalizeSetipVersion(raw string) string {
 	return s
 }
 
-// ParseSetipScriptVersion extracts SETIP_VERSION="2.1.0" (or VERSION="...") from setip.sh contents.
+// ParseSetipScriptVersion extracts SETIP_VERSION / VERSION from legacy scripts (used when inspecting old servers).
 func ParseSetipScriptVersion(scriptBytes []byte) string {
 	if len(scriptBytes) == 0 {
 		return ""
-	}
-	sc := bufio.NewScanner(bytes.NewReader(scriptBytes))
-	linesRead := 0
-	for sc.Scan() && linesRead < 200 {
-		linesRead++
-		line := strings.TrimSpace(sc.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if m := setipScriptVerRe.FindStringSubmatch(line); len(m) == 2 {
-			if v := NormalizeSetipVersion(m[1]); v != "" {
-				return v
-			}
-		}
 	}
 	if m := setipScriptVerRe.FindSubmatch(scriptBytes); len(m) == 2 {
 		return NormalizeSetipVersion(string(m[1]))
@@ -179,7 +164,6 @@ func parseSemverParts(ver string) ([]int, string, bool) {
 }
 
 // IsSetipVersionOutdated reports whether serverVer is older than targetVer.
-// If targetVer is empty, returns false. If serverVer is empty while targetVer is non-empty, returns true.
 func IsSetipVersionOutdated(serverVer, targetVer string) bool {
 	tClean := NormalizeSetipVersion(targetVer)
 	if tClean == "" {
@@ -211,7 +195,6 @@ func IsSetipVersionOutdated(serverVer, targetVer string) bool {
 				return sv < tv
 			}
 		}
-		// Equal numeric core: pre-release < final release
 		if sPre != "" && tPre == "" {
 			return true
 		}
@@ -223,30 +206,6 @@ func IsSetipVersionOutdated(serverVer, targetVer string) bool {
 	return sClean != tClean
 }
 
-func resolveScriptMirrors(sources UpstreamSources) []SetipScriptMirror {
-	sURL := strings.TrimSpace(sources.SetipScriptURL)
-	hURL := strings.TrimSpace(sources.SetipSHA256URL)
-	isDefaultScript := sURL == "" || sURL == DefaultSetipScriptURL
-	isDefaultSHA := hURL == "" || hURL == DefaultSetipSHA256URL
-	if isDefaultScript && isDefaultSHA {
-		out := make([]SetipScriptMirror, len(DefaultSetipScriptMirrors))
-		copy(out, DefaultSetipScriptMirrors)
-		return out
-	}
-	if sURL == "" {
-		sURL = DefaultSetipScriptURL
-	}
-	if hURL == "" {
-		if !isDefaultScript {
-			hURL = sURL + ".sha256"
-		} else {
-			hURL = DefaultSetipSHA256URL
-		}
-	}
-	// Explicit custom override: deterministic single source without falling back to internet mirrors.
-	return []SetipScriptMirror{{ScriptURL: sURL, SHA256URL: hURL}}
-}
-
 func resolveIPListBaseMirrors(sources UpstreamSources) []string {
 	bURL := strings.TrimRight(strings.TrimSpace(sources.IPListBaseURL), "/")
 	defURL := strings.TrimRight(DefaultIPListBaseURL, "/")
@@ -255,7 +214,6 @@ func resolveIPListBaseMirrors(sources UpstreamSources) []string {
 		copy(out, DefaultIPListMirrorURLs)
 		return out
 	}
-	// Explicit custom override: deterministic single source without falling back to internet mirrors.
 	return []string{bURL}
 }
 
@@ -280,12 +238,23 @@ func listURLForFile(baseURL, fileName string) string {
 	}
 }
 
+func manifestRelKeyForFile(fileName string) string {
+	switch fileName {
+	case "china.txt":
+		return "special/china.txt"
+	case "cn.txt":
+		return "country/CN.txt"
+	default:
+		return "cncity/" + fileName
+	}
+}
+
 func fetchBytes(ctx context.Context, client *http.Client, targetURL string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "GravitySSH/2.5.4")
+	req.Header.Set("User-Agent", "GravitySSH/2.6.0")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -304,224 +273,335 @@ func fetchBytes(ctx context.Context, client *http.Client, targetURL string) ([]b
 	return raw, nil
 }
 
-func extractSHA256Hex(raw []byte) (string, error) {
-	text := strings.TrimSpace(string(raw))
-	if text == "" {
-		return "", errors.New("SHA-256 校验文件为空")
+func parseChecksumsMap(raw []byte) (map[string]string, error) {
+	out := make(map[string]string)
+	for _, line := range strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n") {
+		fields := strings.Fields(strings.TrimSpace(line))
+		if len(fields) < 2 {
+			continue
+		}
+		sum := strings.ToLower(strings.TrimSpace(fields[0]))
+		if len(sum) != 64 {
+			continue
+		}
+		if _, err := hex.DecodeString(sum); err != nil {
+			continue
+		}
+		name := strings.TrimPrefix(strings.TrimSpace(fields[1]), "*")
+		out[filepath.Base(name)] = sum
 	}
-	firstLine, _, _ := strings.Cut(text, "\n")
-	fields := strings.Fields(firstLine)
-	if len(fields) == 0 {
-		return "", errors.New("SHA-256 校验格式无效")
+	if len(out) == 0 {
+		return nil, errors.New("checksums.txt 未包含有效 SHA-256 记录")
 	}
-	cand := strings.ToLower(strings.TrimSpace(fields[0]))
-	if len(cand) != 64 {
-		return "", fmt.Errorf("SHA-256 长度无效: %d", len(cand))
-	}
-	if _, err := hex.DecodeString(cand); err != nil {
-		return "", fmt.Errorf("SHA-256 包含非十六进制字符: %w", err)
-	}
-	return cand, nil
+	return out, nil
 }
 
-func downloadVerifiedSetipScript(ctx context.Context, client *http.Client, mirrors []SetipScriptMirror) (scriptBytes []byte, version string, actualSHA string, err error) {
-	var lastErr error
-	for _, m := range mirrors {
-		if ctx.Err() != nil {
-			return nil, "", "", ctx.Err()
-		}
-		sb, sErr := fetchBytes(ctx, client, m.ScriptURL)
-		if sErr != nil {
-			lastErr = fmt.Errorf("下载 setip.sh 失败: %w", sErr)
-			continue
-		}
-		hb, hErr := fetchBytes(ctx, client, m.SHA256URL)
-		if hErr != nil {
-			lastErr = fmt.Errorf("下载 setip.sh.sha256 失败: %w", hErr)
-			continue
-		}
-		expectedSHA, pErr := extractSHA256Hex(hb)
-		if pErr != nil {
-			lastErr = pErr
-			continue
-		}
-		sum := sha256.Sum256(sb)
-		shaHex := hex.EncodeToString(sum[:])
-		if shaHex != expectedSHA {
-			lastErr = fmt.Errorf("setip.sh SHA-256 校验失败 (预期 %s, 实际 %s)", expectedSHA, shaHex)
-			continue
-		}
-		if !strings.HasPrefix(string(sb), "#!/") {
-			lastErr = errors.New("setip.sh 脚本头无效")
-			continue
-		}
-		ver := ParseSetipScriptVersion(sb)
-		return sb, ver, shaHex, nil
+func resolveReleaseBaseAndVersion(ctx context.Context, client *http.Client, sources UpstreamSources) (baseURL, version string) {
+	customBase := strings.TrimRight(strings.TrimSpace(sources.ReleaseBaseURL), "/")
+	if customBase != "" && customBase != DefaultSetipReleaseBaseURL {
+		return customBase, LatestKnownSetipVersion
 	}
-	if lastErr == nil {
-		lastErr = errors.New("下载 setip.sh 失败")
+	latestURL := strings.TrimSpace(sources.LatestReleaseURL)
+	if latestURL == "" {
+		latestURL = DefaultSetipLatestURL
 	}
-	return nil, "", "", lastErr
+
+	probeClient := *client
+	probeClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, latestURL, nil)
+	if err == nil {
+		req.Header.Set("User-Agent", "GravitySSH/2.6.0")
+		if resp, rErr := probeClient.Do(req); rErr == nil {
+			loc := resp.Header.Get("Location")
+			_ = resp.Body.Close()
+			if idx := strings.LastIndex(loc, "/releases/tag/"); idx >= 0 {
+				tag := strings.Trim(loc[idx+len("/releases/tag/"):], "/")
+				if ver := NormalizeSetipVersion(tag); ver != "" && !IsSetipVersionOutdated(ver, LatestKnownSetipVersion) {
+					return "https://github.com/yellowdking/setip/releases/download/v" + ver, ver
+				}
+			}
+		}
+	}
+	return DefaultSetipReleaseBaseURL, LatestKnownSetipVersion
 }
 
-func fetchUpstreamScriptSHA(ctx context.Context, client *http.Client, mirrors []SetipScriptMirror) (string, SetipScriptMirror, error) {
-	var lastErr error
-	for _, m := range mirrors {
-		if ctx.Err() != nil {
-			return "", SetipScriptMirror{}, ctx.Err()
-		}
-		hb, hErr := fetchBytes(ctx, client, m.SHA256URL)
-		if hErr != nil {
-			lastErr = hErr
-			continue
-		}
-		shaHex, pErr := extractSHA256Hex(hb)
-		if pErr != nil {
-			lastErr = pErr
-			continue
-		}
-		return shaHex, m, nil
-	}
-	if lastErr == nil {
-		lastErr = errors.New("获取 setip.sh.sha256 失败")
-	}
-	return "", SetipScriptMirror{}, lastErr
+func cachedBinaryPath(cacheDir, arch string) string {
+	return filepath.Join(cacheDir, "bin", "setip-linux-"+arch)
 }
 
-func readCachedScriptInfo(cacheDir string) (version string, shaHex string, modTime time.Time, ok bool) {
+func readCachedBinaryInfo(cacheDir, arch string) (version, shaHex string, ok bool) {
 	if strings.TrimSpace(cacheDir) == "" {
-		return "", "", time.Time{}, false
+		return "", "", false
 	}
-	scriptPath := filepath.Join(cacheDir, "setip.sh")
-	fi, err := os.Stat(scriptPath)
-	if err != nil || fi.Size() <= 0 {
-		return "", "", time.Time{}, false
+	binPath := cachedBinaryPath(cacheDir, arch)
+	fi, err := os.Stat(binPath)
+	if err != nil || fi.Size() < 1024 {
+		return "", "", false
 	}
-	raw, err := os.ReadFile(scriptPath)
-	if err != nil || len(raw) == 0 {
-		return "", "", time.Time{}, false
+	raw, err := os.ReadFile(binPath)
+	if err != nil || !bytes.HasPrefix(raw, []byte{0x7f, 'E', 'L', 'F'}) {
+		return "", "", false
 	}
 	sum := sha256.Sum256(raw)
-	return ParseSetipScriptVersion(raw), hex.EncodeToString(sum[:]), fi.ModTime(), true
-}
+	shaHex = hex.EncodeToString(sum[:])
 
-// EnsureLatestSetipScript checks setip.sh.sha256 upstream (8s fast timeout) and, if local <cacheDir>/setip.sh
-// is missing, outdated (< LatestKnownSetipVersion), or has a different SHA-256 than upstream, downloads and verifies
-// the latest setip.sh, atomically updating <cacheDir>/setip.sh and meta.json.
-func EnsureLatestSetipScript(
-	ctx context.Context,
-	proxyCfg models.ProxyConfig,
-	cacheDir string,
-	sources UpstreamSources,
-) (version string, sha string, updated bool, err error) {
-	if strings.TrimSpace(cacheDir) == "" {
-		return "", "", false, errors.New("缓存目录不能为空")
-	}
-	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
-		return "", "", false, err
-	}
-
-	localVer, localSHA, _, hasLocal := readCachedScriptInfo(cacheDir)
-	mirrors := resolveScriptMirrors(sources)
-
-	checkCtx, cancelCheck := context.WithTimeout(ctx, 8*time.Second)
-	fastClient := netproxy.NewHTTPClient(proxyCfg, 8*time.Second)
-	remoteSHA, hitMirror, shaErr := fetchUpstreamScriptSHA(checkCtx, fastClient, mirrors)
-	cancelCheck()
-
-	if shaErr == nil && hasLocal && localSHA == remoteSHA && !IsSetipVersionOutdated(localVer, LatestKnownSetipVersion) {
-		// Ensure meta.json has ScriptVersion & ScriptSHA256 persisted if missing
-		updateMetaScriptFields(cacheDir, localVer, localSHA)
-		return localVer, localSHA, false, nil
-	}
-
-	if shaErr != nil && !hasLocal {
-		return "", "", false, fmt.Errorf("检查上游 setip.sh.sha256 失败: %w", shaErr)
-	}
-	if shaErr != nil && hasLocal {
-		return localVer, localSHA, false, shaErr
-	}
-
-	// Build prioritized mirror list starting with hitMirror
-	dlMirrors := make([]SetipScriptMirror, 0, len(mirrors))
-	if hitMirror.ScriptURL != "" {
-		dlMirrors = append(dlMirrors, hitMirror)
-	}
-	for _, m := range mirrors {
-		if m.ScriptURL != hitMirror.ScriptURL {
-			dlMirrors = append(dlMirrors, m)
+	if metaRaw, mErr := os.ReadFile(filepath.Join(cacheDir, "meta.json")); mErr == nil {
+		var m cacheMeta
+		if json.Unmarshal(metaRaw, &m) == nil {
+			version = NormalizeSetipVersion(m.ScriptVersion)
 		}
 	}
-
-	dlCtx, cancelDL := context.WithTimeout(ctx, 20*time.Second)
-	defer cancelDL()
-	dlClient := netproxy.NewHTTPClient(proxyCfg, 20*time.Second)
-	scriptBytes, newVer, newSHA, dlErr := downloadVerifiedSetipScript(dlCtx, dlClient, dlMirrors)
-	if dlErr != nil {
-		return localVer, localSHA, false, dlErr
+	if version == "" {
+		version = LatestKnownSetipVersion
 	}
-	if err := writeFileAtomic(filepath.Join(cacheDir, "setip.sh"), scriptBytes, 0o755); err != nil {
-		return localVer, localSHA, false, err
-	}
-	updateMetaScriptFields(cacheDir, newVer, newSHA)
-	return newVer, newSHA, true, nil
+	return version, shaHex, true
 }
 
-func updateMetaScriptFields(cacheDir, scriptVer, scriptSHA string) {
+func updateMetaBinaryFields(cacheDir, ver, arch, binSHA string) {
 	metaPath := filepath.Join(cacheDir, "meta.json")
 	var m cacheMeta
 	if raw, err := os.ReadFile(metaPath); err == nil {
 		_ = json.Unmarshal(raw, &m)
 	}
+	if m.BinSHA256 == nil {
+		m.BinSHA256 = map[string]string{}
+	}
 	changed := false
-	if scriptVer != "" && m.ScriptVersion != scriptVer {
-		m.ScriptVersion = scriptVer
+	if ver != "" && m.ScriptVersion != ver {
+		m.ScriptVersion = ver
 		changed = true
 	}
-	if scriptSHA != "" && m.ScriptSHA256 != scriptSHA {
-		m.ScriptSHA256 = scriptSHA
-		changed = true
+	if arch != "" && binSHA != "" {
+		if m.BinSHA256[arch] != binSHA {
+			m.BinSHA256[arch] = binSHA
+			changed = true
+		}
+		if arch == "amd64" && m.ScriptSHA256 != binSHA {
+			m.ScriptSHA256 = binSHA
+			changed = true
+		}
 	}
-	if changed && m.UpdatedAt != "" {
+	if changed {
 		if metaBytes, err := json.Marshal(m); err == nil {
 			_ = writeFileAtomic(metaPath, metaBytes, 0o644)
 		}
 	}
 }
 
-func downloadListFileWithMirrors(ctx context.Context, client *http.Client, baseMirrors []string, fileName string) ([]byte, error) {
-	var lastErr error
-	for _, baseURL := range baseMirrors {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		u := listURLForFile(baseURL, fileName)
-		body, fErr := fetchBytes(ctx, client, u)
-		if fErr != nil {
-			lastErr = fErr
-			continue
-		}
-		pfxs, pErr := ParseCIDRsFromBytes(body)
-		if pErr != nil {
-			lastErr = fmt.Errorf("%s: %w", fileName, pErr)
-			continue
-		}
-		if len(pfxs) == 0 {
-			lastErr = fmt.Errorf("IP 名单 %s 为空", fileName)
-			continue
-		}
-		collapsed := CollapseCIDRs(pfxs)
-		return formatPrefixesText(collapsed), nil
+// EnsureLatestSetipBinary checks upstream checksums.txt and caches the verified setip-linux-<arch> ELF binary.
+func EnsureLatestSetipBinary(
+	ctx context.Context,
+	proxyCfg models.ProxyConfig,
+	cacheDir string,
+	arch string,
+	sources UpstreamSources,
+) (version string, sha string, updated bool, err error) {
+	if strings.TrimSpace(cacheDir) == "" {
+		return "", "", false, errors.New("缓存目录不能为空")
 	}
-	if lastErr == nil {
-		lastErr = fmt.Errorf("下载 %s 失败", fileName)
+	normArch, aErr := NormalizeLinuxArch(arch)
+	if aErr != nil {
+		return "", "", false, aErr
 	}
-	return nil, lastErr
+	if err := os.MkdirAll(filepath.Join(cacheDir, "bin"), 0o755); err != nil {
+		return "", "", false, err
+	}
+
+	localVer, localSHA, hasLocal := readCachedBinaryInfo(cacheDir, normArch)
+
+	checkCtx, cancelCheck := context.WithTimeout(ctx, 12*time.Second)
+	fastClient := netproxy.NewHTTPClient(proxyCfg, 12*time.Second)
+	relBase, remoteVer := resolveReleaseBaseAndVersion(checkCtx, fastClient, sources)
+
+	var checksumURL string
+	if strings.TrimSpace(sources.SetipSHA256URL) != "" && strings.TrimSpace(sources.ReleaseBaseURL) == "" {
+		checksumURL = strings.TrimSpace(sources.SetipSHA256URL)
+	} else {
+		checksumURL = strings.TrimRight(relBase, "/") + "/checksums.txt"
+	}
+	csBytes, csErr := fetchBytes(checkCtx, fastClient, checksumURL)
+	cancelCheck()
+	if csErr != nil {
+		if hasLocal {
+			return localVer, localSHA, false, csErr
+		}
+		return "", "", false, fmt.Errorf("检查 setip %s 校验文件失败: %w", normArch, csErr)
+	}
+	csMap, pErr := parseChecksumsMap(csBytes)
+	if pErr != nil {
+		if hasLocal {
+			return localVer, localSHA, false, pErr
+		}
+		return "", "", false, pErr
+	}
+	assetName := "setip-linux-" + normArch
+	expectedSHA, ok := csMap[assetName]
+	if !ok {
+		return localVer, localSHA, false, fmt.Errorf("checksums.txt 中未找到 %s", assetName)
+	}
+
+	if hasLocal && localSHA == expectedSHA && !IsSetipVersionOutdated(localVer, LatestKnownSetipVersion) {
+		updateMetaBinaryFields(cacheDir, remoteVer, normArch, localSHA)
+		return remoteVer, localSHA, false, nil
+	}
+
+	assetURL := strings.TrimRight(relBase, "/") + "/" + assetName
+	if strings.TrimSpace(sources.SetipScriptURL) != "" && normArch == "amd64" && strings.TrimSpace(sources.ReleaseBaseURL) == "" {
+		assetURL = strings.TrimSpace(sources.SetipScriptURL)
+	}
+	dlCtx, cancelDL := context.WithTimeout(ctx, 45*time.Second)
+	defer cancelDL()
+	dlClient := netproxy.NewHTTPClient(proxyCfg, 45*time.Second)
+	binBytes, dlErr := fetchBytes(dlCtx, dlClient, assetURL)
+	if dlErr != nil {
+		return localVer, localSHA, false, fmt.Errorf("下载 %s 失败: %w", assetName, dlErr)
+	}
+	if !bytes.HasPrefix(binBytes, []byte{0x7f, 'E', 'L', 'F'}) {
+		return localVer, localSHA, false, fmt.Errorf("%s 不是有效的 Linux ELF 可执行文件", assetName)
+	}
+	sum := sha256.Sum256(binBytes)
+	actualSHA := hex.EncodeToString(sum[:])
+	if actualSHA != expectedSHA {
+		return localVer, localSHA, false, fmt.Errorf("%s SHA-256 校验失败 (预期 %s, 实际 %s)", assetName, expectedSHA, actualSHA)
+	}
+
+	if err := writeFileAtomic(cachedBinaryPath(cacheDir, normArch), binBytes, 0o755); err != nil {
+		return localVer, localSHA, false, err
+	}
+	updateMetaBinaryFields(cacheDir, remoteVer, normArch, actualSHA)
+	return remoteVer, actualSHA, true, nil
 }
 
-// RefreshLocalLists downloads setip.sh (+ SHA-256 verification), china.txt, cn.txt, all 34 province lists,
-// and Cloudflare IPv4/IPv6 lists concurrently via App Proxy, validates every IP list CIDR, and immediately
-// calls RebuildAllComboFiles so all saved and active combination lists are regenerated in lockstep.
+// EnsureLatestSetipScript keeps compatibility with callers targeting amd64 by default.
+func EnsureLatestSetipScript(
+	ctx context.Context,
+	proxyCfg models.ProxyConfig,
+	cacheDir string,
+	sources UpstreamSources,
+) (version string, sha string, updated bool, err error) {
+	return EnsureLatestSetipBinary(ctx, proxyCfg, cacheDir, "amd64", sources)
+}
+
+// CheckUpstreamSetipVersion checks whether upstream setip v3 release differs from local cache.
+func CheckUpstreamSetipVersion(
+	ctx context.Context,
+	proxyCfg models.ProxyConfig,
+	cacheDir string,
+) (string, bool, error) {
+	ver, _, updated, err := EnsureLatestSetipBinary(ctx, proxyCfg, cacheDir, "amd64", defaultUpstreamSources())
+	if IsSetipVersionOutdated(ver, LatestKnownSetipVersion) {
+		ver = LatestKnownSetipVersion
+	}
+	return ver, updated, err
+}
+
+func downloadSignedDatasetFromMirror(
+	ctx context.Context,
+	client *http.Client,
+	baseURL string,
+	baseFiles []string,
+) (mfBytes, sigBytes []byte, mf ipDataManifest, files map[string][]byte, err error) {
+	trimmed := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	mfBytes, err = fetchBytes(ctx, client, trimmed+"/manifest.json")
+	if err != nil {
+		return nil, nil, mf, nil, fmt.Errorf("下载 manifest.json 失败: %w", err)
+	}
+	sigBytes, err = fetchBytes(ctx, client, trimmed+"/manifest.json.sig")
+	if err != nil {
+		return nil, nil, mf, nil, fmt.Errorf("下载 manifest.json.sig 失败: %w", err)
+	}
+	if uErr := json.Unmarshal(mfBytes, &mf); uErr != nil {
+		return nil, nil, mf, nil, fmt.Errorf("manifest.json 解析失败: %w", uErr)
+	}
+	if mf.SchemaVersion != 2 || len(mf.Files) == 0 || strings.TrimSpace(mf.GeneratedAt) == "" {
+		return nil, nil, mf, nil, errors.New("manifest.json 格式或 schema_version 无效")
+	}
+
+	type dlRes struct {
+		name string
+		raw  []byte
+		err  error
+	}
+	jobs := make(chan string, len(baseFiles))
+	for _, fn := range baseFiles {
+		jobs <- fn
+	}
+	close(jobs)
+
+	results := make(chan dlRes, len(baseFiles))
+	dlCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	var wg sync.WaitGroup
+	workers := downloadWorkers
+	if len(baseFiles) < workers {
+		workers = len(baseFiles)
+	}
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for fname := range jobs {
+				if dlCtx.Err() != nil {
+					return
+				}
+				raw, fErr := fetchBytes(dlCtx, client, listURLForFile(trimmed, fname))
+				if fErr != nil {
+					results <- dlRes{name: fname, err: fErr}
+					cancel()
+					return
+				}
+				pfxs, pErr := ParseCIDRsFromBytes(raw)
+				if pErr != nil || len(pfxs) == 0 {
+					if pErr == nil {
+						pErr = fmt.Errorf("IP 名单 %s 为空", fname)
+					}
+					results <- dlRes{name: fname, err: pErr}
+					cancel()
+					return
+				}
+				relKey := manifestRelKeyForFile(fname)
+				entry, ok := mf.Files[relKey]
+				if !ok {
+					results <- dlRes{name: fname, err: fmt.Errorf("manifest.json 缺少 %s 条目", relKey)}
+					cancel()
+					return
+				}
+				sum := sha256.Sum256(raw)
+				if hex.EncodeToString(sum[:]) != strings.ToLower(strings.TrimSpace(entry.SHA256)) {
+					results <- dlRes{name: fname, err: fmt.Errorf("%s SHA-256 与 manifest.json 不一致", fname)}
+					cancel()
+					return
+				}
+				if entry.Bytes > 0 && int64(len(raw)) != entry.Bytes {
+					results <- dlRes{name: fname, err: fmt.Errorf("%s 字节数与 manifest.json 不一致", fname)}
+					cancel()
+					return
+				}
+				results <- dlRes{name: fname, raw: raw}
+			}
+		}()
+	}
+	wg.Wait()
+	close(results)
+
+	files = make(map[string][]byte, len(baseFiles))
+	for r := range results {
+		if r.err != nil {
+			return nil, nil, mf, nil, r.err
+		}
+		files[r.name] = r.raw
+	}
+	if len(files) != len(baseFiles) {
+		return nil, nil, mf, nil, errors.New("IP 库下载不完整")
+	}
+	return mfBytes, sigBytes, mf, files, nil
+}
+
+// RefreshLocalLists downloads the verified setip v3 amd64 binary, signed manifest.json + manifest.json.sig,
+// and exact raw 36 GeoIP CIDR files from a single consistent mirror.
 func RefreshLocalLists(
 	ctx context.Context,
 	proxyCfg models.ProxyConfig,
@@ -545,8 +625,6 @@ func RefreshLocalListsWithSources(
 }
 
 // RefreshLocalListsFromSources performs RefreshLocalLists against configurable UpstreamSources.
-// When custom sources.IPListBaseURL or sources.SetipScriptURL are provided, ONLY those explicit URLs
-// are used without falling back to external internet mirrors so unit tests stay 100% deterministic & offline.
 func RefreshLocalListsFromSources(
 	ctx context.Context,
 	proxyCfg models.ProxyConfig,
@@ -558,157 +636,80 @@ func RefreshLocalListsFromSources(
 	if strings.TrimSpace(cacheDir) == "" {
 		return models.SetipListCacheStatus{}, errors.New("缓存目录不能为空")
 	}
-	def := defaultUpstreamSources()
-	isCustomSource := (strings.TrimSpace(sources.IPListBaseURL) != "" && strings.TrimRight(strings.TrimSpace(sources.IPListBaseURL), "/") != strings.TrimRight(def.IPListBaseURL, "/")) ||
-		(strings.TrimSpace(sources.SetipScriptURL) != "" && strings.TrimSpace(sources.SetipScriptURL) != def.SetipScriptURL)
-
-	cfV4URL := strings.TrimSpace(sources.CFIPv4URL)
-	cfV6URL := strings.TrimSpace(sources.CFIPv6URL)
-	if cfV4URL == "" && !isCustomSource {
-		cfV4URL = def.CFIPv4URL
-	}
-	if cfV6URL == "" && !isCustomSource {
-		cfV6URL = def.CFIPv6URL
-	}
-
 	rawDir := filepath.Join(cacheDir, "raw")
 	if err := os.MkdirAll(rawDir, 0o755); err != nil {
 		return models.SetipListCacheStatus{}, err
 	}
 
-	client := netproxy.NewHTTPClient(proxyCfg, 30*time.Second)
-
-	// 1. Download & verify setip.sh against setip.sh.sha256 (with mirror fallback only when default URLs are used)
-	scriptMirrors := resolveScriptMirrors(sources)
-	scriptBytes, scriptVer, actualSHA, err := downloadVerifiedSetipScript(ctx, client, scriptMirrors)
+	// 1. Ensure verified setip v3 amd64 binary is cached
+	ver, actualSHA, _, err := EnsureLatestSetipBinary(ctx, proxyCfg, cacheDir, "amd64", sources)
 	if err != nil {
 		return models.SetipListCacheStatus{}, err
 	}
 
-	// 2. Concurrent download of 36 core IP lists (bounded 8 workers, with mirror fallback only when default URLs are used)
+	// 2. Download consistent signed dataset (manifest + sig + exact raw 36 files) from one mirror
 	baseMirrors := resolveIPListBaseMirrors(sources)
 	baseFiles := requiredBaseListFiles()
-	type dlResult struct {
-		fileName string
-		content  []byte
-		err      error
-	}
+	client := netproxy.NewHTTPClient(proxyCfg, 30*time.Second)
 
-	jobs := make(chan string, len(baseFiles))
-	for _, f := range baseFiles {
-		jobs <- f
-	}
-	close(jobs)
-
-	results := make(chan dlResult, len(baseFiles))
-	dlCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	var wg sync.WaitGroup
-	workers := downloadWorkers
-	if len(baseFiles) < workers {
-		workers = len(baseFiles)
-	}
-	for w := 0; w < workers; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for fname := range jobs {
-				if dlCtx.Err() != nil {
-					return
-				}
-				content, fErr := downloadListFileWithMirrors(dlCtx, client, baseMirrors, fname)
-				if fErr != nil {
-					results <- dlResult{fileName: fname, err: fErr}
-					cancel()
-					return
-				}
-				results <- dlResult{
-					fileName: fname,
-					content:  content,
-				}
-			}
-		}()
-	}
-	wg.Wait()
-	close(results)
-
-	downloaded := make(map[string][]byte, len(baseFiles))
-	for r := range results {
-		if r.err != nil {
-			return models.SetipListCacheStatus{}, fmt.Errorf("下载 IP 库失败: %w", r.err)
+	var (
+		mfBytes  []byte
+		sigBytes []byte
+		mf       ipDataManifest
+		files    map[string][]byte
+		lastErr  error
+	)
+	for _, mirror := range baseMirrors {
+		if ctx.Err() != nil {
+			return models.SetipListCacheStatus{}, ctx.Err()
 		}
-		downloaded[r.fileName] = r.content
-	}
-	if len(downloaded) != len(baseFiles) {
-		return models.SetipListCacheStatus{}, errors.New("IP 库下载不完整")
-	}
-
-	// Optional non-fatal Cloudflare IPv4 & IPv6 lists
-	for _, cfItem := range []struct {
-		url  string
-		name string
-	}{
-		{url: cfV4URL, name: "cf-ips-v4.txt"},
-		{url: cfV6URL, name: "cf-ips-v6.txt"},
-	} {
-		if cfItem.url == "" {
-			continue
-		}
-		if cfBytes, cfErr := fetchBytes(ctx, client, cfItem.url); cfErr == nil {
-			if pfxs, pErr := ParseCIDRsFromBytes(cfBytes); pErr == nil && len(pfxs) > 0 {
-				_ = writeFileAtomic(filepath.Join(rawDir, cfItem.name), formatPrefixesText(CollapseCIDRs(pfxs)), 0o644)
-			}
+		mfBytes, sigBytes, mf, files, lastErr = downloadSignedDatasetFromMirror(ctx, client, mirror, baseFiles)
+		if lastErr == nil {
+			break
 		}
 	}
-
-	// 3. Atomically write setip.sh and all 36 base lists
-	if err := writeFileAtomic(filepath.Join(cacheDir, "setip.sh"), scriptBytes, 0o755); err != nil {
-		return models.SetipListCacheStatus{}, err
+	if lastErr != nil {
+		return models.SetipListCacheStatus{}, fmt.Errorf("下载已签名 IP 库失败: %w", lastErr)
 	}
+
+	// 3. Write EXACT raw bytes so setip v3 SHA-256 & Ed25519 verification passes verbatim
 	for _, fname := range baseFiles {
-		if err := writeFileAtomic(filepath.Join(rawDir, fname), downloaded[fname], 0o644); err != nil {
+		if err := writeFileAtomic(filepath.Join(rawDir, fname), files[fname], 0o644); err != nil {
 			return models.SetipListCacheStatus{}, err
 		}
 	}
+	if err := writeFileAtomic(filepath.Join(rawDir, "manifest.json"), mfBytes, 0o644); err != nil {
+		return models.SetipListCacheStatus{}, err
+	}
+	if err := writeFileAtomic(filepath.Join(rawDir, "manifest.json.sig"), sigBytes, 0o644); err != nil {
+		return models.SetipListCacheStatus{}, err
+	}
 
-	// 4. Rebuild all combination lists immediately in lockstep
+	// 4. Rebuild local combination previews (never packed into v3 cache bundle)
 	if _, err := RebuildAllComboFiles(cacheDir, combos, activeRuleRegions); err != nil {
 		return models.SetipListCacheStatus{}, fmt.Errorf("生成组合地区名单失败: %w", err)
 	}
 
-	var manifestAt string
-	mfCtx, mfCancel := context.WithTimeout(ctx, 5*time.Second)
-	manifestAt, _ = fetchManifestAtFromMirrors(mfCtx, client, baseMirrors)
-	mfCancel()
+	var prevMeta cacheMeta
+	if rawMeta, rErr := os.ReadFile(filepath.Join(cacheDir, "meta.json")); rErr == nil {
+		_ = json.Unmarshal(rawMeta, &prevMeta)
+	}
+	if prevMeta.BinSHA256 == nil {
+		prevMeta.BinSHA256 = map[string]string{}
+	}
+	prevMeta.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	prevMeta.ListScriptVersion = ver
+	prevMeta.ManifestAt = strings.TrimSpace(mf.GeneratedAt)
+	prevMeta.ScriptVersion = ver
+	prevMeta.ScriptSHA256 = actualSHA
+	prevMeta.BinSHA256["amd64"] = actualSHA
 
-	nowStr := time.Now().UTC().Format(time.RFC3339)
-	metaBytes, _ := json.Marshal(cacheMeta{
-		UpdatedAt:         nowStr,
-		ListScriptVersion: scriptVer,
-		ManifestAt:        manifestAt,
-		ScriptVersion:     scriptVer,
-		ScriptSHA256:      actualSHA,
-	})
+	metaBytes, _ := json.Marshal(prevMeta)
 	if err := writeFileAtomic(filepath.Join(cacheDir, "meta.json"), metaBytes, 0o644); err != nil {
 		return models.SetipListCacheStatus{}, err
 	}
 
 	return GetCacheStatus(cacheDir, combos), nil
-}
-
-// CheckUpstreamSetipVersion checks whether upstream setip.sh.sha256 differs from local cache or if local script
-// is outdated, updating local <cacheDir>/setip.sh if needed and returning the effective target script version.
-func CheckUpstreamSetipVersion(
-	ctx context.Context,
-	proxyCfg models.ProxyConfig,
-	cacheDir string,
-) (string, bool, error) {
-	ver, _, updated, err := EnsureLatestSetipScript(ctx, proxyCfg, cacheDir, defaultUpstreamSources())
-	if IsSetipVersionOutdated(ver, LatestKnownSetipVersion) {
-		ver = LatestKnownSetipVersion
-	}
-	return ver, updated, err
 }
 
 func fetchManifestAtFromMirrors(ctx context.Context, client *http.Client, baseMirrors []string) (string, error) {
@@ -748,8 +749,7 @@ func fetchManifestAtFromMirrors(ctx context.Context, client *http.Client, baseMi
 	return "", lastErr
 }
 
-// FetchUpstreamIPDataManifestAt fetches generated_at from yellowdking/setip@ip-data/manifest.json
-// so GravitySSH detects upstream GeoIP list refreshes (such as fused metowolf+ip2region+mayaxcn updates).
+// FetchUpstreamIPDataManifestAt fetches generated_at from yellowdking/setip@ip-data/manifest.json.
 func FetchUpstreamIPDataManifestAt(ctx context.Context, proxyCfg models.ProxyConfig) (string, error) {
 	checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -757,11 +757,16 @@ func FetchUpstreamIPDataManifestAt(ctx context.Context, proxyCfg models.ProxyCon
 	return fetchManifestAtFromMirrors(checkCtx, client, resolveIPListBaseMirrors(defaultUpstreamSources()))
 }
 
-// CacheListsNeedUpgrade reports whether <cacheDir>'s 36 base IP lists were downloaded before
-// LatestKnownSetipVersion (e.g. before v2.1.1's fused metowolf+ip2region+mayaxcn provincial lists),
-// even if CheckUpstreamSetipVersion already updated setip.sh in isolation.
+// CacheListsNeedUpgrade reports whether <cacheDir>'s lists or signature files predate setip v3.
 func CacheListsNeedUpgrade(cacheDir string) bool {
 	if strings.TrimSpace(cacheDir) == "" {
+		return true
+	}
+	rawDir := filepath.Join(cacheDir, "raw")
+	if fi, err := os.Stat(filepath.Join(rawDir, "manifest.json")); err != nil || fi.Size() == 0 {
+		return true
+	}
+	if fi, err := os.Stat(filepath.Join(rawDir, "manifest.json.sig")); err != nil || fi.Size() == 0 {
 		return true
 	}
 	raw, err := os.ReadFile(filepath.Join(cacheDir, "meta.json"))
@@ -775,7 +780,7 @@ func CacheListsNeedUpgrade(cacheDir string) bool {
 	return IsSetipVersionOutdated(m.ListScriptVersion, LatestKnownSetipVersion)
 }
 
-// GetCacheStatus inspects <cacheDir> and returns current readiness, script version/hash, file counts, total bytes, combos, and 34 provinces.
+// GetCacheStatus inspects <cacheDir> and returns readiness, binary version/hash, file counts, combos, and 34 provinces.
 func GetCacheStatus(cacheDir string, combos []models.SetipComboPreset) models.SetipListCacheStatus {
 	out := models.SetipListCacheStatus{
 		Combos:    combos,
@@ -789,11 +794,19 @@ func GetCacheStatus(cacheDir string, combos []models.SetipComboPreset) models.Se
 	}
 
 	var totalBytes int64
-	scriptPath := filepath.Join(cacheDir, "setip.sh")
-	scriptInfo, scriptErr := os.Stat(scriptPath)
-	hasScript := scriptErr == nil && scriptInfo.Size() > 0
-	if hasScript {
-		totalBytes += scriptInfo.Size()
+	hasBinary := false
+	var primarySHA string
+	for _, arch := range []string{"amd64", "arm64"} {
+		if fi, err := os.Stat(cachedBinaryPath(cacheDir, arch)); err == nil && fi.Size() > 1024 {
+			hasBinary = true
+			totalBytes += fi.Size()
+			if primarySHA == "" {
+				if raw, rErr := os.ReadFile(cachedBinaryPath(cacheDir, arch)); rErr == nil {
+					sum := sha256.Sum256(raw)
+					primarySHA = hex.EncodeToString(sum[:])
+				}
+			}
+		}
 	}
 
 	rawDir := filepath.Join(cacheDir, "raw")
@@ -801,6 +814,12 @@ func GetCacheStatus(cacheDir string, combos []models.SetipComboPreset) models.Se
 	for _, fname := range requiredBaseListFiles() {
 		if fi, err := os.Stat(filepath.Join(rawDir, fname)); err == nil && fi.Size() > 0 {
 			baseReadyCount++
+		}
+	}
+	hasManifest := false
+	if mfInfo, err := os.Stat(filepath.Join(rawDir, "manifest.json")); err == nil && mfInfo.Size() > 0 {
+		if sigInfo, sErr := os.Stat(filepath.Join(rawDir, "manifest.json.sig")); sErr == nil && sigInfo.Size() > 0 {
+			hasManifest = true
 		}
 	}
 
@@ -840,21 +859,16 @@ func GetCacheStatus(cacheDir string, combos []models.SetipComboPreset) models.Se
 		}
 	}
 
-	if hasScript && (out.ScriptVersion == "" || out.ScriptSHA256 == "") {
-		if rawScript, err := os.ReadFile(scriptPath); err == nil && len(rawScript) > 0 {
-			if out.ScriptVersion == "" {
-				out.ScriptVersion = ParseSetipScriptVersion(rawScript)
-			}
-			if out.ScriptSHA256 == "" {
-				sum := sha256.Sum256(rawScript)
-				out.ScriptSHA256 = hex.EncodeToString(sum[:])
-			}
-		}
+	if hasBinary && out.ScriptSHA256 == "" {
+		out.ScriptSHA256 = primarySHA
+	}
+	if hasBinary && out.ScriptVersion == "" {
+		out.ScriptVersion = LatestKnownSetipVersion
 	}
 
 	out.FileCount = rawFileCount
 	out.ComboCount = comboCount
 	out.TotalBytes = totalBytes
-	out.Ready = hasScript && baseReadyCount >= 36 && out.UpdatedAt != ""
+	out.Ready = hasBinary && hasManifest && baseReadyCount >= 36 && out.UpdatedAt != ""
 	return out
 }

@@ -21,6 +21,7 @@ import {
   selectCountryPreset,
   toggleProvinceSelection,
 } from './setipRegionUtils'
+import { SetipLegacyUpgradeBar } from './SetipLegacyUpgradeBar'
 
 interface Props {
   session: SessionInfo | null
@@ -297,6 +298,17 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
 
   return (
     <div className="space-y-3.5 text-xs">
+      {/* Legacy v1/v2 -> v3 Upgrade Helper (Windows only) */}
+      {inspectRes?.legacyDetected && sessionId && (
+        <SetipLegacyUpgradeBar
+          sessionId={sessionId}
+          serverId={serverId}
+          inspectRes={inspectRes}
+          onUpgraded={loadAll}
+          onToast={onToast}
+        />
+      )}
+
       {/* Top Mode & Local List Sync Row */}
       <div className="rounded-xl bg-ag-input border border-ag-border p-3 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
@@ -605,18 +617,6 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
               />
               <span className="text-xs text-ag-text">NPM 规则</span>
             </label>
-
-            {config.enableNpm && (
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={Boolean(config.npmCfRealIp)}
-                  onChange={(e) => setConfig((prev) => ({ ...prev, npmCfRealIp: e.target.checked }))}
-                  className="w-3.5 h-3.5 accent-indigo-500"
-                />
-                <span className="text-xs text-ag-text">Cloudflare 真实 IP</span>
-              </label>
-            )}
           </div>
         </div>
 

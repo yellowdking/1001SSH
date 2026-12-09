@@ -22,8 +22,8 @@ func TestV250RPCsEventEnvelopesAndSetipScriptUpgradeConnectHook(t *testing.T) {
 	if raw := eng.InitSimple(dataDir, tempDir, "Windows", "", keyHex, ""); !strings.Contains(raw, `"ok":true`) {
 		t.Fatalf("Init failed: %s", raw)
 	}
-	if gotVer := eng.getAppVersion(); gotVer != "2.5.4" {
-		t.Fatalf("expected defaultAppVersion 2.5.4, got %q", gotVer)
+	if gotVer := eng.getAppVersion(); gotVer != "2.6.0" {
+		t.Fatalf("expected defaultAppVersion 2.6.0, got %q", gotVer)
 	}
 
 	// 1. sessionProxyGetStatus reflects AppProxyEnabled && EffectiveAppProxy().Host != ""
@@ -121,18 +121,29 @@ func TestV250RPCsEventEnvelopesAndSetipScriptUpgradeConnectHook(t *testing.T) {
 		t.Fatalf("unexpected proxy:download-progress (100%%) envelope: %+v", batch[2])
 	}
 
-	// 3. Verify onSessionConnectedHook flags NeedsScriptUpgrade=true & NeedsListRefresh=true when server LastPushedScriptVersion ("2.1.1") < 2.1.2,
+	// 3. Verify onSessionConnectedHook flags NeedsScriptUpgrade=true & NeedsListRefresh=true when server LastPushedScriptVersion ("2.1.2") < 3.0.1,
 	// EVEN when LastPushedListAt >= LocalListAt!
 	cacheDir := eng.setipCacheDir()
+	binDir := filepath.Join(cacheDir, "bin")
 	rawDir := filepath.Join(cacheDir, "raw")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(rawDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	nowRFC := time.Now().UTC().Format(time.RFC3339) // recent (< 10m) so hook remains 100% offline in unit test
-	if err := os.WriteFile(filepath.Join(cacheDir, "setip.sh"), []byte("#!/usr/bin/env bash\nSETIP_VERSION=\"2.1.2\"\n"), 0o755); err != nil {
+	elfStub := append([]byte{0x7f, 'E', 'L', 'F', 2, 1, 1, 0}, make([]byte, 1024)...)
+	if err := os.WriteFile(filepath.Join(binDir, "setip-linux-amd64"), elfStub, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(cacheDir, "meta.json"), []byte(fmt.Sprintf(`{"updatedAt":%q,"listScriptVersion":"2.1.2","scriptVersion":"2.1.2"}`, nowRFC)), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(cacheDir, "meta.json"), []byte(fmt.Sprintf(`{"updatedAt":%q,"listScriptVersion":"3.0.1","scriptVersion":"3.0.1"}`, nowRFC)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rawDir, "manifest.json"), []byte(`{"schema_version":2,"generated_at":"2026-12-10T00:00:00Z"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rawDir, "manifest.json.sig"), []byte("deadbeef\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(rawDir, "china.txt"), []byte("1.0.1.0/24\n"), 0o644); err != nil {
@@ -154,7 +165,7 @@ func TestV250RPCsEventEnvelopesAndSetipScriptUpgradeConnectHook(t *testing.T) {
 		"serverId":%q,"mode":"local",
 		"rules":[{"ports":"443","regions":"china","enabled":true}],
 		"lastPushedListAt":%q,
-		"lastPushedScriptVersion":"2.1.1"
+		"lastPushedScriptVersion":"2.1.2"
 	}`, srv.ID, nowRFC))
 
 	_ = eng.WaitEvents(0, 64)
@@ -166,16 +177,16 @@ func TestV250RPCsEventEnvelopesAndSetipScriptUpgradeConnectHook(t *testing.T) {
 		t.Fatalf("expected 1 setip:sync-prompt event, got %s (err=%v)", hookRaw, err)
 	}
 	sp := hookBatch[0].SetipPrompt
-	if sp == nil || sp.ServerScriptVersion != "2.1.1" || sp.LocalScriptVersion != "2.1.2" || !sp.NeedsScriptUpgrade || !sp.NeedsListRefresh {
-		t.Fatalf("expected NeedsScriptUpgrade=true and NeedsListRefresh=true for 2.1.1 -> 2.1.2, got %+v", sp)
+	if sp == nil || sp.ServerScriptVersion != "2.1.2" || sp.LocalScriptVersion != "3.0.1" || !sp.NeedsScriptUpgrade || !sp.NeedsListRefresh {
+		t.Fatalf("expected NeedsScriptUpgrade=true and NeedsListRefresh=true for 2.1.2 -> 3.0.1, got %+v", sp)
 	}
 
-	// Once server LastPushedScriptVersion is updated to "2.1.2" and LastPushedListAt == LocalListAt, NeedsScriptUpgrade & NeedsListRefresh become false!
+	// Once server LastPushedScriptVersion is updated to "3.0.1" and LastPushedListAt == LocalListAt, NeedsScriptUpgrade & NeedsListRefresh become false!
 	_ = callRPC[models.SetipServerConfig](t, eng, "setipSaveServerConfig", fmt.Sprintf(`{
 		"serverId":%q,"mode":"local",
 		"rules":[{"ports":"443","regions":"china","enabled":true}],
 		"lastPushedListAt":%q,
-		"lastPushedScriptVersion":"2.1.2"
+		"lastPushedScriptVersion":"3.0.1"
 	}`, srv.ID, nowRFC))
 	eng.onSessionConnectedHook("sess-sg-2", srv.ID)
 
@@ -185,7 +196,7 @@ func TestV250RPCsEventEnvelopesAndSetipScriptUpgradeConnectHook(t *testing.T) {
 		t.Fatalf("expected 1 setip:sync-prompt event, got %s (err=%v)", hookRaw2, err)
 	}
 	sp2 := hookBatch2[0].SetipPrompt
-	if sp2 == nil || sp2.NeedsScriptUpgrade || sp2.NeedsListRefresh || sp2.ServerScriptVersion != "2.1.2" || sp2.LocalScriptVersion != "2.1.2" {
+	if sp2 == nil || sp2.NeedsScriptUpgrade || sp2.NeedsListRefresh || sp2.ServerScriptVersion != "3.0.1" || sp2.LocalScriptVersion != "3.0.1" {
 		t.Fatalf("expected up-to-date NeedsScriptUpgrade=false & NeedsListRefresh=false, got %+v", sp2)
 	}
 

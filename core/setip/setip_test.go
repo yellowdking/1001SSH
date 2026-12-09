@@ -5,9 +5,12 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -95,7 +98,6 @@ func TestCollapseCIDRsIPv4AndIPv6(t *testing.T) {
 		t.Fatalf("CollapseCIDRs got %v, want %v", got, want)
 	}
 
-	// Verify containment preservation
 	for _, probe := range []string{"10.0.0.1", "10.0.1.254", "192.168.1.200", "2001:db8:ffff::1"} {
 		ip := netip.MustParseAddr(probe)
 		hit := false
@@ -141,65 +143,95 @@ func startForwardHTTPProxy(t *testing.T) (models.ProxyConfig, *atomic.Int64) {
 	}, &hits
 }
 
-func startMockSetipUpstream(t *testing.T, gxCIDR string) UpstreamSources {
-	return startMockSetipUpstreamVersion(t, gxCIDR, "2.1.2")
+func makeFakeELF(tag string) []byte {
+	var b bytes.Buffer
+	b.Write([]byte{0x7f, 'E', 'L', 'F', 2, 1, 1, 0})
+	b.Write(make([]byte, 1024))
+	b.WriteString(tag)
+	return b.Bytes()
 }
 
-func startMockSetipUpstreamVersion(t *testing.T, gxCIDR string, scriptVer string) UpstreamSources {
+func startMockSetipV3Upstream(t *testing.T, gxCIDR string, ver string) UpstreamSources {
 	t.Helper()
-	fakeScript := fmt.Sprintf("#!/usr/bin/env bash\nSETIP_VERSION=%q\necho \"setip mock\"\n", scriptVer)
-	sum := sha256.Sum256([]byte(fakeScript))
-	fakeSHA := hex.EncodeToString(sum[:]) + "  setip.sh\n"
+	amd64ELF := makeFakeELF("setip-v" + ver + "-amd64")
+	arm64ELF := makeFakeELF("setip-v" + ver + "-arm64")
+	sumAmd := sha256.Sum256(amd64ELF)
+	sumArm := sha256.Sum256(arm64ELF)
+	checksumsTxt := fmt.Sprintf("%s  setip-linux-amd64\n%s  setip-linux-arm64\n",
+		hex.EncodeToString(sumAmd[:]), hex.EncodeToString(sumArm[:]))
+
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rawLists := map[string]string{
+		"special/china.txt": "# raw header comment\n1.0.1.0/24\n1.0.2.0/23\n",
+		"country/CN.txt":    "# raw CN comment\n1.0.1.0/24\n1.0.2.0/23\n103.10.0.0/24\n",
+	}
+	for _, p := range Provinces() {
+		var body string
+		switch p.Short {
+		case "gd":
+			body = "14.20.0.0/25\n"
+		case "gx":
+			body = gxCIDR + "\n"
+		case "hb":
+			body = "27.16.0.0/24\n"
+		default:
+			body = fmt.Sprintf("100.%d.0.0/24\n", p.Index)
+		}
+		rawLists["cncity/"+p.Code+".txt"] = body
+	}
+
+	mfEntries := make(map[string]ipDataManifestFile, len(rawLists))
+	for rel, content := range rawLists {
+		s := sha256.Sum256([]byte(content))
+		mfEntries[rel] = ipDataManifestFile{
+			CIDRs:  1,
+			IPs:    256,
+			Bytes:  int64(len(content)),
+			SHA256: hex.EncodeToString(s[:]),
+		}
+	}
+	mf := ipDataManifest{
+		SchemaVersion: 2,
+		GeneratedAt:   "2026-12-10T01:00:00Z",
+		TotalFiles:    len(mfEntries),
+		Files:         mfEntries,
+	}
+	mfBytes, _ := json.MarshalIndent(mf, "", "  ")
+	sigBytes := ed25519.Sign(priv, mfBytes)
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/setip.sh", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(fakeScript))
+	mux.HandleFunc("/rel/checksums.txt", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(checksumsTxt))
 	})
-	mux.HandleFunc("/setip.sh.sha256", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(fakeSHA))
+	mux.HandleFunc("/rel/setip-linux-amd64", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(amd64ELF)
+	})
+	mux.HandleFunc("/rel/setip-linux-arm64", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(arm64ELF)
 	})
 	mux.HandleFunc("/iplist/manifest.json", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"generated_at":"2026-12-08T14:30:26Z","schema_version":1,"total_files":36}`))
+		_, _ = w.Write(mfBytes)
 	})
-	mux.HandleFunc("/iplist/special/china.txt", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("1.0.1.0/24\n1.0.2.0/23\n"))
+	mux.HandleFunc("/iplist/manifest.json.sig", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(hex.EncodeToString(sigBytes) + "\n"))
 	})
-	mux.HandleFunc("/iplist/country/CN.txt", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("1.0.1.0/24\n1.0.2.0/23\n103.10.0.0/24\n"))
-	})
-	for _, p := range Provinces() {
-		prov := p
-		mux.HandleFunc("/iplist/cncity/"+prov.Code+".txt", func(w http.ResponseWriter, r *http.Request) {
-			switch prov.Short {
-			case "gd":
-				// 14.20.0.0/25
-				_, _ = w.Write([]byte("14.20.0.0/25\n"))
-			case "gx":
-				// e.g. 14.20.0.128/25 -> collapses with gd into 14.20.0.0/24!
-				_, _ = w.Write([]byte(gxCIDR + "\n"))
-			case "hb":
-				_, _ = w.Write([]byte("27.16.0.0/24\n"))
-			default:
-				_, _ = w.Write([]byte(fmt.Sprintf("100.%d.0.0/24\n", prov.Index)))
-			}
+	for rel, content := range rawLists {
+		relPath, body := rel, content
+		mux.HandleFunc("/iplist/"+relPath, func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(body))
 		})
 	}
-	mux.HandleFunc("/cf-v4", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("173.245.48.0/20\n"))
-	})
-	mux.HandleFunc("/cf-v6", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("2400:cb00::/32\n"))
-	})
 
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
 	return UpstreamSources{
-		SetipScriptURL: srv.URL + "/setip.sh",
-		SetipSHA256URL: srv.URL + "/setip.sh.sha256",
+		ReleaseBaseURL: srv.URL + "/rel",
 		IPListBaseURL:  srv.URL + "/iplist",
-		CFIPv4URL:      srv.URL + "/cf-v4",
-		CFIPv6URL:      srv.URL + "/cf-v6",
 	}
 }
 
@@ -247,8 +279,7 @@ func decodeWrappedScript(cmd string) string {
 	return string(raw)
 }
 
-func decodeEmbeddedGeoipConf(script string) string {
-	// Look for: printf '%s' '<b64>' | base64 -d > "$TMP_CONF"
+func decodeEmbeddedConfigTOML(script string) string {
 	const marker = "printf '%s' '"
 	idx := strings.Index(script, marker)
 	if idx < 0 {
@@ -303,80 +334,70 @@ func setipTestTempDir(t *testing.T) string {
 	return dir
 }
 
-func TestRefreshLocalListsComboRebuildAndLocalVsServerApply(t *testing.T) {
+func TestV3SignedListsELFBundleAndLocalVsServerApply(t *testing.T) {
+	if LatestKnownSetipVersion != "3.0.1" {
+		t.Fatalf("expected LatestKnownSetipVersion == 3.0.1, got %q", LatestKnownSetipVersion)
+	}
 	proxyCfg, proxyHits := startForwardHTTPProxy(t)
-	sources1 := startMockSetipUpstream(t, "14.20.0.128/25")
+	sources1 := startMockSetipV3Upstream(t, "14.20.0.128/25", "3.0.1")
 	cacheDir := setipTestTempDir(t)
 
 	combos := []models.SetipComboPreset{
-		{
-			ID:       "c1",
-			Name:     "两广",
-			Regions:  []string{"gd", "gx"},
-			ComboKey: "gd_gx",
-		},
-		{
-			ID:       "c2",
-			Name:     "旧组合",
-			Regions:  []string{"bj", "tj"},
-			ComboKey: "bj_tj",
-		},
+		{ID: "c1", Name: "两广", Regions: []string{"gd", "gx"}, ComboKey: "gd_gx"},
 	}
 
 	status, err := RefreshLocalListsFromSources(context.Background(), proxyCfg, cacheDir, combos, []string{"gd,gx,hb"}, sources1)
 	if err != nil {
 		t.Fatalf("RefreshLocalListsFromSources failed: %v", err)
 	}
-	if !status.Ready || status.FileCount < 36 || status.ComboCount != 3 || status.ScriptVersion != "2.1.2" || len(status.ScriptSHA256) != 64 {
+	if !status.Ready || status.FileCount != 36 || status.ScriptVersion != "3.0.1" || len(status.ScriptSHA256) != 64 {
 		t.Fatalf("unexpected cache status: %+v", status)
 	}
 	if proxyHits.Load() < 38 {
 		t.Fatalf("expected all downloads to go through App Proxy, got %d hits", proxyHits.Load())
 	}
 
-	// Verify gd (14.20.0.0/25) + gx (14.20.0.128/25) collapsed cleanly into 14.20.0.0/24!
-	gdGxRaw, err := os.ReadFile(filepath.Join(cacheDir, "combos", "gd_gx.txt"))
-	if err != nil {
-		t.Fatalf("read gd_gx.txt: %v", err)
+	// Verify raw bytes (including # comment) were preserved verbatim so manifest.json SHA-256 matches!
+	chinaRaw, err := os.ReadFile(filepath.Join(cacheDir, "raw", "china.txt"))
+	if err != nil || !strings.HasPrefix(string(chinaRaw), "# raw header comment\n") {
+		t.Fatalf("expected verbatim raw china.txt bytes preserved for manifest SHA-256, got %q (err=%v)", string(chinaRaw), err)
 	}
-	if strings.TrimSpace(string(gdGxRaw)) != "14.20.0.0/24" {
-		t.Fatalf("expected collapsed 14.20.0.0/24 in gd_gx.txt, got %q", string(gdGxRaw))
-	}
-
-	// Verify active multi-region rule gd_gx_hb.txt was also generated!
-	gdGxHbRaw, err := os.ReadFile(filepath.Join(cacheDir, "combos", "gd_gx_hb.txt"))
-	if err != nil {
-		t.Fatalf("read gd_gx_hb.txt: %v", err)
-	}
-	if strings.TrimSpace(string(gdGxHbRaw)) != "14.20.0.0/24\n27.16.0.0/24" {
-		t.Fatalf("unexpected gd_gx_hb.txt: %q", string(gdGxHbRaw))
+	if _, err := os.Stat(filepath.Join(cacheDir, "raw", "manifest.json.sig")); err != nil {
+		t.Fatalf("expected manifest.json.sig cached: %v", err)
 	}
 
-	// Now update upstream gx CIDR AND remove bj_tj combo -> verify Local Mode ApplyConfig regenerates combos,
-	// removes stale bj_tj.txt, pushes tar.gz bundle via stdin, and enforces ENABLE_CRON="no" + PF_DNS_CRON="no"!
-	sources2 := startMockSetipUpstream(t, "14.21.0.0/24")
-	keptCombos := combos[:1] // only gd_gx
-
+	// Local mode apply targeting arm64 server: must download arm64 ELF, push signed tar.gz, write config.toml (cron=false),
+	// run `setip apply --cache` (without --force), and run `setip confirm --json`.
 	var pushedTar []byte
-	var writtenLocalConf string
-	var sawLocalApplyCache bool
+	var writtenLocalTOML string
+	var sawApplyCache, sawConfirm bool
 
 	mockExec := &mockSessionExecutor{
 		handler: func(cmd string, stdin []byte) ([]byte, error) {
+			if strings.TrimSpace(cmd) == "uname -m" {
+				return []byte("aarch64\n"), nil
+			}
 			script := decodeWrappedScript(cmd)
 			if len(stdin) > 0 && strings.Contains(script, "tar -xzf -") {
 				pushedTar = stdin
 			}
-			if strings.Contains(script, "setip apply --cache --force") {
-				sawLocalApplyCache = true
-				writtenLocalConf = decodeEmbeddedGeoipConf(script)
+			if strings.Contains(script, "/usr/local/bin/setip apply --cache") {
+				sawApplyCache = true
+				if strings.Contains(script, "--force") {
+					t.Fatalf("ApplyConfig local mode must NOT pass --force so SSH watchdog remains active:\n%s", script)
+				}
+				writtenLocalTOML = decodeEmbeddedConfigTOML(script)
+			}
+			if strings.Contains(script, "/usr/local/bin/setip confirm --json") {
+				sawConfirm = true
+				return []byte(`{"ok":true}`), nil
 			}
 			return []byte("OK\n"), nil
 		},
 	}
 
 	localCfg := models.SetipServerConfig{
-		ServerID: "srv-local-1",
+		ServerID: "srv-v3-arm64",
 		Mode:     models.SetipModeLocal,
 		Rules: []models.SetipRuleSpec{
 			{Ports: "8080 8443", Regions: "广东,广西,湖北", Enabled: true},
@@ -387,259 +408,104 @@ func TestRefreshLocalListsComboRebuildAndLocalVsServerApply(t *testing.T) {
 		WhitelistV4: "1.1.1.1/32",
 		EnableNPM:   true,
 		NPMGroups:   []string{"south_group|gd,gx"},
-		NPMCFRealIP: true,
 	}
 
-	appliedLocal, err := ApplyConfigWithSources(context.Background(), mockExec, "sess-1", proxyCfg, cacheDir, localCfg, keptCombos, sources2)
+	appliedLocal, err := ApplyConfigWithSources(context.Background(), mockExec, "sess-arm", proxyCfg, cacheDir, localCfg, combos, sources1)
 	if err != nil {
 		t.Fatalf("ApplyConfigWithSources (local) failed: %v", err)
 	}
-	if !sawLocalApplyCache || appliedLocal.LastPushedListAt == "" || appliedLocal.LastAppliedAt == "" || appliedLocal.LastPushedScriptVersion != "2.1.2" {
-		t.Fatalf("expected local cache apply + timestamps + LastPushedScriptVersion=2.1.2, got %+v", appliedLocal)
+	if !sawApplyCache || !sawConfirm || appliedLocal.LastPushedScriptVersion != "3.0.1" {
+		t.Fatalf("expected apply+confirm+3.0.1, got apply=%v confirm=%v cfg=%+v", sawApplyCache, sawConfirm, appliedLocal)
 	}
 
-	// Stale bj_tj.txt must be deleted locally and absent from pushed tar.gz!
-	if _, err := os.Stat(filepath.Join(cacheDir, "combos", "bj_tj.txt")); !os.IsNotExist(err) {
-		t.Fatal("expected stale combo file bj_tj.txt to be cleaned up")
-	}
 	tarEntries := readTarGzEntries(t, pushedTar)
-	if _, exists := tarEntries["cache/combos/bj_tj.txt"]; exists {
-		t.Fatal("expected stale bj_tj.txt absent from pushed tar.gz")
+	if !strings.HasPrefix(tarEntries["setip"], "\x7fELF") || !strings.Contains(tarEntries["setip"], "arm64") {
+		t.Fatalf("expected arm64 ELF binary in pushed tar.gz")
 	}
-	if gotCombo := strings.TrimSpace(tarEntries["cache/combos/gd_gx.txt"]); gotCombo != "14.20.0.0/25\n14.21.0.0/24" {
-		t.Fatalf("expected refreshed gd_gx.txt in tar.gz, got %q", gotCombo)
+	if tarEntries["cache/manifest.json"] == "" || tarEntries["cache/manifest.json.sig"] == "" || tarEntries["cache/china.txt"] != string(chinaRaw) {
+		t.Fatalf("expected signed manifest + exact raw lists in tar.gz")
 	}
-	if tarEntries["setip.sh"] == "" || tarEntries["cache/china.txt"] == "" || tarEntries["cache/450000.txt"] == "" || tarEntries["cache/.gssh_pushed_at"] == "" || strings.TrimSpace(tarEntries["cache/.gssh_setip_ver"]) != "2.1.2" {
-		t.Fatalf("missing required files or .gssh_setip_ver in pushed tar.gz bundle: ver=%q", tarEntries["cache/.gssh_setip_ver"])
+	if _, hasCombos := tarEntries["cache/combos/gd_gx.txt"]; hasCombos {
+		t.Fatalf("combos/*.txt should not be packed into v3 cache bundle")
+	}
+	if !strings.Contains(writtenLocalTOML, "schema_version = 3") ||
+		!strings.Contains(writtenLocalTOML, "enabled = false") ||
+		!strings.Contains(writtenLocalTOML, `regions = ["gd", "gx", "hb"]`) ||
+		!strings.Contains(writtenLocalTOML, `ports = ["8080", "8443"]`) ||
+		!strings.Contains(writtenLocalTOML, `name = "south_group"`) {
+		t.Fatalf("unexpected v3 config.toml:\n%s", writtenLocalTOML)
 	}
 
-	// Verify ENABLE_CRON="no" and PF_DNS_CRON="no" in local mode geoip.conf!
-	if !strings.Contains(writtenLocalConf, `ENABLE_CRON="no"`) || !strings.Contains(writtenLocalConf, `PF_DNS_CRON="no"`) {
-		t.Fatalf("expected ENABLE_CRON=\"no\" and PF_DNS_CRON=\"no\" in local mode conf:\n%s", writtenLocalConf)
-	}
-	if !strings.Contains(writtenLocalConf, `"gd,gx,hb|8080 8443"`) || !strings.Contains(writtenLocalConf, `"gd,gx|south_group"`) {
-		t.Fatalf("expected firewall & NPM group rules in local mode conf:\n%s", writtenLocalConf)
-	}
-
-	// Test InspectRemote detecting NeedsListPush when localUpdatedAt > serverListUpdatedAt
+	// InspectRemote on v3 server parses status --json + config.toml
 	inspectExec := &mockSessionExecutor{
 		handler: func(cmd string, stdin []byte) ([]byte, error) {
-			out := "__GSSH_META__|1|2.0.0|0|38|2026-01-01T00:00:00Z\n" +
-				"__GSSH_FW_JSON_START__\n{\"enable_fw\":\"yes\",\"paused\":false,\"rules\":[{\"index\":1,\"ports\":\"8080 8443\",\"regions\":\"gd,gx,hb\",\"state\":\"on\"}]}\n__GSSH_FW_JSON_END__\n" +
-				"__GSSH_CONF_START__\n" + writtenLocalConf + "\n__GSSH_CONF_END__\n"
+			out := "__GSSH_META__|1|3.0.1|0|36|2026-01-01T00:00:00Z|x86_64|0|1|0|0|1\n" +
+				"__GSSH_STATUS_JSON_START__\n" +
+				`{"ok":true,"version":"3.0.1","applied_data_ts":"2026-01-01T00:00:00Z","modules":{"fw":{"enabled":true,"paused":false,"unconfirmed":false},"pf":{"enabled":true,"paused":false},"npm":{"enabled":true}},"fw_rules":[{"regions":["gd","gx","hb"],"ports":["8080","8443"],"enabled":true}],"pf_rules":[{"listen_port":"10080","target_host":"10.10.0.2","target_port":"80","proto":"both","label":"pf_10080","enabled":true}],"npm_groups":[{"name":"south_group","regions":["gd","gx"],"enabled":true}]}` + "\n" +
+				"__GSSH_STATUS_JSON_END__\n" +
+				"__GSSH_TOML_START__\n" + writtenLocalTOML + "\n__GSSH_TOML_END__\n" +
+				"__GSSH_CONF_START__\n\n__GSSH_CONF_END__\n"
 			return []byte(out), nil
 		},
 	}
-	curStatus := GetCacheStatus(cacheDir, keptCombos)
+	curStatus := GetCacheStatus(cacheDir, combos)
 	inspected, err := InspectRemote(context.Background(), inspectExec, "sess-1", appliedLocal, curStatus)
 	if err != nil {
 		t.Fatalf("InspectRemote failed: %v", err)
 	}
-	if !inspected.Installed || inspected.Version != "2.0.0" || inspected.LocalScriptVersion != "2.1.2" || !inspected.NeedsScriptUpgrade || !inspected.NeedsListPush || inspected.EnableCron {
-		t.Fatalf("unexpected InspectRemote result: %+v", inspected)
+	if !inspected.Installed || inspected.LegacyDetected || inspected.Version != "3.0.1" || inspected.Arch != "amd64" || len(inspected.Rules) != 1 || len(inspected.NPMGroups) != 1 {
+		t.Fatalf("unexpected v3 InspectRemote result: %+v", inspected)
 	}
 
-	// Now test Server Mode: sets ENABLE_CRON="yes" and runs `setip update --force`!
-	var writtenServerConf string
-	var sawServerUpdate bool
+	// Server mode: sets cron enabled=true and runs `setip update` + `setip confirm --json`
+	var writtenServerTOML string
+	var sawServerUpdate, sawServerConfirm bool
 	serverExec := &mockSessionExecutor{
 		handler: func(cmd string, stdin []byte) ([]byte, error) {
+			if strings.TrimSpace(cmd) == "uname -m" {
+				return []byte("x86_64\n"), nil
+			}
 			script := decodeWrappedScript(cmd)
-			if strings.Contains(script, "setip update --force") {
+			if strings.Contains(script, "/usr/local/bin/setip update") {
 				sawServerUpdate = true
-				writtenServerConf = decodeEmbeddedGeoipConf(script)
+				writtenServerTOML = decodeEmbeddedConfigTOML(script)
+			}
+			if strings.Contains(script, "/usr/local/bin/setip confirm --json") {
+				sawServerConfirm = true
+				return []byte(`{"ok":true}`), nil
 			}
 			return []byte("OK\n"), nil
 		},
 	}
 	serverCfg := localCfg
 	serverCfg.Mode = models.SetipModeServer
-	if _, err := ApplyConfigWithSources(context.Background(), serverExec, "sess-1", proxyCfg, cacheDir, serverCfg, keptCombos, sources2); err != nil {
+	if _, err := ApplyConfigWithSources(context.Background(), serverExec, "sess-srv", proxyCfg, cacheDir, serverCfg, combos, sources1); err != nil {
 		t.Fatalf("ApplyConfigWithSources (server) failed: %v", err)
 	}
-	if !sawServerUpdate || !strings.Contains(writtenServerConf, `ENABLE_CRON="yes"`) {
-		t.Fatalf("expected server mode ENABLE_CRON=\"yes\" and setip update --force, got saw=%v conf:\n%s", sawServerUpdate, writtenServerConf)
+	if !sawServerUpdate || !sawServerConfirm || !strings.Contains(writtenServerTOML, "[cron]\nenabled = true") {
+		t.Fatalf("expected server mode cron=true + update + confirm, got update=%v confirm=%v toml:\n%s", sawServerUpdate, sawServerConfirm, writtenServerTOML)
 	}
 }
 
-func TestV250SetipVersionParsingComparisonEnsureLatestAndPushListsMigration(t *testing.T) {
-	// 1. Version parsing & normalization & semver comparison
-	if got := ParseSetipScriptVersion([]byte("#!/usr/bin/env bash\n# comment\nSETIP_VERSION=\"2.1.0\"\n")); got != "2.1.0" {
-		t.Fatalf("ParseSetipScriptVersion got %q, want 2.1.0", got)
-	}
-	if got := NormalizeSetipVersion("setip v2.1.0\n"); got != "2.1.0" {
-		t.Fatalf("NormalizeSetipVersion got %q, want 2.1.0", got)
-	}
-	if !IsSetipVersionOutdated("", "2.1.0") || !IsSetipVersionOutdated("2.0.4", "2.1.0") || !IsSetipVersionOutdated("2.1.0-rc1", "2.1.0") {
-		t.Fatal("expected outdated=true for '', 2.0.4, and 2.1.0-rc1 vs 2.1.0")
-	}
-	if IsSetipVersionOutdated("2.1.0", "2.1.0") || IsSetipVersionOutdated("2.2.0", "2.1.0") || IsSetipVersionOutdated("2.0.0", "") {
-		t.Fatal("expected outdated=false for 2.1.0==2.1.0, 2.2.0>2.1.0, and empty targetVer")
-	}
-
-	// 2. Deterministic offline failure when custom source fails (must NOT fall back to external internet mirrors!)
-	deadSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "upstream down", http.StatusBadGateway)
-	}))
-	t.Cleanup(deadSrv.Close)
-	customFailSrc := UpstreamSources{
-		SetipScriptURL: deadSrv.URL + "/setip.sh",
-		SetipSHA256URL: deadSrv.URL + "/setip.sh.sha256",
-		IPListBaseURL:  deadSrv.URL + "/iplist",
-	}
-	if _, err := RefreshLocalListsWithSources(context.Background(), models.ProxyConfig{Type: models.ProxyNone}, setipTestTempDir(t), nil, nil, customFailSrc); err == nil {
-		t.Fatal("expected custom failing source to fail immediately without internet mirror fallback")
-	}
-
-	// 3. EnsureLatestSetipScript upgrades 2.0.4 -> 2.1.0 -> 2.2.0 and PushLatestListsOnly migrates legacy metowolf BASE_URL + backs up .setip.prev
-	cacheDir := setipTestTempDir(t)
-	src204 := startMockSetipUpstreamVersion(t, "14.20.0.128/25", "2.0.4")
-	st204, err := RefreshLocalListsWithSources(context.Background(), models.ProxyConfig{Type: models.ProxyNone}, cacheDir, nil, nil, src204)
-	if err != nil || st204.ScriptVersion != "2.0.4" {
-		t.Fatalf("seed 2.0.4 failed: st=%+v err=%v", st204, err)
-	}
-
-	// InspectRemote must enforce LatestKnownSetipVersion ("2.1.0") floor even if local cache still has 2.0.4!
-	floorExec := &mockSessionExecutor{
+func TestV3RejectsDirectApplyOnLegacyServerAndDetectsLegacyInInspect(t *testing.T) {
+	legacyExec := &mockSessionExecutor{
 		handler: func(cmd string, stdin []byte) ([]byte, error) {
-			return []byte("__GSSH_META__|1|2.0.4|0|38|" + st204.UpdatedAt + "\n"), nil
-		},
-	}
-	floorRes, err := InspectRemote(context.Background(), floorExec, "sess-floor", models.SetipServerConfig{Mode: models.SetipModeLocal}, st204)
-	if err != nil {
-		t.Fatalf("InspectRemote floor check failed: %v", err)
-	}
-	if !floorRes.NeedsScriptUpgrade || !floorRes.NeedsListPush || floorRes.LocalScriptVersion != LatestKnownSetipVersion {
-		t.Fatalf("expected LatestKnownSetipVersion floor to flag 2.0.4 server for upgrade, got %+v", floorRes)
-	}
-
-	src220 := startMockSetipUpstreamVersion(t, "14.20.0.128/25", "2.2.0")
-	ver, sha, updated, err := EnsureLatestSetipScript(context.Background(), models.ProxyConfig{Type: models.ProxyNone}, cacheDir, src220)
-	if err != nil || !updated || ver != "2.2.0" || len(sha) != 64 {
-		t.Fatalf("EnsureLatestSetipScript failed: ver=%q sha=%q updated=%v err=%v", ver, sha, updated, err)
-	}
-	// Second call with identical SHA must be a no-op (updated=false)
-	ver2, _, updated2, err := EnsureLatestSetipScript(context.Background(), models.ProxyConfig{Type: models.ProxyNone}, cacheDir, src220)
-	if err != nil || updated2 || ver2 != "2.2.0" {
-		t.Fatalf("expected second EnsureLatestSetipScript updated=false, got ver=%q updated=%v err=%v", ver2, updated2, err)
-	}
-
-	// PushLatestListsOnlyWithSources must backup /opt/geoip/.setip.prev, migrate metowolf BASE_URL, and record LastPushedScriptVersion="2.2.0"
-	var sawPrevBackup, sawBaseURLMigration bool
-	pushExec := &mockSessionExecutor{
-		handler: func(cmd string, stdin []byte) ([]byte, error) {
-			if strings.Contains(cmd, "cat /opt/geoip/geoip.conf") {
-				return []byte("BASE_URL=\"https://metowolf.github.io/iplist/data\"\nENABLE_CRON=\"yes\"\n"), nil
+			if strings.Contains(cmd, "LEGACY_CONF") && !strings.Contains(cmd, "__GSSH_META__") {
+				return []byte("LEGACY_CONF\n"), nil
 			}
-			script := decodeWrappedScript(cmd)
-			if strings.Contains(script, "/opt/geoip/.setip.prev") {
-				sawPrevBackup = true
-			}
-			if strings.Contains(script, "https://raw.githubusercontent.com/yellowdking/setip/ip-data") && strings.Contains(script, "metowolf") {
-				sawBaseURLMigration = true
-			}
-			return []byte("OK\n"), nil
-		},
-	}
-	pushedCfg, err := PushLatestListsOnlyWithSources(
-		context.Background(),
-		pushExec,
-		"sess-push",
-		models.ProxyConfig{Type: models.ProxyNone},
-		cacheDir,
-		models.SetipServerConfig{ServerID: "srv-1", Mode: models.SetipModeLocal},
-		nil,
-		src220,
-	)
-	if err != nil {
-		t.Fatalf("PushLatestListsOnlyWithSources failed: %v", err)
-	}
-	if !sawPrevBackup || !sawBaseURLMigration || pushedCfg.LastPushedScriptVersion != "2.2.0" {
-		t.Fatalf("expected .setip.prev backup, BASE_URL migration, and LastPushedScriptVersion=2.2.0; got backup=%v mig=%v cfg=%+v",
-			sawPrevBackup, sawBaseURLMigration, pushedCfg)
-	}
-}
-
-func TestV254SetipV212DisjointListUpgradeHKLeakPurgeAndNPMToggleRoundtrip(t *testing.T) {
-	if LatestKnownSetipVersion != "2.1.2" {
-		t.Fatalf("expected LatestKnownSetipVersion == 2.1.2, got %q", LatestKnownSetipVersion)
-	}
-	if !IsSetipVersionOutdated("2.1.1", LatestKnownSetipVersion) || IsSetipVersionOutdated("2.1.2", LatestKnownSetipVersion) {
-		t.Fatal("expected 2.1.1 outdated vs 2.1.2")
-	}
-
-	// 1. Seed a 2.1.1 cache containing leaked HK cloud CIDR (43.137.0.0/16) -> simulate EnsureLatestSetipScript
-	// upgrading ONLY setip.sh to 2.1.2 -> verify CacheListsNeedUpgrade stays true AND ApplyConfig performs a full
-	// 36-file + combo list refresh that purges 43.137.0.0/16 while preserving cellular 223.104.79.0/24!
-	cacheDir := setipTestTempDir(t)
-	combos := []models.SetipComboPreset{{ID: "c1", Name: "两广", Regions: []string{"gd", "gx"}, ComboKey: "gd_gx"}}
-	src211 := startMockSetipUpstreamVersion(t, "43.137.0.0/16", "2.1.1")
-	st211, err := RefreshLocalListsWithSources(context.Background(), models.ProxyConfig{Type: models.ProxyNone}, cacheDir, combos, nil, src211)
-	if err != nil || st211.ScriptVersion != "2.1.1" {
-		t.Fatalf("seed 2.1.1 failed: %+v err=%v", st211, err)
-	}
-	if !CacheListsNeedUpgrade(cacheDir) {
-		t.Fatal("expected CacheListsNeedUpgrade=true for 2.1.1 lists so HK-leaked lists are refreshed")
-	}
-
-	src212 := startMockSetipUpstreamVersion(t, "223.104.79.0/24", "2.1.2")
-	ver, _, updated, err := EnsureLatestSetipScript(context.Background(), models.ProxyConfig{Type: models.ProxyNone}, cacheDir, src212)
-	if err != nil || !updated || ver != "2.1.2" {
-		t.Fatalf("EnsureLatestSetipScript 2.1.1->2.1.2 failed: ver=%q updated=%v err=%v", ver, updated, err)
-	}
-	// Even though setip.sh is now 2.1.2, raw/*.txt are still from 2.1.1 so CacheListsNeedUpgrade MUST remain true!
-	if !CacheListsNeedUpgrade(cacheDir) {
-		t.Fatal("expected CacheListsNeedUpgrade=true after script-only upgrade to 2.1.2")
-	}
-
-	var pushedTar []byte
-	var writtenConf string
-	exec := &mockSessionExecutor{
-		handler: func(cmd string, stdin []byte) ([]byte, error) {
-			if strings.Contains(cmd, "cat /opt/geoip/geoip.conf") {
-				return []byte("ENABLE_NPM=\"yes\"\nRULES=(\n    \"gd,gx|mobile_group|off\"\n)\n"), nil
-			}
-			script := decodeWrappedScript(cmd)
-			if len(stdin) > 0 && strings.Contains(script, "tar -xzf -") {
-				pushedTar = stdin
-			}
-			if strings.Contains(script, "setip apply --cache --force") {
-				writtenConf = decodeEmbeddedGeoipConf(script)
-			}
-			return []byte("OK\n"), nil
+			return []byte("__GSSH_META__|1|2.1.2|0|38|2026-01-01T00:00:00Z|x86_64|1|0|1|0|0\n__GSSH_STATUS_JSON_START__\n\n__GSSH_STATUS_JSON_END__\n__GSSH_TOML_START__\n\n__GSSH_TOML_END__\n__GSSH_CONF_START__\nENABLE_FW=\"yes\"\nRULES=(\n\"gx|443|on\"\n)\n__GSSH_CONF_END__\n"), nil
 		},
 	}
 
-	// Verify parseGeoipConf + buildGeoipConfText preserve toggled-off NPM custom group ("|off") losslessly
-	parsed := parseGeoipConf("ENABLE_NPM=\"yes\"\nRULES=(\n    \"gd,gx|mobile_group|off\"\n)\n")
-	if len(parsed.npmGroups) != 1 || parsed.npmGroups[0] != "mobile_group|gd,gx|off" {
-		t.Fatalf("expected toggled-off NPM group preserved as mobile_group|gd,gx|off, got %v", parsed.npmGroups)
+	insp, err := InspectRemote(context.Background(), legacyExec, "sess-leg", models.SetipServerConfig{ServerID: "srv-leg"}, models.SetipListCacheStatus{})
+	if err != nil {
+		t.Fatalf("InspectRemote failed: %v", err)
+	}
+	if !insp.LegacyDetected || !insp.NeedsScriptUpgrade || insp.Version != "2.1.2" || len(insp.Rules) != 1 {
+		t.Fatalf("expected LegacyDetected=true with 1 parsed rule, got %+v", insp)
 	}
 
-	cfg := models.SetipServerConfig{
-		ServerID:  "srv-212",
-		Mode:      models.SetipModeLocal,
-		EnableNPM: true,
-		NPMGroups: parsed.npmGroups,
-	}
-	applied, err := ApplyConfigWithSources(context.Background(), exec, "sess-212", models.ProxyConfig{Type: models.ProxyNone}, cacheDir, cfg, combos, src212)
-	if err != nil {
-		t.Fatalf("ApplyConfigWithSources 2.1.2 failed: %v", err)
-	}
-	if CacheListsNeedUpgrade(cacheDir) {
-		t.Fatal("expected CacheListsNeedUpgrade=false after full 2.1.2 list refresh")
-	}
-	if applied.LastPushedScriptVersion != "2.1.2" {
-		t.Fatalf("expected LastPushedScriptVersion=2.1.2, got %q", applied.LastPushedScriptVersion)
-	}
-	entries := readTarGzEntries(t, pushedTar)
-	if !strings.Contains(entries["cache/combos/gd_gx.txt"], "223.104.79.0/24") || strings.Contains(entries["cache/combos/gd_gx.txt"], "43.137.0.0/16") {
-		t.Fatalf("expected clean disjoint CIDR 223.104.79.0/24 without leaked HK 43.137.0.0/16 in gd_gx.txt, got %q", entries["cache/combos/gd_gx.txt"])
-	}
-	if !strings.Contains(writtenConf, `"gd,gx|mobile_group|off"`) {
-		t.Fatalf("expected toggled-off NPM group in geoip.conf, got:\n%s", writtenConf)
-	}
-	if !IsTimestampNewer("2026-12-08T14:30:26Z", "2026-12-08T11:31:58Z") {
-		t.Fatal("expected IsTimestampNewer true for v2.1.2 ip-data manifest timestamp over v2.1.1")
+	if _, err := ApplyConfigWithSources(context.Background(), legacyExec, "sess-leg", models.ProxyConfig{}, t.TempDir(), models.SetipServerConfig{ServerID: "srv-leg"}, nil, UpstreamSources{}); err == nil || !strings.Contains(err.Error(), "升级") {
+		t.Fatalf("expected ApplyConfig on legacy server to refuse with upgrade prompt, got: %v", err)
 	}
 }

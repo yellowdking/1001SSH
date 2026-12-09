@@ -158,121 +158,6 @@ jobs:
           name: GravitySSH-windows-amd64-v${{ steps.ver.outputs.version }}
           path: dist-release/*
 
-  build-macos:
-    runs-on: macos-latest
-    timeout-minutes: 25
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Setup Go
-        id: go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Read Version
-        id: ver
-        shell: bash
-        run: |
-          VER="$(tr -d '[:space:]' < VERSION)"
-          if [ -z "$VER" ]; then
-            echo "::error::VERSION file is empty."
-            exit 1
-          fi
-          if [[ "$GITHUB_REF" == refs/tags/v* && "${GITHUB_REF#refs/tags/v}" != "$VER" ]]; then
-            echo "::error::Tag ${GITHUB_REF} does not match VERSION ${VER}."
-            exit 1
-          fi
-          echo "version=$VER" >> "$GITHUB_OUTPUT"
-
-      - name: Check Version Consistency
-        run: python3 scripts/sync_version.py --check
-
-      - name: Install Frontend Dependencies
-        working-directory: frontend
-        run: npm install --no-audit --no-fund
-
-      - name: Run Frontend Unit Tests
-        working-directory: frontend
-        run: npm test
-
-      - name: Build Frontend (TypeScript + Vite)
-        working-directory: frontend
-        run: npm run build
-
-      - name: Go Vet & Unit Tests (macOS)
-        run: |
-          go vet ./...
-          go test -count=1 ./...
-          go test -race -count=1 .
-
-      - name: Core Go Vet & Unit Tests (macOS)
-        working-directory: core
-        shell: bash
-        run: |
-          set -o pipefail
-          go vet ./...
-          if ! go test -count=1 ./... 2>&1 | tee /tmp/core-test.log; then
-            grep -E '(--- FAIL:|FAIL[[:space:]]+github|WARNING: DATA RACE|\.go:[0-9]+:)' /tmp/core-test.log | head -n 40 | while IFS= read -r line; do
-              echo "::error::${line}"
-            done
-            exit 1
-          fi
-
-      - name: Cache Wails CLI
-        uses: actions/cache@v4
-        with:
-          path: ~/go/bin
-          key: ${{ runner.os }}-wails-v2.17.1-${{ steps.go.outputs.go-version }}
-
-      - name: Install Wails v2 CLI
-        shell: bash
-        run: |
-          GOBIN_DIR="$(go env GOPATH)/bin"
-          echo "$GOBIN_DIR" >> "$GITHUB_PATH"
-          if [ ! -x "$GOBIN_DIR/wails" ]; then
-            go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
-          fi
-
-      - name: Generate Retina Application Icon
-        run: python3 scripts/gen_icons.py
-
-      - name: Build Universal macOS App & DMG
-        shell: bash
-        env:
-          VER: ${{ steps.ver.outputs.version }}
-        run: |
-          wails build -platform darwin/universal -clean -s -skipbindings -trimpath -ldflags "-s -w -X main.AppVersion=$VER"
-          lipo -archs build/bin/GravitySSH.app/Contents/MacOS/GravitySSH
-          xattr -cr build/bin/GravitySSH.app
-          codesign --force --deep --sign - build/bin/GravitySSH.app
-          codesign --verify --deep --strict build/bin/GravitySSH.app
-
-          rm -rf dmg-root dist-macos
-          mkdir -p dmg-root dist-macos
-          cp -R build/bin/GravitySSH.app dmg-root/
-          ln -s /Applications dmg-root/Applications
-          if ! hdiutil create -volname "GravitySSH" -srcfolder dmg-root -ov -format UDZO "dist-macos/GravitySSH-v${VER}-darwin-universal.dmg"; then
-            sleep 2
-            hdiutil create -volname "GravitySSH" -srcfolder dmg-root -ov -format UDZO "dist-macos/GravitySSH-v${VER}-darwin-universal.dmg"
-          fi
-          ls -lh dist-macos
-
-      - name: Upload macOS Build Artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: GravitySSH-darwin-universal-v${{ steps.ver.outputs.version }}
-          path: dist-macos/*
-
   test-race:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -307,7 +192,7 @@ jobs:
           fi
 
   release:
-    needs: [test-and-build, build-macos, test-race]
+    needs: [test-and-build, test-race]
     if: >-
       (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
@@ -347,13 +232,6 @@ jobs:
           name: GravitySSH-windows-amd64-v${{ needs.test-and-build.outputs.version }}
           path: dist-release
 
-      - name: Download macOS Build Artifacts
-        if: steps.check.outputs.publish == 'true'
-        uses: actions/download-artifact@v4
-        with:
-          name: GravitySSH-darwin-universal-v${{ needs.test-and-build.outputs.version }}
-          path: dist-release
-
       - name: Generate Unified SHA256 Checksums
         if: steps.check.outputs.publish == 'true'
         shell: bash
@@ -365,7 +243,6 @@ jobs:
           sha256sum \
             "GravitySSH-v${VER}-windows-amd64.exe" \
             "GravitySSH-v${VER}-windows-amd64-portable.zip" \
-            "GravitySSH-v${VER}-darwin-universal.dmg" \
             > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
@@ -383,9 +260,7 @@ jobs:
             ## GravitySSH ${{ needs.test-and-build.outputs.tag }}
 
             - **Windows (x64)**：`GravitySSH-${{ needs.test-and-build.outputs.tag }}-windows-amd64.exe` · `GravitySSH-${{ needs.test-and-build.outputs.tag }}-windows-amd64-portable.zip`
-            - **macOS (Apple Silicon & Intel Universal)**：`GravitySSH-${{ needs.test-and-build.outputs.tag }}-darwin-universal.dmg`（拖入 `Applications` 即可使用；首次启动若遇系统拦截可执行 `xattr -cr /Applications/GravitySSH.app`）
           files: |
             dist-release/GravitySSH-v${{ needs.test-and-build.outputs.version }}-windows-amd64.exe
             dist-release/GravitySSH-v${{ needs.test-and-build.outputs.version }}-windows-amd64-portable.zip
-            dist-release/GravitySSH-v${{ needs.test-and-build.outputs.version }}-darwin-universal.dmg
             dist-release/SHA256SUMS.txt
