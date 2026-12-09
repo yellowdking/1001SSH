@@ -91,6 +91,7 @@ PF_RULES=(
 
 	var (
 		sawCleanup         bool
+		cleanupScriptBody  string
 		sawBundleInstall   bool
 		replayScript       string
 		sawSafeApply       bool
@@ -110,6 +111,7 @@ PF_RULES=(
 			script := decodeWrappedScript(cmd)
 			if strings.Contains(script, "rm -rf /opt/geoip") && strings.Contains(script, "nft delete table inet setip_geoip") {
 				sawCleanup = true
+				cleanupScriptBody = script
 				return []byte("OK\n"), nil
 			}
 			if len(stdin) > 0 && strings.Contains(script, "tar -xzf -") {
@@ -157,6 +159,12 @@ PF_RULES=(
 	if !sawCleanup || !sawBundleInstall || !sawSafeApply || !sawStatusCheck || !sawConfirm {
 		t.Fatalf("missing upgrade phase: cleanup=%v install=%v apply=%v status=%v confirm=%v",
 			sawCleanup, sawBundleInstall, sawSafeApply, sawStatusCheck, sawConfirm)
+	}
+	if !strings.Contains(cleanupScriptBody, `"$bin" -D $DEL_ARGS`) || strings.Contains(cleanupScriptBody, `#-A /-D `) {
+		t.Fatalf("cleanup script must use POSIX -D deletion, got:\n%s", cleanupScriptBody)
+	}
+	if !strings.Contains(cleanupScriptBody, `--remove-rule ipv4 filter FORWARD 0 -m connmark`) || strings.Contains(cleanupScriptBody, `--remove-rules ipv4 filter FORWARD`) {
+		t.Fatalf("cleanup script must only remove setip connmark rule from firewalld, got:\n%s", cleanupScriptBody)
 	}
 	if res.OldVersion != "2.1.2" || res.NewVersion != "3.0.1" || res.FWRulesMigrated != 2 || res.PFRulesMigrated != 1 || res.NPMGroupsMigrated != 1 {
 		t.Fatalf("unexpected upgrade result counts: %+v", res)

@@ -347,8 +347,9 @@ for bin in iptables iptables-nft iptables-legacy ip6tables; do
     while "$bin" -S "$ch" 2>/dev/null | grep -qE 'SETIP_GEOIP|GEOIP_FILTER|setip-forward'; do
       RULE_LINE="$("$bin" -S "$ch" 2>/dev/null | grep -E 'SETIP_GEOIP|GEOIP_FILTER|setip-forward' | head -n 1)"
       [ -n "$RULE_LINE" ] || break
+      DEL_ARGS="$(printf '%s' "${RULE_LINE#-A }" | sed 's/"//g')"
       # shellcheck disable=SC2086
-      "$bin" ${RULE_LINE#-A /-D } 2>/dev/null || break
+      "$bin" -D $DEL_ARGS 2>/dev/null || break
     done
   done
   for custom_ch in SETIP_GEOIP GEOIP_FILTER; do
@@ -357,8 +358,8 @@ for bin in iptables iptables-nft iptables-legacy ip6tables; do
   done
 done
 if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
-  firewall-cmd --direct --remove-rules ipv4 filter FORWARD 2>/dev/null || true
-  firewall-cmd --permanent --direct --remove-rules ipv4 filter FORWARD 2>/dev/null || true
+  firewall-cmd --direct --remove-rule ipv4 filter FORWARD 0 -m connmark --mark 0x5e710000/0xffff0000 -m comment --comment setip-forward -j ACCEPT 2>/dev/null || true
+  firewall-cmd --permanent --direct --remove-rule ipv4 filter FORWARD 0 -m connmark --mark 0x5e710000/0xffff0000 -m comment --comment setip-forward -j ACCEPT 2>/dev/null || true
 fi
 if command -v ipset >/dev/null 2>&1; then
   for sname in $(ipset list -n 2>/dev/null | grep -E '^(setip_|geoip_)' || true); do
