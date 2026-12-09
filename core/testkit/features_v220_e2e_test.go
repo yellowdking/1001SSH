@@ -172,11 +172,25 @@ func TestV220TunnelsLocalRemoteDynamicAndAutoStart(t *testing.T) {
 		t.Fatalf("unexpected remote tunnel body: %q", string(rBody))
 	}
 
-	// Verify byte counters & stop/delete
+	// Verify byte counters & stop/delete (poll briefly for remote io.Copy goroutine to flush atomic counters)
 	var list []models.TunnelView
-	mustCall(t, eng, "listTunnels", map[string]any{"serverId": srv.ID}, &list)
-	if len(list) != 3 {
-		t.Fatalf("expected 3 tunnels, got %d", len(list))
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		mustCall(t, eng, "listTunnels", map[string]any{"serverId": srv.ID}, &list)
+		if len(list) != 3 {
+			t.Fatalf("expected 3 tunnels, got %d", len(list))
+		}
+		allReady := true
+		for _, tv := range list {
+			if tv.Status != "running" || tv.BytesTx <= 0 || tv.BytesRx <= 0 {
+				allReady = false
+				break
+			}
+		}
+		if allReady || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
 	}
 	for _, tv := range list {
 		if tv.Status != "running" || tv.BytesTx <= 0 || tv.BytesRx <= 0 {
