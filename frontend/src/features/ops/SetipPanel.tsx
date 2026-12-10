@@ -81,13 +81,27 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
           const remote = await api.setipInspect(sessionId, serverId)
           if (mountedRef.current && remote) {
             setInspectRes(remote)
-            if (remote.rules && remote.rules.length > 0 && nextCfg.rules.length === 0) {
+            if (
+              (remote.rules && remote.rules.length > 0) ||
+              (remote.forwards && remote.forwards.length > 0) ||
+              (remote.npmGroups && remote.npmGroups.length > 0)
+            ) {
+              const emptyLocalRules = nextCfg.rules.length === 0
               nextCfg = {
                 ...nextCfg,
-                mode: remote.mode === 'server' ? 'server' : nextCfg.mode,
-                rules: remote.rules,
-                whitelistV4: remote.whitelistV4 || nextCfg.whitelistV4,
-                enableNpm: remote.enableNpm ?? nextCfg.enableNpm,
+                mode: emptyLocalRules && remote.mode === 'server' ? 'server' : nextCfg.mode,
+                rules: emptyLocalRules && remote.rules && remote.rules.length > 0 ? remote.rules : nextCfg.rules,
+                forwards:
+                  (!nextCfg.forwards || nextCfg.forwards.length === 0) && remote.forwards && remote.forwards.length > 0
+                    ? remote.forwards
+                    : nextCfg.forwards,
+                npmGroups:
+                  (!nextCfg.npmGroups || nextCfg.npmGroups.length === 0) && remote.npmGroups && remote.npmGroups.length > 0
+                    ? remote.npmGroups
+                    : nextCfg.npmGroups,
+                whitelistV4: nextCfg.whitelistV4 || remote.whitelistV4 || '',
+                whitelistV6: nextCfg.whitelistV6 || remote.whitelistV6 || '',
+                enableNpm: emptyLocalRules ? (remote.enableNpm ?? nextCfg.enableNpm) : nextCfg.enableNpm,
                 npmCfRealIp: remote.npmCfRealIp ?? nextCfg.npmCfRealIp,
               }
             }

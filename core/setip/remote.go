@@ -1318,13 +1318,24 @@ func parseNPMGroupSpec(raw string) (groupName, regionsCSV, state string, err err
 	if len(parts) == 2 {
 		a := strings.TrimSpace(parts[0])
 		b := strings.TrimSpace(parts[1])
-		if toks, _, e := NormalizeRegionTokens(b); e == nil && (isReservedNPMGroupName(a) || !canParseAsRegions(a)) {
-			groupName = strings.TrimSuffix(a, ".conf")
-			regionsCSV = strings.Join(toks, ",")
-		} else if toks2, _, e2 := NormalizeRegionTokens(a); e2 == nil {
-			groupName = strings.TrimSuffix(b, ".conf")
-			regionsCSV = strings.Join(toks2, ",")
-		} else {
+		aName := strings.TrimSuffix(a, ".conf")
+		bName := strings.TrimSuffix(b, ".conf")
+		toksB, _, errB := NormalizeRegionTokens(b)
+		toksA, _, errA := NormalizeRegionTokens(a)
+		aValidName := npmGroupRe.MatchString(aName)
+		bValidName := npmGroupRe.MatchString(bName)
+
+		switch {
+		case errB == nil && aValidName && (!bValidName || errA != nil || isReservedNPMGroupName(aName) || strings.Contains(b, ",") || strings.Contains(aName, "_")):
+			groupName = aName
+			regionsCSV = strings.Join(toksB, ",")
+		case errA == nil && bValidName:
+			groupName = bName
+			regionsCSV = strings.Join(toksA, ",")
+		case errB == nil && aValidName:
+			groupName = aName
+			regionsCSV = strings.Join(toksB, ",")
+		default:
 			return "", "", "", fmt.Errorf("NPM 自定义组格式无效: %s", raw)
 		}
 	} else if len(parts) == 1 {
@@ -1349,11 +1360,6 @@ func parseNPMGroupSpec(raw string) (groupName, regionsCSV, state string, err err
 		}
 	}
 	return groupName, regionsCSV, state, nil
-}
-
-func canParseAsRegions(s string) bool {
-	_, _, err := NormalizeRegionTokens(s)
-	return err == nil
 }
 
 func collectActiveRuleRegions(cfg models.SetipServerConfig) []string {

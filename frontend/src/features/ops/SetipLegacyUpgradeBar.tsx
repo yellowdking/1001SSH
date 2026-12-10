@@ -31,11 +31,15 @@ export const SetipLegacyUpgradeBar: React.FC<Props> = ({
   const [mode, setMode] = useState<SetipRunMode>(inspectRes.mode === 'server' ? 'server' : 'local')
   const [running, setRunning] = useState(false)
   const [progress, setProgress] = useState<SetipLegacyUpgradeProgressEvent | null>(null)
+  const [errorText, setErrorText] = useState('')
 
   useEffect(() => {
     const unsub = api.onEvent<SetipLegacyUpgradeProgressEvent>('setip:legacy-upgrade-progress', (ev) => {
       if (!ev || ev.sessionId !== sessionId) return
       setProgress(ev)
+      if (ev.error) {
+        setErrorText(ev.error)
+      }
     })
     return () => unsub()
   }, [sessionId])
@@ -48,6 +52,7 @@ export const SetipLegacyUpgradeBar: React.FC<Props> = ({
       return
     }
     setExpanded(true)
+    setErrorText('')
     if (!sessionId || loadingPlan) return
     setLoadingPlan(true)
     try {
@@ -57,7 +62,9 @@ export const SetipLegacyUpgradeBar: React.FC<Props> = ({
         setMode(p.mode)
       }
     } catch (err) {
-      onToast(errMsg(err), 'error')
+      const msg = errMsg(err)
+      setErrorText(msg)
+      onToast(msg, 'error')
     } finally {
       setLoadingPlan(false)
     }
@@ -66,6 +73,7 @@ export const SetipLegacyUpgradeBar: React.FC<Props> = ({
   const handleStartUpgrade = async () => {
     if (!sessionId || running) return
     setRunning(true)
+    setErrorText('')
     setProgress({
       sessionId,
       serverId,
@@ -80,7 +88,9 @@ export const SetipLegacyUpgradeBar: React.FC<Props> = ({
       setExpanded(false)
       await onUpgraded()
     } catch (err) {
-      onToast(errMsg(err), 'error')
+      const msg = errMsg(err)
+      setErrorText(msg)
+      onToast(msg, 'error')
     } finally {
       setRunning(false)
     }
@@ -177,6 +187,12 @@ export const SetipLegacyUpgradeBar: React.FC<Props> = ({
                       style={{ width: `${Math.min(100, Math.max(5, progress.percent))}%` }}
                     />
                   </div>
+                </div>
+              )}
+
+              {errorText && (
+                <div className="rounded-lg bg-rose-500/15 border border-rose-500/40 px-2.5 py-1.5 text-[11px] text-rose-200 break-all">
+                  {errorText}
                 </div>
               )}
             </>

@@ -26,7 +26,7 @@ func (a *App) SetipPreviewLegacyUpgrade(sessionID, serverID string) (models.Seti
 			Rules:    []models.SetipRuleSpec{},
 		}
 	}
-	return setip.PreviewLegacyUpgrade(a.bgContext(), sshMgr, sid, savedCfg)
+	return setip.PreviewLegacyUpgradeWithCache(a.bgContext(), sshMgr, sid, a.setipCacheDir(), savedCfg)
 }
 
 func (a *App) SetipRunLegacyUpgrade(sessionID, serverID, mode string) (models.SetipLegacyUpgradeResult, error) {

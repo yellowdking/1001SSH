@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -27,7 +28,44 @@ func shellSingleQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
 }
 
-func probeLegacyRemoteSnapshot(ctx context.Context, exec SessionExecutor, sessionID string) (arch, oldVer string, hasBin, hasConf bool, rawConf, sshPorts string, err error) {
+func pendingLegacyBackupPath(cacheDir, serverID string) string {
+	if strings.TrimSpace(cacheDir) == "" {
+		return ""
+	}
+	return filepath.Join(cacheDir, "legacy-backups", "pending-"+sanitizeBackupID(serverID)+".json")
+}
+
+func loadPendingLegacySnapshot(cacheDir, serverID string) (legacySnapshotRecord, bool) {
+	p := pendingLegacyBackupPath(cacheDir, serverID)
+	if p == "" {
+		return legacySnapshotRecord{}, false
+	}
+	fi, err := os.Lstat(p)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() == 0 {
+		return legacySnapshotRecord{}, false
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return legacySnapshotRecord{}, false
+	}
+	var rec legacySnapshotRecord
+	if json.Unmarshal(raw, &rec) != nil {
+		return legacySnapshotRecord{}, false
+	}
+	if strings.TrimSpace(rec.RawConf) == "" && !rec.Plan.HasLegacyConf &&
+		len(rec.Plan.Rules) == 0 && len(rec.Plan.Forwards) == 0 && len(rec.Plan.NPMGroups) == 0 {
+		return legacySnapshotRecord{}, false
+	}
+	return rec, true
+}
+
+// HasPendingLegacyUpgrade reports whether an unfinished legacy->v3 migration snapshot exists locally.
+func HasPendingLegacyUpgrade(cacheDir, serverID string) bool {
+	_, ok := loadPendingLegacySnapshot(cacheDir, serverID)
+	return ok
+}
+
+func probeLegacyRemoteSnapshot(ctx context.Context, exec SessionExecutor, sessionID string) (arch, oldVer string, hasBin, hasConf, hasV3TOML bool, rawConf, sshPorts string, err error) {
 	probeScript := `
 run_ro() {
   if [ "$(id -u)" -eq 0 ]; then "$@"; elif command -v sudo >/dev/null 2>&1; then sudo -n "$@" 2>/dev/null || "$@"; else "$@"; fi
@@ -43,6 +81,10 @@ HAS_CONF=0
 if run_ro test -f /opt/geoip/geoip.conf 2>/dev/null; then
   HAS_CONF=1
 fi
+HAS_TOML=0
+if run_ro test -f /opt/geoip/config.toml 2>/dev/null; then
+  HAS_TOML=1
+fi
 SSH_PORTS=""
 if [ -n "${SSH_CONNECTION:-}" ]; then
   SSH_PORTS="$(printf '%s' "$SSH_CONNECTION" | awk '{print $4}')"
@@ -51,7 +93,7 @@ if [ -r /etc/ssh/sshd_config ]; then
   P_CFG="$(awk 'tolower($1)=="port" && $2 ~ /^[0-9]+$/ {print $2}' /etc/ssh/sshd_config 2>/dev/null | tr '\n' ' ')"
   SSH_PORTS="$SSH_PORTS $P_CFG"
 fi
-printf '__LEG_META__|%s|%s|%s|%s|%s\n' "$ARCH" "$OLD_VER" "$HAS_BIN" "$HAS_CONF" "$SSH_PORTS"
+printf '__LEG_META__|%s|%s|%s|%s|%s|%s\n' "$ARCH" "$OLD_VER" "$HAS_BIN" "$HAS_CONF" "$SSH_PORTS" "$HAS_TOML"
 printf '__LEG_CONF_START__\n'
 if [ "$HAS_CONF" -eq 1 ]; then
   run_ro cat /opt/geoip/geoip.conf 2>/dev/null || true
@@ -60,7 +102,7 @@ printf '\n__LEG_CONF_END__\n'
 `
 	outBytes, err := exec.ExecOnSession(ctx, sessionID, strings.TrimSpace(probeScript), nil, 20*time.Second)
 	if err != nil {
-		return "", "", false, false, "", "", fmt.Errorf("检查旧版 setip 状态失败: %w", err)
+		return "", "", false, false, false, "", "", fmt.Errorf("检查旧版 setip 状态失败: %w", err)
 	}
 	outText := strings.ReplaceAll(string(outBytes), "\r\n", "\n")
 	if idx := strings.Index(outText, "__LEG_META__|"); idx >= 0 {
@@ -73,9 +115,12 @@ printf '\n__LEG_CONF_END__\n'
 			hasConf = strings.TrimSpace(parts[4]) == "1"
 			sshPorts = strings.TrimSpace(parts[5])
 		}
+		if len(parts) >= 7 {
+			hasV3TOML = strings.TrimSpace(parts[6]) == "1"
+		}
 	}
 	rawConf = extractSection(outText, "__LEG_CONF_START__", "__LEG_CONF_END__")
-	return arch, oldVer, hasBin, hasConf, rawConf, sshPorts, nil
+	return arch, oldVer, hasBin, hasConf, hasV3TOML, rawConf, sshPorts, nil
 }
 
 func buildLegacyUpgradePlan(
@@ -103,13 +148,14 @@ func buildLegacyUpgradePlan(
 		plan.Forwards = append([]models.SetipPortForwardSpec(nil), conf.forwards...)
 		for _, g := range conf.npmGroups {
 			name, regs, st, gErr := parseNPMGroupSpec(g)
-			if gErr == nil {
-				plan.NPMGroups = append(plan.NPMGroups, models.SetipLegacyNPMGroup{
-					Name:    name,
-					Regions: regs,
-					Enabled: st != "off",
-				})
+			if gErr != nil {
+				return models.SetipLegacyUpgradePlan{}, parsedGeoipConf{}, fmt.Errorf("解析旧版 NPM 组 %q 失败: %w", g, gErr)
 			}
+			plan.NPMGroups = append(plan.NPMGroups, models.SetipLegacyNPMGroup{
+				Name:    name,
+				Regions: regs,
+				Enabled: st != "off",
+			})
 		}
 		plan.WhitelistV4 = conf.whitelistV4
 		plan.WhitelistV6 = conf.whitelistV6
@@ -129,13 +175,14 @@ func buildLegacyUpgradePlan(
 		plan.Forwards = append([]models.SetipPortForwardSpec(nil), savedCfg.Forwards...)
 		for _, g := range savedCfg.NPMGroups {
 			name, regs, st, gErr := parseNPMGroupSpec(g)
-			if gErr == nil {
-				plan.NPMGroups = append(plan.NPMGroups, models.SetipLegacyNPMGroup{
-					Name:    name,
-					Regions: regs,
-					Enabled: st != "off",
-				})
+			if gErr != nil {
+				return models.SetipLegacyUpgradePlan{}, parsedGeoipConf{}, fmt.Errorf("解析旧版 NPM 组 %q 失败: %w", g, gErr)
 			}
+			plan.NPMGroups = append(plan.NPMGroups, models.SetipLegacyNPMGroup{
+				Name:    name,
+				Regions: regs,
+				Enabled: st != "off",
+			})
 		}
 		plan.WhitelistV4 = savedCfg.WhitelistV4
 		plan.WhitelistV6 = savedCfg.WhitelistV6
@@ -197,6 +244,37 @@ func ruleCoversAnyPort(portSpec string, targets map[int]bool) bool {
 	return err == nil && targets[p]
 }
 
+func buildPlanFromPendingSnapshot(
+	snap legacySnapshotRecord,
+	savedCfg models.SetipServerConfig,
+	arch string,
+	hasBin bool,
+	sshPorts string,
+) (models.SetipLegacyUpgradePlan, parsedGeoipConf, error) {
+	if strings.TrimSpace(snap.RawConf) != "" {
+		return buildLegacyUpgradePlan(savedCfg, arch, snap.OldVersion, hasBin, true, snap.RawConf, sshPorts)
+	}
+	normArch, err := NormalizeLinuxArch(arch)
+	if err != nil {
+		return models.SetipLegacyUpgradePlan{}, parsedGeoipConf{}, err
+	}
+	plan := snap.Plan
+	plan.ServerID = savedCfg.ServerID
+	plan.TargetVersion = LatestKnownSetipVersion
+	plan.Arch = normArch
+	plan.HasLegacyBin = hasBin
+	if savedCfg.Mode == models.SetipModeLocal || savedCfg.Mode == models.SetipModeServer {
+		plan.Mode = savedCfg.Mode
+	}
+	if plan.Mode != models.SetipModeServer {
+		plan.Mode = models.SetipModeLocal
+	}
+	if plan.Rules == nil {
+		plan.Rules = []models.SetipRuleSpec{}
+	}
+	return plan, parsedGeoipConf{}, nil
+}
+
 // PreviewLegacyUpgrade inspects a legacy server and returns the recorded rules & migration plan without modifying the server.
 func PreviewLegacyUpgrade(
 	ctx context.Context,
@@ -204,12 +282,33 @@ func PreviewLegacyUpgrade(
 	sessionID string,
 	savedCfg models.SetipServerConfig,
 ) (models.SetipLegacyUpgradePlan, error) {
+	return PreviewLegacyUpgradeWithCache(ctx, exec, sessionID, "", savedCfg)
+}
+
+// PreviewLegacyUpgradeWithCache inspects a legacy server and falls back to any pending local upgrade snapshot if geoip.conf was already cleaned.
+func PreviewLegacyUpgradeWithCache(
+	ctx context.Context,
+	exec SessionExecutor,
+	sessionID string,
+	cacheDir string,
+	savedCfg models.SetipServerConfig,
+) (models.SetipLegacyUpgradePlan, error) {
 	if exec == nil {
 		return models.SetipLegacyUpgradePlan{}, errors.New("SSH 会话执行器未就绪")
 	}
-	arch, oldVer, hasBin, hasConf, rawConf, sshPorts, err := probeLegacyRemoteSnapshot(ctx, exec, sessionID)
+	arch, oldVer, hasBin, hasConf, _, rawConf, sshPorts, err := probeLegacyRemoteSnapshot(ctx, exec, sessionID)
 	if err != nil {
 		return models.SetipLegacyUpgradePlan{}, err
+	}
+	if !hasConf {
+		if snap, ok := loadPendingLegacySnapshot(cacheDir, savedCfg.ServerID); ok {
+			plan, _, pErr := buildPlanFromPendingSnapshot(snap, savedCfg, arch, hasBin, sshPorts)
+			if pErr != nil {
+				return models.SetipLegacyUpgradePlan{}, pErr
+			}
+			plan.Warnings = append([]string{"检测到未完成的上次升级，将从本地备份恢复旧版规则"}, plan.Warnings...)
+			return plan, nil
+		}
 	}
 	plan, _, err := buildLegacyUpgradePlan(savedCfg, arch, oldVer, hasBin, hasConf, rawConf, sshPorts)
 	return plan, err
@@ -264,9 +363,9 @@ func RunLegacyUpgradeWithSources(
 		}
 	}
 
-	// Stage 1: Snapshot legacy config + write local backup BEFORE any changes
+	// Stage 1: Snapshot legacy config (or resume pending snapshot) + write local backup BEFORE any changes
 	emit("snapshot", 10, "正在读取并备份旧版规则...", false, "")
-	arch, oldVer, hasBin, hasConf, rawConf, sshPorts, err := probeLegacyRemoteSnapshot(ctx, exec, sessionID)
+	arch, oldVer, hasBin, hasConf, hasV3TOML, rawConf, sshPorts, err := probeLegacyRemoteSnapshot(ctx, exec, sessionID)
 	if err != nil {
 		emit("error", 0, "读取旧版配置失败", true, err.Error())
 		return models.SetipLegacyUpgradeResult{}, err
@@ -274,27 +373,75 @@ func RunLegacyUpgradeWithSources(
 	if mode == models.SetipModeServer || mode == models.SetipModeLocal {
 		savedCfg.Mode = mode
 	}
-	plan, parsedLegacy, err := buildLegacyUpgradePlan(savedCfg, arch, oldVer, hasBin, hasConf, rawConf, sshPorts)
-	if err != nil {
-		emit("error", 0, "解析旧版配置失败", true, err.Error())
+
+	var (
+		plan               models.SetipLegacyUpgradePlan
+		parsedLegacy       parsedGeoipConf
+		backupPath         string
+		resumedFromPending bool
+	)
+	pendingPath := pendingLegacyBackupPath(cacheDir, savedCfg.ServerID)
+
+	if hasConf {
+		plan, parsedLegacy, err = buildLegacyUpgradePlan(savedCfg, arch, oldVer, hasBin, hasConf, rawConf, sshPorts)
+		if err != nil {
+			emit("error", 0, "解析旧版配置失败", true, err.Error())
+			return models.SetipLegacyUpgradeResult{}, err
+		}
+	} else if snap, hasPending := loadPendingLegacySnapshot(cacheDir, savedCfg.ServerID); hasPending {
+		resumedFromPending = true
+		if strings.TrimSpace(snap.RawConf) != "" {
+			rawConf = snap.RawConf
+		}
+		plan, parsedLegacy, err = buildPlanFromPendingSnapshot(snap, savedCfg, arch, hasBin, sshPorts)
+		if err != nil {
+			emit("error", 0, "恢复本地规则备份失败", true, err.Error())
+			return models.SetipLegacyUpgradeResult{}, err
+		}
+		backupPath = pendingPath
+	} else if (oldVer != "" && !isVersionMajorLessThan(oldVer, 3)) || hasV3TOML {
+		verDisplay := oldVer
+		if verDisplay == "" {
+			verDisplay = "3.x"
+		}
+		err = fmt.Errorf("服务器已是 setip v%s 且未检测到旧版配置或待恢复备份，已中止升级以避免清空现有规则", verDisplay)
+		emit("error", 0, "已中止重复升级", true, err.Error())
 		return models.SetipLegacyUpgradeResult{}, err
+	} else {
+		plan, parsedLegacy, err = buildLegacyUpgradePlan(savedCfg, arch, oldVer, hasBin, hasConf, rawConf, sshPorts)
+		if err != nil {
+			emit("error", 0, "解析旧版配置失败", true, err.Error())
+			return models.SetipLegacyUpgradeResult{}, err
+		}
 	}
 	effectiveMode := plan.Mode
 
-	backupName := fmt.Sprintf("%s-%s.json", sanitizeBackupID(savedCfg.ServerID), time.Now().UTC().Format("20060102T150405Z"))
-	backupPath := filepath.Join(cacheDir, "legacy-backups", backupName)
-	snapRec := legacySnapshotRecord{
-		ServerID:   savedCfg.ServerID,
-		SavedAt:    time.Now().UTC().Format(time.RFC3339),
-		OldVersion: plan.OldVersion,
-		Arch:       plan.Arch,
-		RawConf:    rawConf,
-		Plan:       plan,
-	}
-	if b, mErr := json.MarshalIndent(snapRec, "", "  "); mErr == nil {
+	if !resumedFromPending {
+		backupName := fmt.Sprintf("%s-%s.json", sanitizeBackupID(savedCfg.ServerID), time.Now().UTC().Format("20060102T150405Z"))
+		backupPath = filepath.Join(cacheDir, "legacy-backups", backupName)
+		snapRec := legacySnapshotRecord{
+			ServerID:   savedCfg.ServerID,
+			SavedAt:    time.Now().UTC().Format(time.RFC3339),
+			OldVersion: plan.OldVersion,
+			Arch:       plan.Arch,
+			RawConf:    rawConf,
+			Plan:       plan,
+		}
+		b, mErr := json.MarshalIndent(snapRec, "", "  ")
+		if mErr != nil {
+			emit("error", 0, "序列化本地规则备份失败", true, mErr.Error())
+			return models.SetipLegacyUpgradeResult{}, fmt.Errorf("序列化本地规则备份失败: %w", mErr)
+		}
 		if wErr := writeFileAtomic(backupPath, b, 0o600); wErr != nil {
 			emit("error", 0, "保存本地规则备份失败", true, wErr.Error())
 			return models.SetipLegacyUpgradeResult{}, fmt.Errorf("保存本地规则备份失败: %w", wErr)
+		}
+		hasPayload := hasConf || len(plan.Rules) > 0 || len(plan.Forwards) > 0 || len(plan.NPMGroups) > 0
+		if hasPayload && pendingPath != "" {
+			if wErr := writeFileAtomic(pendingPath, b, 0o600); wErr != nil {
+				emit("error", 0, "保存断点续传备份失败", true, wErr.Error())
+				return models.SetipLegacyUpgradeResult{}, fmt.Errorf("保存断点续传备份失败: %w", wErr)
+			}
 		}
 	}
 
@@ -393,7 +540,36 @@ if [ -e /usr/local/bin/setip ] || [ -e /opt/geoip ]; then
   echo "旧版残留未完全清除" >&2
   exit 1
 fi
+
+# 6. Migrate legacy NPM geoip/*.conf headers so setip v3 recognizes them as managed
+NPM_OUT_DIR=__NPM_OUT_DIR__
+case "$NPM_OUT_DIR" in
+  ""|"/"|"/etc"|"/opt"|"/usr"|"/var"|"/root"|"/home"|"/bin"|"/sbin"|"/lib")
+    ;;
+  *)
+    if [ -d "$NPM_OUT_DIR" ]; then
+      for f in "$NPM_OUT_DIR"/*.conf; do
+        [ -f "$f" ] || continue
+        [ ! -L "$f" ] || continue
+        if head -n 5 "$f" 2>/dev/null | grep -q '^# Generated by setip'; then
+          continue
+        fi
+        if head -n 1 "$f" 2>/dev/null | grep -q '^# GeoIP:'; then
+          TMP_NPM="${f}.gssh_mig.$$"
+          { printf '# Generated by setip\n'; cat "$f"; } > "$TMP_NPM"
+          chmod --reference="$f" "$TMP_NPM" 2>/dev/null || chmod 0644 "$TMP_NPM"
+          mv -f "$TMP_NPM" "$f"
+        fi
+      done
+    fi
+    ;;
+esac
 `
+	npmOutDir := "/opt/npm/data/geoip"
+	if parsedLegacy.found && strings.TrimSpace(parsedLegacy.npmOutDir) != "" {
+		npmOutDir = strings.TrimSpace(parsedLegacy.npmOutDir)
+	}
+	cleanupScript = strings.ReplaceAll(cleanupScript, "__NPM_OUT_DIR__", shellSingleQuote(npmOutDir))
 	if out, cErr := exec.ExecOnSession(ctx, sessionID, wrapRootShell(strings.TrimSpace(cleanupScript)), nil, 90*time.Second); cErr != nil {
 		msg := strings.TrimSpace(string(out))
 		if msg != "" {
@@ -432,6 +608,7 @@ fi
 	emit("replay", 80, "正在迁移并逐条添加规则...", false, "")
 	baseTOML := defaultParsedConfigTOML()
 	if parsedLegacy.found {
+		baseTOML.found = true
 		baseTOML.proxy = parsedLegacy.proxy
 		if parsedLegacy.baseURL != "" && !strings.Contains(parsedLegacy.baseURL, "metowolf.github.io") {
 			baseTOML.baseURL = parsedLegacy.baseURL
@@ -612,6 +789,10 @@ fi
 		err = fmt.Errorf("确认 SSH 防火墙变更失败: %s (%w)", msg, cErr)
 		emit("error", 0, "确认防火墙变更失败", true, err.Error())
 		return models.SetipLegacyUpgradeResult{}, err
+	}
+
+	if pendingPath != "" {
+		_ = os.Remove(pendingPath)
 	}
 
 	var npmStrs []string
