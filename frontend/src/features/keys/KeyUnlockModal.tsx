@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, CheckCircle2, Eye, EyeOff, KeyRound, Loader2, LockOpen, Server, X } from 'lucide-react'
+import { AlertCircle, CheckCircle2, KeyRound, Loader2, LockOpen, Server, X } from 'lucide-react'
 import type { KeyDeployResult, ServerView, SSHKeyMeta } from '../../types'
 import { api } from '../../wailsApi'
 import { errMsg } from '../../shared/utils/errors'
@@ -35,8 +35,6 @@ export const KeyUnlockModal: React.FC<Props> = ({ open, sshKey, servers, onClose
 
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [password, setPassword] = useState('')
-  const [confirmPassword, setConfirmPassword] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
   const [busy, setBusy] = useState(false)
   const [results, setResults] = useState<KeyDeployResult[] | null>(null)
   const mountedRef = useRef(true)
@@ -59,8 +57,6 @@ export const KeyUnlockModal: React.FC<Props> = ({ open, sshKey, servers, onClose
       setBusy(false)
       setSelectedIds(boundMainServers.map((s) => s.id))
       setPassword('')
-      setConfirmPassword('')
-      setShowPassword(false)
       setResults(null)
     }
   }, [open, sshKey?.id, boundMainServers])
@@ -68,8 +64,7 @@ export const KeyUnlockModal: React.FC<Props> = ({ open, sshKey, servers, onClose
   if (!sshKey) return null
 
   const hasNewline = /[\r\n\0]/.test(password)
-  const mismatch = confirmPassword.length > 0 && password !== confirmPassword
-  const passwordValid = password.length > 0 && password === confirmPassword && !hasNewline
+  const passwordValid = password.length > 0 && !hasNewline
   const allSelected = boundMainServers.length > 0 && selectedIds.length === boundMainServers.length
 
   const toggleOne = (id: string) => {
@@ -183,43 +178,20 @@ export const KeyUnlockModal: React.FC<Props> = ({ open, sshKey, servers, onClose
                 ))}
               </div>
 
-              <div className="space-y-3 pt-1">
-                <div>
-                  <label className="block text-xs text-ag-muted mb-1">新密码</label>
-                  <div className="relative">
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      autoFocus
-                      disabled={busy}
-                      placeholder="输入新登录密码"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      className="ag-input text-xs pr-9 disabled:opacity-60"
-                    />
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      onClick={() => setShowPassword((v) => !v)}
-                      aria-label={showPassword ? '隐藏密码' : '显示密码'}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-ag-muted hover:text-ag-text"
-                    >
-                      {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-xs text-ag-muted mb-1">确认密码</label>
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    disabled={busy}
-                    placeholder="再次输入密码"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    className="ag-input text-xs disabled:opacity-60"
-                  />
-                  {mismatch && <p className="mt-1 text-[11px] text-rose-400">两次密码不一致</p>}
-                  {hasNewline && <p className="mt-1 text-[11px] text-rose-400">密码不能包含换行或空字符</p>}
-                </div>
+              <div className="pt-1">
+                <label className="block text-xs text-ag-muted mb-1">新密码</label>
+                <input
+                  type="text"
+                  autoFocus
+                  autoComplete="off"
+                  spellCheck={false}
+                  disabled={busy}
+                  placeholder="输入新登录密码"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="ag-input font-mono text-xs disabled:opacity-60"
+                />
+                {hasNewline && <p className="mt-1 text-[11px] text-rose-400">密码不能包含换行或空字符</p>}
               </div>
             </>
           )}

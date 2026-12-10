@@ -147,6 +147,10 @@
     background-color: rgb(var(--ag-accent) / 0.24);
     color: rgb(var(--ag-text));
   }
+  input::-ms-reveal,
+  input::-ms-clear {
+    display: none;
+  }
   .font-mono,
   code,
   pre,
