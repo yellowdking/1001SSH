@@ -179,17 +179,30 @@ describe('keyVaultActions & SSH key deploy RPC bindings', () => {
     expect(DeploySSHKeyToServers).toHaveBeenLastCalledWith('key-1', ['srv-1'], 2222, true)
   })
 
-  it('renders minimalist rename action on KeyCardItem and clearOldKeys option on ServerBasicTab', () => {
-    const keyHtml = renderToStaticMarkup(
+  it('renders unlocked vs locked actions on KeyCardItem and clearOldKeys option on ServerBasicTab', () => {
+    const unlockedHtml = renderToStaticMarkup(
       React.createElement(KeyCardItem, {
-        item: makeKey(),
+        item: makeKey({ usageCount: 0 }),
         onDeploy: () => {},
         onRename: () => {},
         onDelete: () => {},
       }),
     )
-    expect(keyHtml).toContain('title="重命名"')
-    expect(keyHtml).toContain('aria-label="重命名密钥 id_ed25519_vps2"')
+    expect(unlockedHtml).toContain('title="重命名"')
+    expect(unlockedHtml).toContain('aria-label="重命名密钥 id_ed25519_vps2"')
+    expect(unlockedHtml).not.toContain('已锁定')
+
+    const lockedHtml = renderToStaticMarkup(
+      React.createElement(KeyCardItem, {
+        item: makeKey({ usageCount: 2 }),
+        onDeploy: () => {},
+        onRename: () => {},
+        onDelete: () => {},
+      }),
+    )
+    expect(lockedHtml).toContain('已锁定')
+    expect(lockedHtml).toContain('title="已关联服务器，已锁定"')
+    expect(lockedHtml).toContain('disabled=""')
 
     const srv = makeServer()
     const tabHtml = renderToStaticMarkup(

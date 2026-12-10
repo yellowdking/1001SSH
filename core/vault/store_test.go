@@ -708,12 +708,21 @@ func TestSSHKeySequentialDefaultNamingRenameRollbackAndSync(t *testing.T) {
 		t.Fatalf("SaveServer failed: %v", err)
 	}
 
-	renamedVPS, err := store.RenameSSHKey(importedVPS.ID, "  香港生产机\r\n\x00  ")
+	// Bound key (even with 2 server references) MUST be locked against RenameSSHKey and DeleteSSHKey.
+	if _, err := store.RenameSSHKey(importedVPS.ID, "ShouldBeLocked"); err == nil || !strings.Contains(err.Error(), "已锁定") {
+		t.Fatalf("expected bound key RenameSSHKey rejection, got %v", err)
+	}
+	if err := store.DeleteSSHKey(importedVPS.ID); err == nil || !strings.Contains(err.Error(), "已锁定") {
+		t.Fatalf("expected bound key DeleteSSHKey rejection, got %v", err)
+	}
+
+	// Unbound key can be renamed cleanly (stripping \x00/\r/\n, capping at 128 runes).
+	renamedVPS, err := store.RenameSSHKey(k3.ID, "  香港生产机\r\n\x00  ")
 	if err != nil {
 		t.Fatalf("RenameSSHKey failed: %v", err)
 	}
-	if renamedVPS.Name != "香港生产机" || renamedVPS.UsageCount != 2 {
-		t.Fatalf("expected Name='香港生产机' and UsageCount=2, got %+v", renamedVPS)
+	if renamedVPS.Name != "香港生产机" || renamedVPS.UsageCount != 0 {
+		t.Fatalf("expected Name='香港生产机' and UsageCount=0, got %+v", renamedVPS)
 	}
 
 	// Cap at 128 runes.
@@ -721,20 +730,20 @@ func TestSSHKeySequentialDefaultNamingRenameRollbackAndSync(t *testing.T) {
 	for i := range longRunes {
 		longRunes[i] = '甲'
 	}
-	cappedMeta, err := store.RenameSSHKey(importedVPS.ID, string(longRunes))
+	cappedMeta, err := store.RenameSSHKey(k3.ID, string(longRunes))
 	if err != nil {
 		t.Fatalf("RenameSSHKey long name failed: %v", err)
 	}
 	if len([]rune(cappedMeta.Name)) != 128 {
 		t.Fatalf("expected name capped at 128 runes, got %d", len([]rune(cappedMeta.Name)))
 	}
-	if _, err := store.RenameSSHKey(importedVPS.ID, "Tokyo-VPS"); err != nil {
+	if _, err := store.RenameSSHKey(k3.ID, "Tokyo-VPS"); err != nil {
 		t.Fatalf("RenameSSHKey restore name failed: %v", err)
 	}
 
 	// Reject empty / control-only names and unknown IDs.
 	for _, bad := range []string{"", "   ", "\r\n\x00"} {
-		if _, err := store.RenameSSHKey(importedVPS.ID, bad); err == nil || err.Error() != "密钥名称不能为空" {
+		if _, err := store.RenameSSHKey(k3.ID, bad); err == nil || err.Error() != "密钥名称不能为空" {
 			t.Fatalf("expected empty key name error for %q, got %v", bad, err)
 		}
 	}
@@ -744,11 +753,11 @@ func TestSSHKeySequentialDefaultNamingRenameRollbackAndSync(t *testing.T) {
 
 	// Rollback on saveLocked() failure.
 	fp.failProtect = true
-	if _, err := store.RenameSSHKey(importedVPS.ID, "ShouldRollback"); err == nil {
+	if _, err := store.RenameSSHKey(k3.ID, "ShouldRollback"); err == nil {
 		t.Fatal("expected RenameSSHKey to fail when protector fails")
 	}
 	fp.failProtect = false
-	gotInternal, err := store.GetSSHKeyInternal(importedVPS.ID)
+	gotInternal, err := store.GetSSHKeyInternal(k3.ID)
 	if err != nil || gotInternal.Name != "Tokyo-VPS" {
 		t.Fatalf("expected rollback to preserve 'Tokyo-VPS', got %+v err=%v", gotInternal, err)
 	}
@@ -839,10 +848,22 @@ func TestSSHKeySequentialNamingRenameRollbackAndSyncMerge(t *testing.T) {
 		t.Fatalf("expected 'rsa-2', got %+v (err=%v)", r2, err)
 	}
 
-	// Bind k2 to a server so UsageCount is 1
-	if _, err := store.SaveServer(models.ServerSaveRequest{
+	// Bind k2 to a server so UsageCount is 1 and k2 is locked against rename & delete
+	srv2, err := store.SaveServer(models.ServerSaveRequest{
 		Name: "VPS-2", Host: "10.0.0.2", Username: "root", AuthType: models.AuthKey, SSHKeyID: k2.ID,
-	}); err != nil {
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RenameSSHKey(k2.ID, "LockedRename"); err == nil || !strings.Contains(err.Error(), "已锁定") {
+		t.Fatalf("expected locked key RenameSSHKey rejection, got %v", err)
+	}
+	if err := store.DeleteSSHKey(k2.ID); err == nil || !strings.Contains(err.Error(), "已锁定") {
+		t.Fatalf("expected locked key DeleteSSHKey rejection, got %v", err)
+	}
+
+	// Unlock k2 by removing the server binding, then test RenameSSHKey validation & rollback
+	if err := store.DeleteServer(srv2.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -859,8 +880,8 @@ func TestSSHKeySequentialNamingRenameRollbackAndSyncMerge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RenameSSHKey 128-rune cap failed: %v", err)
 	}
-	if len([]rune(renamedLong.Name)) != 128 || renamedLong.UsageCount != 1 {
-		t.Fatalf("expected 128 runes and UsageCount=1, got runes=%d usage=%d", len([]rune(renamedLong.Name)), renamedLong.UsageCount)
+	if len([]rune(renamedLong.Name)) != 128 || renamedLong.UsageCount != 0 {
+		t.Fatalf("expected 128 runes and UsageCount=0, got runes=%d usage=%d", len([]rune(renamedLong.Name)), renamedLong.UsageCount)
 	}
 
 	renamed, err := store.RenameSSHKey(k2.ID, "香港主力节点")

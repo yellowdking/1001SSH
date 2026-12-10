@@ -334,10 +334,10 @@ func (m *Manager) deployKeyToOneServer(ctx context.Context, serverID, keyID, pub
 		}
 	}
 
-	if !m.verifyHardenedEndpoint(ctx, srv, finalPort, keyID, dialRes.PeerHostKey) {
+	if verifyErr := m.verifyHardenedEndpointErr(ctx, srv, finalPort, portArg > 0, keyID, dialRes.PeerHostKey); verifyErr != nil {
 		rbErr := rollbackRemote(clearOldKeys)
-		kdFail("keydeploy.verify", deployStart, diag.ErrSSHKeyDeploy, errors.New("post-hardening verification failed"))
-		res.Message = formatPostProbeRollbackMessage(portArg, oldPort, nil, rbErr)
+		kdFail("keydeploy.verify", deployStart, diag.ErrSSHKeyDeploy, verifyErr)
+		res.Message = formatPostProbeRollbackMessageWithReason(portArg, oldPort, verifyErr, nil, rbErr)
 		return res
 	}
 

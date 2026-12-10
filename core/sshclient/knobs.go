@@ -18,10 +18,10 @@ var (
 	keyDeployDialTimeout     = 20 * time.Second
 	keyDeployExecTimeout     = 15 * time.Second
 	keyDeployProbeTimeout    = 15 * time.Second
-	keyDeployProbeCmdTimeout = 5 * time.Second
+	keyDeployProbeCmdTimeout = 10 * time.Second
 	keyDeployHardenTimeout   = 45 * time.Second
-	keyDeployVerifyTimeout   = 8 * time.Second
-	keyDeployRetryBackoff    = 350 * time.Millisecond
+	keyDeployVerifyTimeout   = 15 * time.Second
+	keyDeployRetryBackoff    = 500 * time.Millisecond
 	keyDeployRollbackTimeout = 25 * time.Second
 
 	knownHostsPathFuncMu sync.RWMutex

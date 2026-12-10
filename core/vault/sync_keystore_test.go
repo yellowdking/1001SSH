@@ -694,18 +694,45 @@ func TestDeleteSSHKeyDowngradesAuthBothAndMacAppBundlePathGuard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SaveServer failed: %v", err)
 	}
+	// Bound key (server + jumpHost) MUST be locked against DeleteSSHKey.
+	if err := store.DeleteSSHKey(keyMeta.ID); err == nil || !strings.Contains(err.Error(), "已锁定") {
+		t.Fatalf("expected DeleteSSHKey blocked while key is bound, got: %v", err)
+	}
+	// Switching authType to AuthPassword (even while stale SSHKeyID field remains) unlocks key,
+	// and DeleteSSHKey cleanly wipes the stale SSHKeyID references while preserving passwords.
+	if _, err := store.SaveServer(models.ServerSaveRequest{
+		ID:       srv.ID,
+		Name:     "DualAuth",
+		Host:     "10.0.0.50",
+		Port:     22,
+		Username: "root",
+		AuthType: models.AuthPassword,
+		Password: "keep-my-password",
+		SSHKeyID: keyMeta.ID,
+		JumpHost: models.JumpSaveReq{
+			Mode:     models.JumpCustom,
+			Host:     "10.0.0.1",
+			Port:     22,
+			Username: "bastion",
+			AuthType: models.AuthPassword,
+			Password: "keep-jump-password",
+			SSHKeyID: keyMeta.ID,
+		},
+	}); err != nil {
+		t.Fatalf("SaveServer password switch failed: %v", err)
+	}
 	if err := store.DeleteSSHKey(keyMeta.ID); err != nil {
-		t.Fatalf("DeleteSSHKey failed: %v", err)
+		t.Fatalf("DeleteSSHKey failed after switching to password auth: %v", err)
 	}
 	gotSrv, err := store.GetServerInternal(srv.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if gotSrv.SSHKeyID != "" || gotSrv.AuthType != models.AuthPassword || gotSrv.Password != "keep-my-password" {
-		t.Fatalf("expected Server AuthBoth downgraded to AuthPassword with password intact, got %+v", gotSrv)
+		t.Fatalf("expected Server stale SSHKeyID cleared with password intact, got %+v", gotSrv)
 	}
 	if gotSrv.JumpHost.SSHKeyID != "" || gotSrv.JumpHost.AuthType != models.AuthPassword || gotSrv.JumpHost.Password != "keep-jump-password" {
-		t.Fatalf("expected JumpHost AuthBoth downgraded to AuthPassword with password intact, got %+v", gotSrv.JumpHost)
+		t.Fatalf("expected JumpHost stale SSHKeyID cleared with password intact, got %+v", gotSrv.JumpHost)
 	}
 
 	// WIN-P1-3: macOS .app/Contents/MacOS must skip portable exeDir/gsshconfig to preserve Gatekeeper signature.

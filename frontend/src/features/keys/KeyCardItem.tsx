@@ -1,5 +1,5 @@
 import React from 'react'
-import { Check, CheckCircle2, Copy, Fingerprint, Pencil, Trash2, UploadCloud } from 'lucide-react'
+import { Check, CheckCircle2, Copy, Fingerprint, Lock, Pencil, Trash2, UploadCloud } from 'lucide-react'
 import type { SSHKeyMeta } from '../../types'
 import { useCopyFeedback } from '../../shared/hooks/useCopyFeedback'
 
@@ -14,6 +14,7 @@ interface Props {
 export const KeyCardItem: React.FC<Props> = React.memo(({ item: k, onDeploy, onRename, onDelete, onToast }) => {
   const { copied, copy } = useCopyFeedback()
   const hasPublicKey = Boolean(k.publicKey && k.publicKey.trim())
+  const isLocked = k.usageCount > 0
 
   const handleCopyPublicKey = async () => {
     if (!hasPublicKey) return
@@ -38,6 +39,12 @@ export const KeyCardItem: React.FC<Props> = React.memo(({ item: k, onDeploy, onR
             {k.hasPassphrase && (
               <span className="text-[11px] px-2 py-0.5 rounded bg-amber-500/[0.12] text-amber-300 border border-amber-500/20">
                 含口令
+              </span>
+            )}
+            {isLocked && (
+              <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-amber-500/[0.12] text-amber-300 border border-amber-500/25">
+                <Lock className="w-3 h-3" />
+                已锁定
               </span>
             )}
             <span className="text-[11px] text-ag-subtle">关联 {k.usageCount} 台服务器</span>
@@ -69,18 +76,28 @@ export const KeyCardItem: React.FC<Props> = React.memo(({ item: k, onDeploy, onR
           </button>
           <button
             type="button"
+            disabled={isLocked}
             onClick={() => onRename(k)}
-            className="p-2 rounded-lg hover:bg-ag-hover text-ag-muted hover:text-ag-text transition"
-            title="重命名"
+            className={
+              isLocked
+                ? 'p-2 rounded-lg text-ag-subtle opacity-40 cursor-not-allowed'
+                : 'p-2 rounded-lg hover:bg-ag-hover text-ag-muted hover:text-ag-text transition'
+            }
+            title={isLocked ? '已关联服务器，已锁定' : '重命名'}
             aria-label={`重命名密钥 ${k.name}`}
           >
             <Pencil className="w-4 h-4" />
           </button>
           <button
             type="button"
+            disabled={isLocked}
             onClick={() => onDelete(k)}
-            className="p-2 rounded-lg hover:bg-rose-500/15 text-ag-muted hover:text-rose-400 transition"
-            title="删除密钥"
+            className={
+              isLocked
+                ? 'p-2 rounded-lg text-ag-subtle opacity-40 cursor-not-allowed'
+                : 'p-2 rounded-lg hover:bg-rose-500/15 text-ag-muted hover:text-rose-400 transition'
+            }
+            title={isLocked ? '已关联服务器，已锁定' : '删除密钥'}
             aria-label={`删除密钥 ${k.name}`}
           >
             <Trash2 className="w-4 h-4" />

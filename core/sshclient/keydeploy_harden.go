@@ -39,31 +39,50 @@ func (m *Manager) probeDeployedKey(ctx context.Context, base *models.ServerConfi
 	return err
 }
 
+// verifyHardenedEndpoint verifies key login on the final port with adaptive retries.
 func (m *Manager) verifyHardenedEndpoint(ctx context.Context, base *models.ServerConfig, port int, keyID string, expectedHostKey ssh.PublicKey) bool {
-	for attempt := 0; attempt < 3; attempt++ {
-		if ctx.Err() != nil {
-			return false
+	return m.verifyHardenedEndpointErr(ctx, base, port, false, keyID, expectedHostKey) == nil
+}
+
+func (m *Manager) verifyHardenedEndpointErr(ctx context.Context, base *models.ServerConfig, port int, portChanged bool, keyID string, expectedHostKey ssh.PublicKey) error {
+	verifyTimeout := getKeyDeployVerifyTimeout()
+	if verifyTimeout >= time.Second && base != nil && base.TimeoutSeconds > 0 {
+		srvTimeout := min(30*time.Second, time.Duration(base.TimeoutSeconds)*time.Second)
+		if srvTimeout > verifyTimeout {
+			verifyTimeout = srvTimeout
 		}
-		verifyTimeout := getKeyDeployVerifyTimeout()
-		start := time.Now()
+	}
+	var lastErr error
+	for attempt := 0; attempt < 5; attempt++ {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		err := m.probeDeployedKey(ctx, base, port, keyID, expectedHostKey, verifyTimeout)
 		if err == nil {
-			return true
+			return nil
 		}
-		if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || time.Since(start) >= verifyTimeout*3/4 {
-			return false
+		lastErr = err
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
-		if attempt < 2 {
-			timer := time.NewTimer(getKeyDeployRetryBackoff())
+		if portChanged && errors.Is(err, context.DeadlineExceeded) && attempt >= 1 {
+			return lastErr
+		}
+		if attempt < 4 {
+			backoff := getKeyDeployRetryBackoff() * time.Duration(attempt+1)
+			timer := time.NewTimer(backoff)
 			select {
 			case <-ctx.Done():
 				timer.Stop()
-				return false
+				return ctx.Err()
 			case <-timer.C:
 			}
 		}
 	}
-	return false
+	if lastErr == nil {
+		lastErr = errors.New("post-hardening verification failed")
+	}
+	return lastErr
 }
 
 func buildPrivilegeWrapperCommand(rootScript, token string, newPort int, targetUser string, hasPassword bool) string {
@@ -149,7 +168,7 @@ const sshdCommonHelpers = `restart_or_reload_sshd() {
     [ -z "$sv" ] && systemctl list-unit-files ssh.service >/dev/null 2>&1 && sv="ssh.service"
     if [ -n "$sv" ]; then
       km=$(systemctl show -p KillMode --value "$sv" 2>/dev/null || true)
-      if [ "$km" = "control-group" ] || [ "$km" = "mixed" ]; then systemctl reload "$sv" || systemctl restart "$sv"
+      if [ "$np" -eq 0 ] || [ "$km" = "control-group" ] || [ "$km" = "mixed" ]; then systemctl reload "$sv" || systemctl restart "$sv"
       else systemctl restart "$sv" || systemctl reload "$sv"; fi
       return $?
     fi

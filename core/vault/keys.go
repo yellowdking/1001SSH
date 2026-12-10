@@ -61,6 +61,44 @@ func defaultGeneratedKeyName(keyType string, existingKeys []models.SSHKeyRecord)
 	}
 }
 
+func isServerUsingKey(srv models.ServerConfig, keyID string) (mainUsed, jumpUsed bool) {
+	if keyID == "" {
+		return false, false
+	}
+	mainUsed = srv.AuthType != models.AuthPassword && srv.SSHKeyID == keyID
+	jumpUsed = srv.JumpHost.Mode == models.JumpCustom && srv.JumpHost.AuthType != models.AuthPassword && srv.JumpHost.SSHKeyID == keyID
+	return mainUsed, jumpUsed
+}
+
+func (s *Store) boundServerNamesLocked(keyID string) []string {
+	if keyID == "" {
+		return nil
+	}
+	var names []string
+	for _, srv := range s.data.Servers {
+		mainUsed, jumpUsed := isServerUsingKey(srv, keyID)
+		if !mainUsed && !jumpUsed {
+			continue
+		}
+		label := strings.TrimSpace(srv.Name)
+		if label == "" {
+			label = strings.TrimSpace(srv.Host)
+		}
+		if label == "" {
+			label = srv.ID
+		}
+		names = append(names, label)
+	}
+	return names
+}
+
+func formatBoundServers(names []string) string {
+	if len(names) <= 3 {
+		return strings.Join(names, "、")
+	}
+	return fmt.Sprintf("%s 等 %d 台", strings.Join(names[:3], "、"), len(names))
+}
+
 func (s *Store) ListSSHKeys() []models.SSHKeyMeta {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -68,10 +106,14 @@ func (s *Store) ListSSHKeys() []models.SSHKeyMeta {
 	usage := make(map[string]int)
 	for _, srv := range s.data.Servers {
 		if srv.SSHKeyID != "" {
-			usage[srv.SSHKeyID]++
+			if mainUsed, _ := isServerUsingKey(srv, srv.SSHKeyID); mainUsed {
+				usage[srv.SSHKeyID]++
+			}
 		}
 		if srv.JumpHost.SSHKeyID != "" {
-			usage[srv.JumpHost.SSHKeyID]++
+			if _, jumpUsed := isServerUsingKey(srv, srv.JumpHost.SSHKeyID); jumpUsed {
+				usage[srv.JumpHost.SSHKeyID]++
+			}
 		}
 	}
 
@@ -219,15 +261,8 @@ func (s *Store) RenameSSHKey(id, newName string) (models.SSHKeyMeta, error) {
 	if idx < 0 {
 		return models.SSHKeyMeta{}, fmt.Errorf("SSH 密钥不存在: %s", id)
 	}
-
-	usageCount := 0
-	for _, srv := range s.data.Servers {
-		if srv.SSHKeyID == id {
-			usageCount++
-		}
-		if srv.JumpHost.SSHKeyID == id {
-			usageCount++
-		}
+	if bound := s.boundServerNamesLocked(id); len(bound) > 0 {
+		return models.SSHKeyMeta{}, fmt.Errorf("密钥已关联服务器（%s），已锁定，禁止修改", formatBoundServers(bound))
 	}
 
 	prevKeys := cloneSSHKeys(s.data.SSHKeys)
@@ -237,7 +272,7 @@ func (s *Store) RenameSSHKey(id, newName string) (models.SSHKeyMeta, error) {
 		return models.SSHKeyMeta{}, err
 	}
 	recInfo("key-rename", time.Time{}, "renamed")
-	return keyMetaFromRecord(s.data.SSHKeys[idx], usageCount), nil
+	return keyMetaFromRecord(s.data.SSHKeys[idx], 0), nil
 }
 
 func keyMetaFromRecord(rec models.SSHKeyRecord, usageCount int) models.SSHKeyMeta {
@@ -265,6 +300,9 @@ func (s *Store) DeleteSSHKey(id string) error {
 	}
 	for i, k := range s.data.SSHKeys {
 		if k.ID == id {
+			if bound := s.boundServerNamesLocked(id); len(bound) > 0 {
+				return fmt.Errorf("密钥已关联服务器（%s），已锁定，禁止删除", formatBoundServers(bound))
+			}
 			s.autoSnapshotBeforeMutationLocked("删除密钥前备份")
 			prevKeys := cloneSSHKeys(s.data.SSHKeys)
 			prevServers := cloneServers(s.data.Servers)

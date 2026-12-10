@@ -154,6 +154,7 @@ func TestBuildKeyDeployAndHardeningCommands(t *testing.T) {
 		"PermitRootLogin prohibit-password",
 		"zz-gravityssh-port.conf",
 		`systemctl stop "$sv"`,
+		`if [ "$np" -eq 0 ] || [ "$km" = "control-group" ]`,
 	} {
 		if !strings.Contains(applyScript, want) {
 			t.Fatalf("expected apply script to contain %q", want)
@@ -295,6 +296,8 @@ type mockHardeningNode struct {
 	failClearOldKeys bool
 	rejectPreProbe   bool
 	failPostVerify   bool
+	hardened         bool
+	dropPostVerifyN  int
 	cmds             []string
 	stdinPayloads    []string
 	rollbackExecuted bool
@@ -341,6 +344,11 @@ func (n *mockHardeningNode) startListener(t *testing.T, rejectAll bool) (string,
 			n.mu.Lock()
 			var ok bool
 			if !n.rejectPreProbe {
+				if n.hardened && n.dropPostVerifyN > 0 {
+					n.dropPostVerifyN--
+					n.mu.Unlock()
+					return nil, ssh.ErrNoAuth
+				}
 				if len(n.authKeys) > 0 || len(n.authKeys2) > 0 {
 					ok = matchesAnyAuthorizedKeyLine(n.authKeys, key) || matchesAnyAuthorizedKeyLine(n.authKeys2, key)
 				} else {
@@ -446,6 +454,7 @@ func (n *mockHardeningNode) startListener(t *testing.T, rejectAll bool) (string,
 								}
 							case strings.Contains(cmd, "# BEGIN GravitySSH Hardening"):
 								n.allowPassword = false
+								n.hardened = true
 								if n.failPostVerify && len(n.authKeys) == 0 {
 									n.allowedPubBlob = nil
 								}
@@ -939,6 +948,84 @@ func TestDeploySSHKeyClearOldKeysPruneAndRollback(t *testing.T) {
 	wantPPMsg := "已部署 · 端口 " + itoaTest(newPP) + " · 已清除旧密钥"
 	if err != nil || len(resPP) != 1 || !resPP[0].OK || resPP[0].Message != wantPPMsg {
 		t.Fatalf("expected %q, got %+v err=%v", wantPPMsg, resPP, err)
+	}
+}
+
+func TestDeploySSHKeyPostVerifyRetriesAndBriefRollbackReason(t *testing.T) {
+	useTempKnownHosts(t)
+
+	prevVerify := setKeyDeployVerifyTimeout(400 * time.Millisecond)
+	prevBackoff := setKeyDeployRetryBackoff(15 * time.Millisecond)
+	t.Cleanup(func() {
+		setKeyDeployVerifyTimeout(prevVerify)
+		setKeyDeployRetryBackoff(prevBackoff)
+	})
+
+	hostPEM, _, err := sshkey.GenerateKeyPair("ed25519", "retry-host", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostSigner, err := ssh.ParsePrivateKey([]byte(hostPEM))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := vault.Open(filepath.Join(testSSHVaultTempDir(t), "vault.gsv"), testNoopProtector{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	keyMeta, err := store.GenerateSSHKey("retry-key", "ed25519", "", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(keyMeta.PublicKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager(store, nil)
+
+	// 1. Slow sshd reload: first 3 post-verify probes fail, 4th succeeds -> overall deploy MUST succeed.
+	nodeRetryOK := &mockHardeningNode{
+		hostSigner:      hostSigner,
+		allowPassword:   true,
+		allowedPubBlob:  pubKey.Marshal(),
+		dropPostVerifyN: 3,
+	}
+	h1, p1, stop1 := nodeRetryOK.startListener(t, false)
+	defer stop1()
+	srv1, err := store.SaveServer(models.ServerSaveRequest{
+		Name: "SlowReload", Host: h1, Port: p1, Username: "ubuntu",
+		AuthType: models.AuthPassword, Password: "sudo-secret-pw", TimeoutSeconds: 5,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res1, err := m.DeploySSHKeyToServers(context.Background(), keyMeta.ID, []string{srv1.ID}, 0, false)
+	if err != nil || len(res1) != 1 || !res1[0].OK || res1[0].Message != "已部署" {
+		t.Fatalf("expected deploy to succeed after 3 post-verify retries, got %+v err=%v", res1, err)
+	}
+
+	// 2. Persistent post-verify auth failure on same port -> rollback message includes brief reason.
+	nodeFail := &mockHardeningNode{
+		hostSigner:     hostSigner,
+		allowPassword:  true,
+		allowedPubBlob: pubKey.Marshal(),
+		failPostVerify: true,
+	}
+	h2, p2, stop2 := nodeFail.startListener(t, false)
+	defer stop2()
+	srv2, err := store.SaveServer(models.ServerSaveRequest{
+		Name: "AlwaysFail", Host: h2, Port: p2, Username: "ubuntu",
+		AuthType: models.AuthPassword, Password: "sudo-secret-pw", TimeoutSeconds: 5,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res2, err := m.DeploySSHKeyToServers(context.Background(), keyMeta.ID, []string{srv2.ID}, 0, false)
+	if err != nil || len(res2) != 1 || res2[0].OK || res2[0].Message != "密钥复核失败，已回滚（认证失败）" {
+		t.Fatalf("expected rollback message with brief reason, got %+v err=%v", res2, err)
 	}
 }
 

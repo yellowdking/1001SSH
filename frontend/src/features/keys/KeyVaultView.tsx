@@ -179,6 +179,10 @@ export const KeyVaultView: React.FC<KeyVaultViewProps> = ({ keys, servers, onRef
   }
 
   const handleDelete = useCallback(async (k: SSHKeyMeta) => {
+    if (k.usageCount > 0) {
+      onToast('已关联服务器，已锁定', 'error')
+      return
+    }
     if (deletingIdsRef.current.has(k.id)) return
     const ok = await confirm({
       title: '删除 SSH 密钥',
@@ -201,6 +205,10 @@ export const KeyVaultView: React.FC<KeyVaultViewProps> = ({ keys, servers, onRef
   }, [confirm, onRefresh, onToast])
 
   const handleRename = useCallback(async (k: SSHKeyMeta) => {
+    if (k.usageCount > 0) {
+      onToast('已关联服务器，已锁定', 'error')
+      return
+    }
     await promptRenameSSHKey({
       key: k,
       prompt,

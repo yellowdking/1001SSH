@@ -2,6 +2,7 @@ package vault
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/yellowdking/GravitySSH/core/models"
@@ -513,12 +514,14 @@ func TestVaultSyncSanitizesKeysJumpCyclesAndKeepAliveZero(t *testing.T) {
 	if gotB.SSHKeyID != "" || gotB.AuthType != models.AuthPassword {
 		t.Fatalf("expected srv-b with dropped key downgraded to AuthPassword, got %+v", gotB)
 	}
-	if err := store.DeleteSSHKey("k-canon"); err != nil {
-		t.Fatalf("DeleteSSHKey failed: %v", err)
+	if err := store.DeleteSSHKey("k-canon"); err == nil || !strings.Contains(err.Error(), "已锁定") {
+		t.Fatalf("expected DeleteSSHKey blocked while k-canon is bound to srv-a, got: %v", err)
 	}
-	gotAAfterDel, _ := store.GetServerInternal("srv-a")
-	if gotAAfterDel.SSHKeyID != "" || gotAAfterDel.AuthType != models.AuthPassword {
-		t.Fatalf("expected DeleteSSHKey to downgrade AuthKey server to AuthPassword, got %+v", gotAAfterDel)
+	if err := store.DeleteServer("srv-a"); err != nil {
+		t.Fatalf("DeleteServer failed: %v", err)
+	}
+	if err := store.DeleteSSHKey("k-canon"); err != nil {
+		t.Fatalf("DeleteSSHKey after unbind failed: %v", err)
 	}
 
 	if _, err := store.ImportSyncBundle(models.SyncBundle{SchemaVersion: 99}, "merge"); err == nil || err.Error() != "版本不兼容，请将两端升级至最新版本" {
