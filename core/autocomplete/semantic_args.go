@@ -13,10 +13,9 @@ type setipRegionEntry struct {
 	Code  string
 }
 
-// Exact 34 provinces + china + cn matching yellowdking/setip
+// Exact 31 mainland provinces + china matching yellowdking/setip v3.2+
 var setipRegionCatalog = []setipRegionEntry{
-	{Short: "china", Name: "全国除港澳台", Code: "china"},
-	{Short: "cn", Name: "全国", Code: "cn"},
+	{Short: "china", Name: "全国", Code: "china"},
 	{Short: "bj", Name: "北京", Code: "110000"},
 	{Short: "tj", Name: "天津", Code: "120000"},
 	{Short: "he", Name: "河北", Code: "130000"},
@@ -48,9 +47,6 @@ var setipRegionCatalog = []setipRegionEntry{
 	{Short: "qh", Name: "青海", Code: "630000"},
 	{Short: "nx", Name: "宁夏", Code: "640000"},
 	{Short: "xj", Name: "新疆", Code: "650000"},
-	{Short: "tw", Name: "台湾", Code: "710000"},
-	{Short: "hk", Name: "香港", Code: "810000"},
-	{Short: "mo", Name: "澳门", Code: "820000"},
 }
 
 var defaultCommonEnvVars = []string{
@@ -594,7 +590,7 @@ func suggestSetipSemanticArgs(p ParsedLine, input string, nf []string, cur strin
 	return nil
 }
 
-// suggestSetipRegions suggests `china`, `cn`, and all 34 Chinese provincial codes (`bj`..`mo`),
+// suggestSetipRegions suggests `china` and all 31 mainland Chinese provincial codes (`bj`..`xj`),
 // including comma-separated multi-province continuation (`gx,` -> `gx,gd`, `gx,hb`, `gx,hn`, ...).
 func suggestSetipRegions(p ParsedLine, input, cur string, appendSp bool) []models.CompletionItem {
 	prefixPart := ""
@@ -618,7 +614,7 @@ func suggestSetipRegions(p ParsedLine, input, cur string, appendSp bool) []model
 	// Neighbor/common ordering boost when extending a province combo (e.g. `gx,` prioritizes `gd`, `hn`, `gz`, `yn`, `hb`, `fj`...)
 	var ordered []setipRegionEntry
 	if isCombo {
-		priorityShorts := []string{"gd", "gx", "hb", "hn", "bj", "sh", "js", "zj", "sc", "cq", "fj", "sd", "ha", "jx", "ah", "gz", "yn", "hi", "hk", "mo", "tw"}
+		priorityShorts := []string{"gd", "gx", "hb", "hn", "bj", "sh", "js", "zj", "sc", "cq", "fj", "sd", "ha", "jx", "ah", "gz", "yn", "hi"}
 		byShort := make(map[string]setipRegionEntry, len(setipRegionCatalog))
 		for _, r := range setipRegionCatalog {
 			byShort[r.Short] = r
@@ -631,7 +627,7 @@ func suggestSetipRegions(p ParsedLine, input, cur string, appendSp bool) []model
 			}
 		}
 		for _, r := range setipRegionCatalog {
-			if r.Short == "china" || r.Short == "cn" || added[r.Short] {
+			if r.Short == "china" || added[r.Short] {
 				continue
 			}
 			ordered = append(ordered, r)

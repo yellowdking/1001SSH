@@ -201,14 +201,14 @@ func TestV230LiveSemanticArgumentsSetipEnvVarsPipesShortcutsPathBinsAndFuzzy(t *
 	assertContainsInsert("ssh hk", "ssh hk-edge.example.com ")
 	assertContainsInsert("scp root@10", "scp root@10.0.0.12:")
 
-	// 5. Full yellowdking/setip grammar + ports + 34-province / china / cn + comma multi-province continuation!
+	// 5. Full yellowdking/setip grammar + ports + 31-province / china + comma multi-province continuation!
 	assertContainsInsert("set", "setip ")
 	assertContainsInsert("setip ", "setip status")
 	assertContainsInsert("setip fw ", "setip fw add ")
 	assertContainsInsert("setip fw add ", "setip fw add 443 ")
 	assertContainsInsert("setip fw add 443 ", "setip fw add 443 china")
 	assertContainsInsert("setip fw add 443 g", "setip fw add 443 gd")
-	assertContainsInsert("setip fw add 443 m", "setip fw add 443 mo")
+	assertContainsInsert("setip fw add 443 x", "setip fw add 443 xj")
 
 	// Multi-province comma continuation: `setip fw add 443 gx,` -> `gx,gd`, `gx,hb`, `gx,hn`, and NEVER re-suggests `gx,gx`!
 	comboItems := ask("setip fw add 443 gx,")

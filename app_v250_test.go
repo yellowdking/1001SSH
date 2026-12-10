@@ -48,20 +48,12 @@ func TestDesktopV250SessionProxyBindingsDownloadProgressAndSetipVersionUpgradeHo
 		t.Fatal(err)
 	}
 	freshTS := time.Now().UTC().Format(time.RFC3339)
-	metaJSON := fmt.Sprintf(`{"updatedAt":%q,"listScriptVersion":"3.0.1","scriptVersion":"3.0.1"}`, freshTS)
+	metaJSON := fmt.Sprintf(`{"updatedAt":%q,"listScriptVersion":"3.2.4","scriptVersion":"3.2.4"}`, freshTS)
 	if err := os.WriteFile(filepath.Join(cacheDir, "meta.json"), []byte(metaJSON), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(rawDir, "manifest.json"), []byte(`{"schema_version":2,"generated_at":"2026-12-10T00:00:00Z"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(rawDir, "china.txt"), []byte("1.0.1.0/24\n"), 0o644); err != nil {
 		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(rawDir, "manifest.json.sig"), []byte("deadbeef\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for _, fn := range []string{"china.txt", "cn.txt"} {
-		if err := os.WriteFile(filepath.Join(rawDir, fn), []byte("1.0.1.0/24\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
 	}
 	for i, p := range setip.Provinces() {
 		if err := os.WriteFile(filepath.Join(rawDir, p.Code+".txt"), []byte(fmt.Sprintf("10.%d.0.0/24\n", i+1)), 0o644); err != nil {
@@ -93,7 +85,7 @@ func TestDesktopV250SessionProxyBindingsDownloadProgressAndSetipVersionUpgradeHo
 		t.Fatalf("SetipSaveServerConfig failed: %v", err)
 	}
 
-	// Verify onSessionConnectedHook detects NeedsScriptUpgrade against 3.0.1
+	// Verify onSessionConnectedHook detects NeedsScriptUpgrade against 3.2.4
 	app.onSessionConnectedHook("", srv.ID)
 	var gotUpgradePrompt *models.SetipSyncPromptEvent
 	for _, ev := range sink.snapshot() {
@@ -107,7 +99,7 @@ func TestDesktopV250SessionProxyBindingsDownloadProgressAndSetipVersionUpgradeHo
 	if gotUpgradePrompt == nil {
 		t.Fatalf("expected setip:sync-prompt event emitted on connect")
 	}
-	if !gotUpgradePrompt.NeedsScriptUpgrade || !gotUpgradePrompt.NeedsListRefresh || gotUpgradePrompt.LocalScriptVersion != "3.0.1" || gotUpgradePrompt.ServerScriptVersion != "2.0.0" {
+	if !gotUpgradePrompt.NeedsScriptUpgrade || !gotUpgradePrompt.NeedsListRefresh || gotUpgradePrompt.LocalScriptVersion != "3.2.4" || gotUpgradePrompt.ServerScriptVersion != "2.0.0" {
 		t.Fatalf("unexpected setip:sync-prompt upgrade payload: %+v", gotUpgradePrompt)
 	}
 

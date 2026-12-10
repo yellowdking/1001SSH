@@ -454,6 +454,14 @@ export function SetipTogglePause(arg1, arg2) {
   return window['go']['main']['App']['SetipTogglePause'](arg1, arg2);
 }
 
+export function SetipPreviewUpgrade(arg1, arg2) {
+  return window['go']['main']['App']['SetipPreviewUpgrade'](arg1, arg2);
+}
+
+export function SetipRunUpgrade(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SetipRunUpgrade'](arg1, arg2, arg3);
+}
+
 export function ComposeCheckDir(arg1, arg2) {
   return window['go']['main']['App']['ComposeCheckDir'](arg1, arg2);
 }

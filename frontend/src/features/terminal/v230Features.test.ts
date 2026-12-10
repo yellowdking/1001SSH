@@ -168,14 +168,14 @@ describe('v2.3.0 desktop features: 8-item autocomplete, ghost preview, compose b
     expect(shouldShowComposePrompt(prompt, 'sess-1', '/opt/npm', dismissed)).toBe(false)
   })
 
-  it('builds 34-province combinations, switches country presets cleanly, and formats setip cache badges', () => {
-    expect(SETIP_PROVINCES).toHaveLength(34)
+  it('builds 31-province combinations, switches country preset cleanly, and formats setip cache badges', () => {
+    expect(SETIP_PROVINCES).toHaveLength(31)
     expect(SETIP_PROVINCES[0].name).toBe('北京')
-    expect(SETIP_PROVINCES[33].name).toBe('澳门')
+    expect(SETIP_PROVINCES[30].name).toBe('新疆')
 
     let sel = selectCountryPreset('china')
     expect(sel).toEqual(['china'])
-    expect(formatRegionSelectionLabel(sel)).toBe('全国除港澳台')
+    expect(formatRegionSelectionLabel(sel)).toBe('全国')
 
     // Clicking provinces replaces country preset with multi-province combination
     sel = toggleProvinceSelection(sel, 'gx')

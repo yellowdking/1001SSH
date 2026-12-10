@@ -177,13 +177,33 @@ UNCONFIRMED=0
 if run_ro test -s /opt/geoip/.fw_unconfirmed 2>/dev/null; then
   UNCONFIRMED=1
 fi
-HAS_SIG=0
-if run_ro test -s /opt/geoip/cache/manifest.json.sig 2>/dev/null; then
-  HAS_SIG=1
+HAS_RESIDUALS=0
+for f in \
+  /opt/geoip/cache/cn.txt \
+  /opt/geoip/cache/CN.txt \
+  /opt/geoip/cache/710000.txt \
+  /opt/geoip/cache/810000.txt \
+  /opt/geoip/cache/820000.txt \
+  /opt/geoip/cache/manifest.json \
+  /opt/geoip/cache/manifest.json.sig \
+  /opt/geoip/geoip.conf \
+  /opt/geoip/engine.py \
+  /opt/geoip/setip.sh \
+  /opt/geoip/lib \
+  /opt/geoip/.setip.prev; do
+  if run_ro test -e "$f" 2>/dev/null; then
+    HAS_RESIDUALS=1
+    break
+  fi
+done
+if [ "$HAS_RESIDUALS" -eq 0 ] && command -v crontab >/dev/null 2>&1; then
+  if run_ro test -e /etc/systemd/system/setip-update.timer 2>/dev/null || run_ro test -e /etc/systemd/system/setip-pf-refresh.timer 2>/dev/null; then
+    HAS_RESIDUALS=1
+  fi
 fi
 PUSHED_AT="$(run_ro cat /opt/geoip/cache/.gssh_pushed_at 2>/dev/null | head -n 1 | tr -d '\r')"
 CACHE_CNT="$(run_ro sh -c 'ls -1 /opt/geoip/cache/*.txt 2>/dev/null | wc -l' | tr -d '[:space:]')"
-printf '__GSSH_META__|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$INSTALLED" "$VER" "$PAUSED" "${CACHE_CNT:-0}" "$PUSHED_AT" "$ARCH" "$IS_BASH" "$HAS_TOML" "$HAS_LEGACY_CONF" "$UNCONFIRMED" "$HAS_SIG"
+printf '__GSSH_META__|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$INSTALLED" "$VER" "$PAUSED" "${CACHE_CNT:-0}" "$PUSHED_AT" "$ARCH" "$IS_BASH" "$HAS_TOML" "$HAS_LEGACY_CONF" "$UNCONFIRMED" "$HAS_RESIDUALS"
 printf '__GSSH_STATUS_JSON_START__\n'
 if [ "$INSTALLED" -eq 1 ] && [ "$IS_BASH" -eq 0 ]; then
   run_ro /usr/local/bin/setip status --json 2>/dev/null || true
@@ -215,7 +235,7 @@ printf '\n__GSSH_CONF_END__\n'
 		res.Mode = models.SetipModeLocal
 	}
 
-	var isBash, hasTOML, hasLegacyConf, hasSig bool
+	var isBash, hasTOML, hasLegacyConf, hasResiduals bool
 	if idx := strings.Index(outText, "__GSSH_META__|"); idx >= 0 {
 		line, _, _ := strings.Cut(outText[idx:], "\n")
 		parts := strings.Split(line, "|")
@@ -236,7 +256,7 @@ printf '\n__GSSH_CONF_END__\n'
 			hasTOML = strings.TrimSpace(parts[8]) == "1"
 			hasLegacyConf = strings.TrimSpace(parts[9]) == "1"
 			res.Unconfirmed = strings.TrimSpace(parts[10]) == "1"
-			hasSig = strings.TrimSpace(parts[11]) == "1"
+			hasResiduals = strings.TrimSpace(parts[11]) == "1"
 		}
 	}
 
@@ -387,12 +407,26 @@ printf '\n__GSSH_CONF_END__\n'
 	if res.LegacyDetected {
 		res.NeedsScriptUpgrade = true
 	}
+	if tomlParsed.found {
+		if tomlParsed.baseURL != "" && !strings.HasPrefix(strings.ToLower(strings.TrimSpace(tomlParsed.baseURL)), "https://metowolf.github.io/") {
+			hasResiduals = true
+		}
+	}
+	for _, r := range res.Rules {
+		if ruleContainsRemovedRegion(r.Regions) {
+			hasResiduals = true
+			break
+		}
+	}
+	res.HasResiduals = hasResiduals
+	if !res.Installed || IsSetipVersionOutdated(res.Version, targetVer) {
+		res.NeedsScriptUpgrade = true
+	}
 	if res.Mode == models.SetipModeLocal {
-		if !res.Installed || IsSetipVersionOutdated(res.Version, targetVer) {
-			res.NeedsScriptUpgrade = true
+		if res.NeedsScriptUpgrade {
 			res.NeedsListPush = true
 		}
-		if res.CacheFileCount < 36 || !hasSig {
+		if res.CacheFileCount < 32 {
 			res.NeedsListPush = true
 		} else if isTimestampNewer(res.LocalListUpdatedAt, res.ServerListUpdatedAt) {
 			res.NeedsListPush = true
@@ -760,22 +794,84 @@ func formatTOMLStringArray(items []string) string {
 	return "[" + strings.Join(q, ", ") + "]"
 }
 
+var specialAllowCIDRs = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("127.0.0.0/8"),
+	netip.MustParsePrefix("169.254.0.0/16"),
+	netip.MustParsePrefix("224.0.0.0/4"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("::/128"),
+	netip.MustParsePrefix("::1/128"),
+	netip.MustParsePrefix("::ffff:0:0/96"),
+	netip.MustParsePrefix("fe80::/10"),
+	netip.MustParsePrefix("ff00::/8"),
+}
+
+func validateAllowAddrForV3(addr netip.Addr, raw string) error {
+	if addr.Is4In6() {
+		return fmt.Errorf("禁止使用 IPv4 映射 IPv6 地址: %s", raw)
+	}
+	if !addr.IsGlobalUnicast() {
+		return fmt.Errorf("禁止将特殊/保留地址加入白名单: %s", raw)
+	}
+	for _, sp := range specialAllowCIDRs {
+		if addr.Is4() == sp.Addr().Is4() && sp.Contains(addr) {
+			return fmt.Errorf("禁止将特殊/保留地址 (%s) 加入白名单: %s", sp.String(), raw)
+		}
+	}
+	return nil
+}
+
 func validateExtraAllowForV3(rawList string) (string, error) {
-	p, err := parsePrefixOrAddr(rawList)
+	s := strings.TrimSpace(rawList)
+	if strings.Contains(s, "/") {
+		p, err := netip.ParsePrefix(s)
+		if err != nil {
+			return "", err
+		}
+		if p.Masked() != p {
+			return "", fmt.Errorf("CIDR 网段不能包含主机位 (%s 应为 %s)", s, p.Masked().String())
+		}
+		if p.Bits() == 0 {
+			return "", fmt.Errorf("禁止使用 /0 全网放行")
+		}
+		if p.Addr().Is4() && p.Bits() < 8 {
+			return "", fmt.Errorf("禁止使用小于 /8 的超大 IPv4 网段")
+		}
+		if err := validateAllowAddrForV3(p.Addr(), s); err != nil {
+			return "", err
+		}
+		for _, sp := range specialAllowCIDRs {
+			if p.Addr().Is4() == sp.Addr().Is4() && p.Overlaps(sp) {
+				return "", fmt.Errorf("禁止将特殊/保留网段 (%s) 加入白名单", sp.String())
+			}
+		}
+		return s, nil
+	}
+	addr, err := netip.ParseAddr(s)
 	if err != nil {
 		return "", err
 	}
-	if p.Bits() == 0 {
-		return "", fmt.Errorf("禁止使用 /0 全网放行")
+	if err := validateAllowAddrForV3(addr, s); err != nil {
+		return "", err
 	}
-	if p.Addr().Is4() && p.Bits() < 8 {
-		return "", fmt.Errorf("禁止使用小于 /8 的超大 IPv4 网段")
+	return s, nil
+}
+
+func ruleContainsRemovedRegion(raw string) bool {
+	for _, tok := range strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == '_' || r == ' ' || r == '\t' || r == ';' || r == '+' || r == '，' || r == '、'
+	}) {
+		switch strings.ToLower(strings.TrimSpace(tok)) {
+		case "cn", "hk", "mo", "tw", "710000", "810000", "820000", "中国", "中国含港澳台", "全中国", "香港", "澳门", "台湾":
+			return true
+		}
 	}
-	return rawList, nil
+	return false
 }
 
 func buildConfigTOML(cfg models.SetipServerConfig, base parsedConfigTOML, enableCron bool) (string, error) {
-	if base.baseURL == "" || strings.Contains(base.baseURL, "metowolf.github.io") {
+	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(base.baseURL)), "https://metowolf.github.io/") {
 		base.baseURL = DefaultIPListBaseURL
 	}
 	if base.ipv6Mode != "drop" && base.ipv6Mode != "ignore" && base.ipv6Mode != "allow" {
@@ -1095,10 +1191,10 @@ func parseGeoipConf(raw string) parsedGeoipConf {
 		case "BASE_URL":
 			if val != "" {
 				trimmedBase := strings.TrimRight(strings.TrimSpace(val), "/")
-				if trimmedBase == LegacyMetowolfBaseURL {
-					out.baseURL = DefaultIPListBaseURL
+				if strings.HasPrefix(strings.ToLower(trimmedBase), "https://metowolf.github.io/") {
+					out.baseURL = trimmedBase
 				} else {
-					out.baseURL = val
+					out.baseURL = DefaultIPListBaseURL
 				}
 			}
 		case "ENABLE_NPM":
@@ -1293,7 +1389,7 @@ func normalizeWhitespaceList(raw string) string {
 func isReservedNPMGroupName(name string) bool {
 	low := strings.ToLower(strings.TrimSpace(name))
 	switch low {
-	case "china", "cn", "allow", "cloudflare-realip":
+	case "china", "allow", "cloudflare-realip":
 		return true
 	}
 	if _, ok := provShortToCode[low]; ok {
@@ -1383,7 +1479,7 @@ func collectActiveRuleRegions(cfg models.SetipServerConfig) []string {
 }
 
 // BuildCacheBundleTarGz builds an in-memory tar.gz archive containing the verified ELF binary
-// for `arch`, all 36 unmodified raw .txt files, manifest.json, manifest.json.sig, and metadata markers.
+// for `arch`, all 32 unmodified raw .txt files, and metadata markers.
 func BuildCacheBundleTarGz(cacheDir, arch, pushedAt string) ([]byte, error) {
 	normArch, err := NormalizeLinuxArch(arch)
 	if err != nil {
@@ -1398,15 +1494,6 @@ func BuildCacheBundleTarGz(cacheDir, arch, pushedAt string) ([]byte, error) {
 	}
 
 	rawDir := filepath.Join(cacheDir, "raw")
-	mfBytes, err := os.ReadFile(filepath.Join(rawDir, "manifest.json"))
-	if err != nil || len(mfBytes) == 0 {
-		return nil, fmt.Errorf("本地缓存缺少 manifest.json，请先更新列表")
-	}
-	sigBytes, err := os.ReadFile(filepath.Join(rawDir, "manifest.json.sig"))
-	if err != nil || len(sigBytes) == 0 {
-		return nil, fmt.Errorf("本地缓存缺少 manifest.json.sig，请先更新列表")
-	}
-
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)
@@ -1441,12 +1528,6 @@ func BuildCacheBundleTarGz(cacheDir, arch, pushedAt string) ([]byte, error) {
 		}
 	}
 
-	if err := writeEntry("cache/manifest.json", 0o644, mfBytes); err != nil {
-		return nil, err
-	}
-	if err := writeEntry("cache/manifest.json.sig", 0o644, sigBytes); err != nil {
-		return nil, err
-	}
 	if err := writeEntry("cache/.gssh_pushed_at", 0o644, []byte(pushedAt+"\n")); err != nil {
 		return nil, err
 	}

@@ -28,19 +28,21 @@ const (
 	DefaultSetipInstallScriptURL = "https://raw.githubusercontent.com/yellowdking/setip/main/install.sh"
 	DefaultSetipScriptURL        = DefaultSetipReleaseBaseURL + "/setip-linux-amd64"
 	DefaultSetipSHA256URL        = DefaultSetipReleaseBaseURL + "/checksums.txt"
-	DefaultIPListBaseURL         = "https://raw.githubusercontent.com/yellowdking/setip/ip-data"
-	LegacyMetowolfBaseURL        = "https://metowolf.github.io/iplist/data"
-	LatestKnownSetipVersion      = "3.0.1"
+	DefaultIPListBaseURL         = "https://metowolf.github.io/iplist/data"
+	LatestKnownSetipVersion      = "3.2.4"
 
 	maxDownloadBytes = 32 << 20 // 32 MiB per binary / list
 	downloadWorkers  = 8
 )
 
-// DefaultIPListMirrorURLs uses strictly signed yellowdking/setip@ip-data mirrors.
-var DefaultIPListMirrorURLs = []string{
-	"https://raw.githubusercontent.com/yellowdking/setip/ip-data",
-	"https://cdn.jsdelivr.net/gh/yellowdking/setip@ip-data",
-	"https://fastly.jsdelivr.net/gh/yellowdking/setip@ip-data",
+var staleRawCacheFiles = []string{
+	"cn.txt",
+	"CN.txt",
+	"710000.txt",
+	"810000.txt",
+	"820000.txt",
+	"manifest.json",
+	"manifest.json.sig",
 }
 
 var (
@@ -72,24 +74,9 @@ func defaultUpstreamSources() UpstreamSources {
 type cacheMeta struct {
 	UpdatedAt         string            `json:"updatedAt"`
 	ListScriptVersion string            `json:"listScriptVersion,omitempty"`
-	ManifestAt        string            `json:"manifestAt,omitempty"`
 	ScriptVersion     string            `json:"scriptVersion,omitempty"`
 	ScriptSHA256      string            `json:"scriptSha256,omitempty"`
 	BinSHA256         map[string]string `json:"binSha256,omitempty"`
-}
-
-type ipDataManifestFile struct {
-	CIDRs  int    `json:"cidrs"`
-	IPs    uint64 `json:"ips"`
-	Bytes  int64  `json:"bytes"`
-	SHA256 string `json:"sha256"`
-}
-
-type ipDataManifest struct {
-	SchemaVersion int                           `json:"schema_version"`
-	GeneratedAt   string                        `json:"generated_at"`
-	TotalFiles    int                           `json:"total_files"`
-	Files         map[string]ipDataManifestFile `json:"files"`
 }
 
 // NormalizeLinuxArch maps Linux uname -m output ("x86_64", "amd64", "aarch64", "arm64") to Go release arch.
@@ -206,20 +193,17 @@ func IsSetipVersionOutdated(serverVer, targetVer string) bool {
 	return sClean != tClean
 }
 
-func resolveIPListBaseMirrors(sources UpstreamSources) []string {
+func resolveIPListBaseURL(sources UpstreamSources) string {
 	bURL := strings.TrimRight(strings.TrimSpace(sources.IPListBaseURL), "/")
-	defURL := strings.TrimRight(DefaultIPListBaseURL, "/")
-	if bURL == "" || bURL == defURL {
-		out := make([]string, len(DefaultIPListMirrorURLs))
-		copy(out, DefaultIPListMirrorURLs)
-		return out
+	if bURL == "" {
+		return DefaultIPListBaseURL
 	}
-	return []string{bURL}
+	return bURL
 }
 
 func requiredBaseListFiles() []string {
-	files := make([]string, 0, 36)
-	files = append(files, "china.txt", "cn.txt")
+	files := make([]string, 0, 32)
+	files = append(files, "china.txt")
 	for _, p := range provinceCatalog {
 		files = append(files, p.Code+".txt")
 	}
@@ -228,25 +212,10 @@ func requiredBaseListFiles() []string {
 
 func listURLForFile(baseURL, fileName string) string {
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	switch fileName {
-	case "china.txt":
+	if fileName == "china.txt" {
 		return baseURL + "/special/china.txt"
-	case "cn.txt":
-		return baseURL + "/country/CN.txt"
-	default:
-		return baseURL + "/cncity/" + fileName
 	}
-}
-
-func manifestRelKeyForFile(fileName string) string {
-	switch fileName {
-	case "china.txt":
-		return "special/china.txt"
-	case "cn.txt":
-		return "country/CN.txt"
-	default:
-		return "cncity/" + fileName
-	}
+	return baseURL + "/cncity/" + fileName
 }
 
 func fetchBytes(ctx context.Context, client *http.Client, targetURL string) ([]byte, error) {
@@ -497,28 +466,13 @@ func CheckUpstreamSetipVersion(
 	return ver, updated, err
 }
 
-func downloadSignedDatasetFromMirror(
+func downloadDatasetFromBaseURL(
 	ctx context.Context,
 	client *http.Client,
 	baseURL string,
 	baseFiles []string,
-) (mfBytes, sigBytes []byte, mf ipDataManifest, files map[string][]byte, err error) {
+) (map[string][]byte, error) {
 	trimmed := strings.TrimRight(strings.TrimSpace(baseURL), "/")
-	mfBytes, err = fetchBytes(ctx, client, trimmed+"/manifest.json")
-	if err != nil {
-		return nil, nil, mf, nil, fmt.Errorf("下载 manifest.json 失败: %w", err)
-	}
-	sigBytes, err = fetchBytes(ctx, client, trimmed+"/manifest.json.sig")
-	if err != nil {
-		return nil, nil, mf, nil, fmt.Errorf("下载 manifest.json.sig 失败: %w", err)
-	}
-	if uErr := json.Unmarshal(mfBytes, &mf); uErr != nil {
-		return nil, nil, mf, nil, fmt.Errorf("manifest.json 解析失败: %w", uErr)
-	}
-	if mf.SchemaVersion != 2 || len(mf.Files) == 0 || strings.TrimSpace(mf.GeneratedAt) == "" {
-		return nil, nil, mf, nil, errors.New("manifest.json 格式或 schema_version 无效")
-	}
-
 	type dlRes struct {
 		name string
 		raw  []byte
@@ -562,24 +516,6 @@ func downloadSignedDatasetFromMirror(
 					cancel()
 					return
 				}
-				relKey := manifestRelKeyForFile(fname)
-				entry, ok := mf.Files[relKey]
-				if !ok {
-					results <- dlRes{name: fname, err: fmt.Errorf("manifest.json 缺少 %s 条目", relKey)}
-					cancel()
-					return
-				}
-				sum := sha256.Sum256(raw)
-				if hex.EncodeToString(sum[:]) != strings.ToLower(strings.TrimSpace(entry.SHA256)) {
-					results <- dlRes{name: fname, err: fmt.Errorf("%s SHA-256 与 manifest.json 不一致", fname)}
-					cancel()
-					return
-				}
-				if entry.Bytes > 0 && int64(len(raw)) != entry.Bytes {
-					results <- dlRes{name: fname, err: fmt.Errorf("%s 字节数与 manifest.json 不一致", fname)}
-					cancel()
-					return
-				}
 				results <- dlRes{name: fname, raw: raw}
 			}
 		}()
@@ -587,21 +523,20 @@ func downloadSignedDatasetFromMirror(
 	wg.Wait()
 	close(results)
 
-	files = make(map[string][]byte, len(baseFiles))
+	files := make(map[string][]byte, len(baseFiles))
 	for r := range results {
 		if r.err != nil {
-			return nil, nil, mf, nil, r.err
+			return nil, r.err
 		}
 		files[r.name] = r.raw
 	}
 	if len(files) != len(baseFiles) {
-		return nil, nil, mf, nil, errors.New("IP 库下载不完整")
+		return nil, errors.New("IP 库下载不完整")
 	}
-	return mfBytes, sigBytes, mf, files, nil
+	return files, nil
 }
 
-// RefreshLocalLists downloads the verified setip v3 amd64 binary, signed manifest.json + manifest.json.sig,
-// and exact raw 36 GeoIP CIDR files from a single consistent mirror.
+// RefreshLocalLists downloads the verified setip v3 binary and 32 metowolf GeoIP CIDR files.
 func RefreshLocalLists(
 	ctx context.Context,
 	proxyCfg models.ProxyConfig,
@@ -647,42 +582,24 @@ func RefreshLocalListsFromSources(
 		return models.SetipListCacheStatus{}, err
 	}
 
-	// 2. Download consistent signed dataset (manifest + sig + exact raw 36 files) from one mirror
-	baseMirrors := resolveIPListBaseMirrors(sources)
+	// 2. Download all 32 mainland + china files from single metowolf upstream
+	baseURL := resolveIPListBaseURL(sources)
 	baseFiles := requiredBaseListFiles()
 	client := netproxy.NewHTTPClient(proxyCfg, 30*time.Second)
 
-	var (
-		mfBytes  []byte
-		sigBytes []byte
-		mf       ipDataManifest
-		files    map[string][]byte
-		lastErr  error
-	)
-	for _, mirror := range baseMirrors {
-		if ctx.Err() != nil {
-			return models.SetipListCacheStatus{}, ctx.Err()
-		}
-		mfBytes, sigBytes, mf, files, lastErr = downloadSignedDatasetFromMirror(ctx, client, mirror, baseFiles)
-		if lastErr == nil {
-			break
-		}
-	}
-	if lastErr != nil {
-		return models.SetipListCacheStatus{}, fmt.Errorf("下载已签名 IP 库失败: %w", lastErr)
+	files, dlErr := downloadDatasetFromBaseURL(ctx, client, baseURL, baseFiles)
+	if dlErr != nil {
+		return models.SetipListCacheStatus{}, fmt.Errorf("下载 IP 库失败: %w", dlErr)
 	}
 
-	// 3. Write EXACT raw bytes so setip v3 SHA-256 & Ed25519 verification passes verbatim
+	// 3. Write all 32 raw files and prune any legacy residual files (cn/hk/mo/tw/manifest/sig)
 	for _, fname := range baseFiles {
 		if err := writeFileAtomic(filepath.Join(rawDir, fname), files[fname], 0o644); err != nil {
 			return models.SetipListCacheStatus{}, err
 		}
 	}
-	if err := writeFileAtomic(filepath.Join(rawDir, "manifest.json"), mfBytes, 0o644); err != nil {
-		return models.SetipListCacheStatus{}, err
-	}
-	if err := writeFileAtomic(filepath.Join(rawDir, "manifest.json.sig"), sigBytes, 0o644); err != nil {
-		return models.SetipListCacheStatus{}, err
+	for _, stale := range staleRawCacheFiles {
+		_ = os.Remove(filepath.Join(rawDir, stale))
 	}
 
 	// 4. Rebuild local combination previews (never packed into v3 cache bundle)
@@ -699,7 +616,6 @@ func RefreshLocalListsFromSources(
 	}
 	prevMeta.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	prevMeta.ListScriptVersion = ver
-	prevMeta.ManifestAt = strings.TrimSpace(mf.GeneratedAt)
 	prevMeta.ScriptVersion = ver
 	prevMeta.ScriptSHA256 = actualSHA
 	prevMeta.BinSHA256["amd64"] = actualSHA
@@ -712,62 +628,45 @@ func RefreshLocalListsFromSources(
 	return GetCacheStatus(cacheDir, combos), nil
 }
 
-func fetchManifestAtFromMirrors(ctx context.Context, client *http.Client, baseMirrors []string) (string, error) {
-	var lastErr error
-	for _, baseURL := range baseMirrors {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		trimmed := strings.TrimRight(strings.TrimSpace(baseURL), "/")
-		if trimmed == "" || strings.Contains(trimmed, "metowolf") {
-			continue
-		}
-		body, err := fetchBytes(ctx, client, trimmed+"/manifest.json")
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		var mf ipDataManifest
-		if err := json.Unmarshal(body, &mf); err != nil {
-			lastErr = err
-			continue
-		}
-		ts := strings.TrimSpace(mf.GeneratedAt)
-		if ts == "" {
-			lastErr = errors.New("manifest.json 缺少 generated_at")
-			continue
-		}
-		if _, err := time.Parse(time.RFC3339Nano, ts); err != nil {
-			lastErr = err
-			continue
-		}
-		return ts, nil
-	}
-	if lastErr == nil {
-		lastErr = errors.New("未获取到 ip-data manifest.json")
-	}
-	return "", lastErr
-}
-
-// FetchUpstreamIPDataManifestAt fetches generated_at from yellowdking/setip@ip-data/manifest.json.
+// FetchUpstreamIPDataManifestAt checks upstream metowolf special/china.txt Last-Modified timestamp (RFC3339).
 func FetchUpstreamIPDataManifestAt(ctx context.Context, proxyCfg models.ProxyConfig) (string, error) {
 	checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	client := netproxy.NewHTTPClient(proxyCfg, 5*time.Second)
-	return fetchManifestAtFromMirrors(checkCtx, client, resolveIPListBaseMirrors(defaultUpstreamSources()))
+	req, err := http.NewRequestWithContext(checkCtx, http.MethodHead, listURLForFile(DefaultIPListBaseURL, "china.txt"), nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "GravitySSH/2.6.4")
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	lm := strings.TrimSpace(resp.Header.Get("Last-Modified"))
+	if lm == "" {
+		return "", errors.New("upstream Last-Modified missing")
+	}
+	t, err := http.ParseTime(lm)
+	if err != nil {
+		return "", err
+	}
+	return t.UTC().Format(time.RFC3339), nil
 }
 
-// CacheListsNeedUpgrade reports whether <cacheDir>'s lists or signature files predate setip v3.
+// CacheListsNeedUpgrade reports whether <cacheDir>'s lists are missing, outdated (< 3.2.0), or retain legacy files.
 func CacheListsNeedUpgrade(cacheDir string) bool {
 	if strings.TrimSpace(cacheDir) == "" {
 		return true
 	}
 	rawDir := filepath.Join(cacheDir, "raw")
-	if fi, err := os.Stat(filepath.Join(rawDir, "manifest.json")); err != nil || fi.Size() == 0 {
-		return true
-	}
-	if fi, err := os.Stat(filepath.Join(rawDir, "manifest.json.sig")); err != nil || fi.Size() == 0 {
-		return true
+	for _, stale := range staleRawCacheFiles {
+		if _, err := os.Lstat(filepath.Join(rawDir, stale)); err == nil {
+			return true
+		}
 	}
 	raw, err := os.ReadFile(filepath.Join(cacheDir, "meta.json"))
 	if err != nil {
@@ -777,10 +676,10 @@ func CacheListsNeedUpgrade(cacheDir string) bool {
 	if json.Unmarshal(raw, &m) != nil || strings.TrimSpace(m.UpdatedAt) == "" {
 		return true
 	}
-	return IsSetipVersionOutdated(m.ListScriptVersion, LatestKnownSetipVersion)
+	return IsSetipVersionOutdated(m.ListScriptVersion, "3.2.0")
 }
 
-// GetCacheStatus inspects <cacheDir> and returns readiness, binary version/hash, file counts, combos, and 34 provinces.
+// GetCacheStatus inspects <cacheDir> and returns readiness, binary version/hash, file counts, combos, and 31 mainland provinces.
 func GetCacheStatus(cacheDir string, combos []models.SetipComboPreset) models.SetipListCacheStatus {
 	out := models.SetipListCacheStatus{
 		Combos:    combos,
@@ -814,12 +713,6 @@ func GetCacheStatus(cacheDir string, combos []models.SetipComboPreset) models.Se
 	for _, fname := range requiredBaseListFiles() {
 		if fi, err := os.Stat(filepath.Join(rawDir, fname)); err == nil && fi.Size() > 0 {
 			baseReadyCount++
-		}
-	}
-	hasManifest := false
-	if mfInfo, err := os.Stat(filepath.Join(rawDir, "manifest.json")); err == nil && mfInfo.Size() > 0 {
-		if sigInfo, sErr := os.Stat(filepath.Join(rawDir, "manifest.json.sig")); sErr == nil && sigInfo.Size() > 0 {
-			hasManifest = true
 		}
 	}
 
@@ -869,6 +762,6 @@ func GetCacheStatus(cacheDir string, combos []models.SetipComboPreset) models.Se
 	out.FileCount = rawFileCount
 	out.ComboCount = comboCount
 	out.TotalBytes = totalBytes
-	out.Ready = hasBinary && hasManifest && baseReadyCount >= 36 && out.UpdatedAt != ""
+	out.Ready = hasBinary && baseReadyCount >= 32 && out.UpdatedAt != ""
 	return out
 }

@@ -21,6 +21,7 @@ import {
   selectCountryPreset,
   toggleProvinceSelection,
 } from './setipRegionUtils'
+import { SetipUpgradeBar } from './SetipUpgradeBar'
 
 interface Props {
   session: SessionInfo | null
@@ -124,7 +125,7 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
   }, [loadAll])
 
   const provinces = useMemo(
-    () => (cacheStatus?.provinces && cacheStatus.provinces.length === 34 ? cacheStatus.provinces : SETIP_PROVINCES),
+    () => (cacheStatus?.provinces && cacheStatus.provinces.length === 31 ? cacheStatus.provinces : SETIP_PROVINCES),
     [cacheStatus?.provinces]
   )
   const combos = cacheStatus?.combos || []
@@ -294,11 +295,9 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
   }
 
   const isSelectedChina = selectedRegions.length === 1 && selectedRegions[0] === 'china'
-  const isSelectedCn = selectedRegions.length === 1 && selectedRegions[0] === 'cn'
   const isProvinceMultiSelect =
     selectedRegions.length >= 2 &&
-    !selectedRegions.includes('china') &&
-    !selectedRegions.includes('cn')
+    !selectedRegions.includes('china')
 
   const versionTag = formatSetipVersionTag(
     inspectRes?.installed ? inspectRes.version : cacheStatus?.scriptVersion
@@ -311,6 +310,15 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
 
   return (
     <div className="space-y-3.5 text-xs">
+      <SetipUpgradeBar
+        sessionId={sessionId}
+        serverId={serverId}
+        inspectRes={inspectRes}
+        defaultMode={config.mode}
+        onUpgraded={() => void loadAll()}
+        onToast={onToast}
+      />
+
       {/* Top Mode & Local List Sync Row */}
       <div className="rounded-xl bg-ag-input border border-ag-border p-3 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
@@ -421,17 +429,6 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
               onClick={() => setSelectedRegions(selectCountryPreset('china'))}
               className={`px-2.5 py-1 rounded-md border text-xs font-medium transition ${
                 isSelectedChina
-                  ? 'bg-indigo-500/25 border-indigo-400/60 text-indigo-200'
-                  : 'bg-ag-panel border-ag-border text-ag-muted hover:text-ag-text'
-              }`}
-            >
-              全国除港澳台
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedRegions(selectCountryPreset('cn'))}
-              className={`px-2.5 py-1 rounded-md border text-xs font-medium transition ${
-                isSelectedCn
                   ? 'bg-indigo-500/25 border-indigo-400/60 text-indigo-200'
                   : 'bg-ag-panel border-ag-border text-ag-muted hover:text-ag-text'
               }`}

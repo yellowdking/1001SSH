@@ -5,12 +5,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -31,14 +28,14 @@ import (
 
 func TestProvinceCatalogAndNormalizeRegionTokens(t *testing.T) {
 	provs := Provinces()
-	if len(provs) != 34 {
-		t.Fatalf("expected 34 provinces, got %d", len(provs))
+	if len(provs) != 31 {
+		t.Fatalf("expected 31 mainland provinces, got %d", len(provs))
 	}
 	if provs[0].Index != 1 || provs[0].Code != "110000" || provs[0].Name != "北京" || provs[0].Short != "bj" {
 		t.Fatalf("unexpected first province: %+v", provs[0])
 	}
-	if provs[33].Index != 34 || provs[33].Code != "820000" || provs[33].Name != "澳门" || provs[33].Short != "mo" {
-		t.Fatalf("unexpected 34th province: %+v", provs[33])
+	if provs[30].Index != 31 || provs[30].Code != "650000" || provs[30].Name != "新疆" || provs[30].Short != "xj" {
+		t.Fatalf("unexpected 31st province: %+v", provs[30])
 	}
 
 	toks, comboKey, err := NormalizeRegionTokens("20, 440000，湖北省_gx")
@@ -52,18 +49,15 @@ func TestProvinceCatalogAndNormalizeRegionTokens(t *testing.T) {
 		t.Fatalf("unexpected comboKey: %q", comboKey)
 	}
 
-	toks2, comboKey2, err := NormalizeRegionTokens("全国除港澳台")
+	toks2, comboKey2, err := NormalizeRegionTokens("全国")
 	if err != nil || len(toks2) != 1 || toks2[0] != "china" || comboKey2 != "china" {
 		t.Fatalf("expected china preset, got toks=%v key=%q err=%v", toks2, comboKey2, err)
 	}
 
-	toks3, comboKey3, err := NormalizeRegionTokens("全国")
-	if err != nil || len(toks3) != 1 || toks3[0] != "cn" || comboKey3 != "cn" {
-		t.Fatalf("expected cn preset, got toks=%v key=%q err=%v", toks3, comboKey3, err)
-	}
-
-	if _, _, err := NormalizeRegionTokens("unknown_place"); err == nil {
-		t.Fatal("expected error on invalid region token")
+	for _, rejected := range []string{"cn", "中国", "中国含港澳台", "hk", "mo", "tw", "710000", "810000", "820000", "32", "香港", "unknown_place"} {
+		if _, _, err := NormalizeRegionTokens(rejected); err == nil {
+			t.Fatalf("expected error on removed/invalid region token %q", rejected)
+		}
 	}
 }
 
@@ -160,14 +154,8 @@ func startMockSetipV3Upstream(t *testing.T, gxCIDR string, ver string) UpstreamS
 	checksumsTxt := fmt.Sprintf("%s  setip-linux-amd64\n%s  setip-linux-arm64\n",
 		hex.EncodeToString(sumAmd[:]), hex.EncodeToString(sumArm[:]))
 
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	rawLists := map[string]string{
 		"special/china.txt": "# raw header comment\n1.0.1.0/24\n1.0.2.0/23\n",
-		"country/CN.txt":    "# raw CN comment\n1.0.1.0/24\n1.0.2.0/23\n103.10.0.0/24\n",
 	}
 	for _, p := range Provinces() {
 		var body string
@@ -184,25 +172,6 @@ func startMockSetipV3Upstream(t *testing.T, gxCIDR string, ver string) UpstreamS
 		rawLists["cncity/"+p.Code+".txt"] = body
 	}
 
-	mfEntries := make(map[string]ipDataManifestFile, len(rawLists))
-	for rel, content := range rawLists {
-		s := sha256.Sum256([]byte(content))
-		mfEntries[rel] = ipDataManifestFile{
-			CIDRs:  1,
-			IPs:    256,
-			Bytes:  int64(len(content)),
-			SHA256: hex.EncodeToString(s[:]),
-		}
-	}
-	mf := ipDataManifest{
-		SchemaVersion: 2,
-		GeneratedAt:   "2026-12-10T01:00:00Z",
-		TotalFiles:    len(mfEntries),
-		Files:         mfEntries,
-	}
-	mfBytes, _ := json.MarshalIndent(mf, "", "  ")
-	sigBytes := ed25519.Sign(priv, mfBytes)
-
 	mux := http.NewServeMux()
 	mux.HandleFunc("/rel/checksums.txt", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(checksumsTxt))
@@ -212,12 +181,6 @@ func startMockSetipV3Upstream(t *testing.T, gxCIDR string, ver string) UpstreamS
 	})
 	mux.HandleFunc("/rel/setip-linux-arm64", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(arm64ELF)
-	})
-	mux.HandleFunc("/iplist/manifest.json", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write(mfBytes)
-	})
-	mux.HandleFunc("/iplist/manifest.json.sig", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(hex.EncodeToString(sigBytes) + "\n"))
 	})
 	for rel, content := range rawLists {
 		relPath, body := rel, content
@@ -334,13 +297,19 @@ func setipTestTempDir(t *testing.T) string {
 	return dir
 }
 
-func TestV3SignedListsELFBundleAndLocalVsServerApply(t *testing.T) {
-	if LatestKnownSetipVersion != "3.0.1" {
-		t.Fatalf("expected LatestKnownSetipVersion == 3.0.1, got %q", LatestKnownSetipVersion)
+func TestV3ListsELFBundleAndLocalVsServerApply(t *testing.T) {
+	if LatestKnownSetipVersion != "3.2.4" {
+		t.Fatalf("expected LatestKnownSetipVersion == 3.2.4, got %q", LatestKnownSetipVersion)
 	}
 	proxyCfg, proxyHits := startForwardHTTPProxy(t)
-	sources1 := startMockSetipV3Upstream(t, "14.20.0.128/25", "3.0.1")
+	sources1 := startMockSetipV3Upstream(t, "14.20.0.128/25", "3.2.4")
 	cacheDir := setipTestTempDir(t)
+
+	// Seed stale legacy cache files that must be pruned on RefreshLocalLists
+	rawDir := filepath.Join(cacheDir, "raw")
+	_ = os.MkdirAll(rawDir, 0o755)
+	_ = os.WriteFile(filepath.Join(rawDir, "cn.txt"), []byte("1.0.1.0/24\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(rawDir, "manifest.json.sig"), []byte("old"), 0o644)
 
 	combos := []models.SetipComboPreset{
 		{ID: "c1", Name: "两广", Regions: []string{"gd", "gx"}, ComboKey: "gd_gx"},
@@ -350,20 +319,22 @@ func TestV3SignedListsELFBundleAndLocalVsServerApply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RefreshLocalListsFromSources failed: %v", err)
 	}
-	if !status.Ready || status.FileCount != 36 || status.ScriptVersion != "3.0.1" || len(status.ScriptSHA256) != 64 {
+	if !status.Ready || status.FileCount != 32 || status.ScriptVersion != "3.2.4" || len(status.ScriptSHA256) != 64 {
 		t.Fatalf("unexpected cache status: %+v", status)
 	}
-	if proxyHits.Load() < 38 {
+	if proxyHits.Load() < 34 {
 		t.Fatalf("expected all downloads to go through App Proxy, got %d hits", proxyHits.Load())
 	}
 
-	// Verify raw bytes (including # comment) were preserved verbatim so manifest.json SHA-256 matches!
-	chinaRaw, err := os.ReadFile(filepath.Join(cacheDir, "raw", "china.txt"))
+	chinaRaw, err := os.ReadFile(filepath.Join(rawDir, "china.txt"))
 	if err != nil || !strings.HasPrefix(string(chinaRaw), "# raw header comment\n") {
-		t.Fatalf("expected verbatim raw china.txt bytes preserved for manifest SHA-256, got %q (err=%v)", string(chinaRaw), err)
+		t.Fatalf("expected raw china.txt preserved, got %q (err=%v)", string(chinaRaw), err)
 	}
-	if _, err := os.Stat(filepath.Join(cacheDir, "raw", "manifest.json.sig")); err != nil {
-		t.Fatalf("expected manifest.json.sig cached: %v", err)
+	if _, err := os.Stat(filepath.Join(rawDir, "cn.txt")); !os.IsNotExist(err) {
+		t.Fatalf("expected stale cn.txt pruned on refresh")
+	}
+	if _, err := os.Stat(filepath.Join(rawDir, "manifest.json.sig")); !os.IsNotExist(err) {
+		t.Fatalf("expected stale manifest.json.sig pruned on refresh")
 	}
 
 	// Local mode apply targeting arm64 server: must download arm64 ELF, push signed tar.gz, write config.toml (cron=false),
@@ -414,22 +385,26 @@ func TestV3SignedListsELFBundleAndLocalVsServerApply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ApplyConfigWithSources (local) failed: %v", err)
 	}
-	if !sawApplyCache || !sawConfirm || appliedLocal.LastPushedScriptVersion != "3.0.1" {
-		t.Fatalf("expected apply+confirm+3.0.1, got apply=%v confirm=%v cfg=%+v", sawApplyCache, sawConfirm, appliedLocal)
+	if !sawApplyCache || !sawConfirm || appliedLocal.LastPushedScriptVersion != "3.2.4" {
+		t.Fatalf("expected apply+confirm+3.2.4, got apply=%v confirm=%v cfg=%+v", sawApplyCache, sawConfirm, appliedLocal)
 	}
 
 	tarEntries := readTarGzEntries(t, pushedTar)
 	if !strings.HasPrefix(tarEntries["setip"], "\x7fELF") || !strings.Contains(tarEntries["setip"], "arm64") {
 		t.Fatalf("expected arm64 ELF binary in pushed tar.gz")
 	}
-	if tarEntries["cache/manifest.json"] == "" || tarEntries["cache/manifest.json.sig"] == "" || tarEntries["cache/china.txt"] != string(chinaRaw) {
-		t.Fatalf("expected signed manifest + exact raw lists in tar.gz")
+	if tarEntries["cache/china.txt"] != string(chinaRaw) {
+		t.Fatalf("expected exact raw china.txt in tar.gz")
+	}
+	if _, hasMF := tarEntries["cache/manifest.json"]; hasMF {
+		t.Fatalf("manifest.json must not be packed into v3.2+ bundle")
 	}
 	if _, hasCombos := tarEntries["cache/combos/gd_gx.txt"]; hasCombos {
 		t.Fatalf("combos/*.txt should not be packed into v3 cache bundle")
 	}
 	if !strings.Contains(writtenLocalTOML, "schema_version = 3") ||
 		!strings.Contains(writtenLocalTOML, "enabled = false") ||
+		!strings.Contains(writtenLocalTOML, `base_url = "https://metowolf.github.io/iplist/data"`) ||
 		!strings.Contains(writtenLocalTOML, `regions = ["gd", "gx", "hb"]`) ||
 		!strings.Contains(writtenLocalTOML, `ports = ["8080", "8443"]`) ||
 		!strings.Contains(writtenLocalTOML, `name = "south_group"`) {
@@ -439,9 +414,9 @@ func TestV3SignedListsELFBundleAndLocalVsServerApply(t *testing.T) {
 	// InspectRemote on v3 server parses status --json + config.toml
 	inspectExec := &mockSessionExecutor{
 		handler: func(cmd string, stdin []byte) ([]byte, error) {
-			out := "__GSSH_META__|1|3.0.1|0|36|2026-01-01T00:00:00Z|x86_64|0|1|0|0|1\n" +
+			out := "__GSSH_META__|1|3.2.4|0|32|2026-01-01T00:00:00Z|x86_64|0|1|0|0|0\n" +
 				"__GSSH_STATUS_JSON_START__\n" +
-				`{"ok":true,"version":"3.0.1","applied_data_ts":"2026-01-01T00:00:00Z","modules":{"fw":{"enabled":true,"paused":false,"unconfirmed":false},"pf":{"enabled":true,"paused":false},"npm":{"enabled":true}},"fw_rules":[{"regions":["gd","gx","hb"],"ports":["8080","8443"],"enabled":true}],"pf_rules":[{"listen_port":"10080","target_host":"10.10.0.2","target_port":"80","proto":"both","label":"pf_10080","enabled":true}],"npm_groups":[{"name":"south_group","regions":["gd","gx"],"enabled":true}]}` + "\n" +
+				`{"ok":true,"version":"3.2.4","applied_data_ts":"2026-01-01T00:00:00Z","modules":{"fw":{"enabled":true,"paused":false,"unconfirmed":false},"pf":{"enabled":true,"paused":false},"npm":{"enabled":true}},"fw_rules":[{"regions":["gd","gx","hb"],"ports":["8080","8443"],"enabled":true}],"pf_rules":[{"listen_port":"10080","target_host":"10.10.0.2","target_port":"80","proto":"both","label":"pf_10080","enabled":true}],"npm_groups":[{"name":"south_group","regions":["gd","gx"],"enabled":true}]}` + "\n" +
 				"__GSSH_STATUS_JSON_END__\n" +
 				"__GSSH_TOML_START__\n" + writtenLocalTOML + "\n__GSSH_TOML_END__\n" +
 				"__GSSH_CONF_START__\n\n__GSSH_CONF_END__\n"
@@ -453,7 +428,7 @@ func TestV3SignedListsELFBundleAndLocalVsServerApply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InspectRemote failed: %v", err)
 	}
-	if !inspected.Installed || inspected.LegacyDetected || inspected.Version != "3.0.1" || inspected.Arch != "amd64" || len(inspected.Rules) != 1 || len(inspected.NPMGroups) != 1 {
+	if !inspected.Installed || inspected.LegacyDetected || inspected.HasResiduals || inspected.Version != "3.2.4" || inspected.Arch != "amd64" || len(inspected.Rules) != 1 || len(inspected.NPMGroups) != 1 {
 		t.Fatalf("unexpected v3 InspectRemote result: %+v", inspected)
 	}
 

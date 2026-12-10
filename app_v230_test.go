@@ -184,7 +184,7 @@ func TestDesktopV230AppProxySetipCombosLifecycleHooksAndLockGating(t *testing.T)
 
 	// 2. SetipGetCacheStatus, SetipSaveCombo, SetipDeleteCombo + combo file rebuild
 	st0, err := app.SetipGetCacheStatus()
-	if err != nil || st0.Ready || len(st0.Provinces) != 34 || len(st0.Combos) != 0 {
+	if err != nil || st0.Ready || len(st0.Provinces) != 31 || len(st0.Combos) != 0 {
 		t.Fatalf("unexpected initial SetipGetCacheStatus: %+v err=%v", st0, err)
 	}
 
@@ -200,19 +200,10 @@ func TestDesktopV230AppProxySetipCombosLifecycleHooksAndLockGating(t *testing.T)
 	if err := os.WriteFile(filepath.Join(binDir, "setip-linux-amd64"), elfStub, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(cacheDir, "meta.json"), []byte(`{"updatedAt":"2026-12-08T01:00:00Z","scriptVersion":"3.0.1","listScriptVersion":"3.0.1"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(rawDir, "manifest.json"), []byte(`{"schema_version":2,"generated_at":"2026-12-08T01:00:00Z"}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(rawDir, "manifest.json.sig"), []byte("deadbeef\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(cacheDir, "meta.json"), []byte(`{"updatedAt":"2026-12-08T01:00:00Z","scriptVersion":"3.2.4","listScriptVersion":"3.2.4"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(rawDir, "china.txt"), []byte("1.0.1.0/24\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(rawDir, "cn.txt"), []byte("1.0.1.0/24\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for i, p := range setip.Provinces() {

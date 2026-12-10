@@ -32,15 +32,11 @@ export const SETIP_PROVINCES: SetipProvinceInfo[] = [
   { index: 29, code: '630000', name: '青海', short: 'qh' },
   { index: 30, code: '640000', name: '宁夏', short: 'nx' },
   { index: 31, code: '650000', name: '新疆', short: 'xj' },
-  { index: 32, code: '710000', name: '台湾', short: 'tw' },
-  { index: 33, code: '810000', name: '香港', short: 'hk' },
-  { index: 34, code: '820000', name: '澳门', short: 'mo' },
 ]
 
 const REGION_NAME_BY_SHORT: Record<string, string> = (() => {
   const m: Record<string, string> = {
-    china: '全国除港澳台',
-    cn: '全国',
+    china: '全国',
   }
   for (const p of SETIP_PROVINCES) {
     m[p.short] = p.name
@@ -87,7 +83,7 @@ export function toggleProvinceSelection(currentTokens: string[], provinceShort: 
   return [...filtered, cleanShort]
 }
 
-export function selectCountryPreset(preset: 'china' | 'cn'): string[] {
+export function selectCountryPreset(preset: 'china' = 'china'): string[] {
   return [preset]
 }
 

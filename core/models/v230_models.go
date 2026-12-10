@@ -104,6 +104,7 @@ type SetipInspectResult struct {
 	LocalScriptVersion  string                 `json:"localScriptVersion,omitempty"`
 	NeedsScriptUpgrade  bool                   `json:"needsScriptUpgrade"`
 	LegacyDetected      bool                   `json:"legacyDetected,omitempty"`
+	HasResiduals        bool                   `json:"hasResiduals,omitempty"`
 	Arch                string                 `json:"arch,omitempty"`
 	Unconfirmed         bool                   `json:"unconfirmed,omitempty"`
 	Mode                SetipRunMode           `json:"mode"`

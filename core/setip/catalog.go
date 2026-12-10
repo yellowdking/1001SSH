@@ -9,7 +9,7 @@ import (
 	"github.com/yellowdking/GravitySSH/core/models"
 )
 
-// Exact 34 provinces table matching yellowdking/setip (GB/T 2260 + ISO 3166-2:CN).
+// Exact 31 mainland provinces table matching yellowdking/setip v3.2+ (GB/T 2260).
 var provinceCatalog = []models.SetipProvinceInfo{
 	{Index: 1, Code: "110000", Name: "北京", Short: "bj"},
 	{Index: 2, Code: "120000", Name: "天津", Short: "tj"},
@@ -42,9 +42,6 @@ var provinceCatalog = []models.SetipProvinceInfo{
 	{Index: 29, Code: "630000", Name: "青海", Short: "qh"},
 	{Index: 30, Code: "640000", Name: "宁夏", Short: "nx"},
 	{Index: 31, Code: "650000", Name: "新疆", Short: "xj"},
-	{Index: 32, Code: "710000", Name: "台湾", Short: "tw"},
-	{Index: 33, Code: "810000", Name: "香港", Short: "hk"},
-	{Index: 34, Code: "820000", Name: "澳门", Short: "mo"},
 }
 
 var (
@@ -64,27 +61,24 @@ func init() {
 		provNameToShort[p.Name] = p.Short
 	}
 	provShortToCode["china"] = "china"
-	provShortToName["china"] = "全国除港澳台"
-	provShortToCode["cn"] = "cn"
-	provShortToName["cn"] = "全国"
+	provShortToName["china"] = "全国"
 }
 
-// Provinces returns a fresh copy of the 34-province catalog.
+// Provinces returns a fresh copy of the 31-province mainland catalog.
 func Provinces() []models.SetipProvinceInfo {
 	out := make([]models.SetipProvinceInfo, len(provinceCatalog))
 	copy(out, provinceCatalog)
 	return out
 }
 
-// BuiltinRegionPresets returns the two built-in country-wide presets ("china" and "cn").
+// BuiltinRegionPresets returns the built-in country-wide preset ("china").
 func BuiltinRegionPresets() []models.SetipProvinceInfo {
 	return []models.SetipProvinceInfo{
-		{Index: 0, Code: "china", Name: "全国除港澳台", Short: "china"},
-		{Index: 0, Code: "cn", Name: "全国", Short: "cn"},
+		{Index: 0, Code: "china", Name: "全国", Short: "china"},
 	}
 }
 
-// RegionListFileName maps a canonical short region token ("bj", "china", "cn") to its raw cache filename ("110000.txt", "china.txt", "cn.txt").
+// RegionListFileName maps a canonical short region token ("bj", "china") to its raw cache filename ("110000.txt", "china.txt").
 func RegionListFileName(short string) (string, bool) {
 	code, ok := provShortToCode[strings.ToLower(strings.TrimSpace(short))]
 	if !ok {
@@ -101,8 +95,8 @@ func RegionDisplayName(short string) string {
 	return short
 }
 
-// ResolveSingleRegionToken resolves a single region identifier (1..34 index, 6-digit GB/T 2260 code,
-// Chinese province name with or without行政区 suffix, 2-letter short code, "china", or "cn") into its canonical short token.
+// ResolveSingleRegionToken resolves a single region identifier (1..31 index, 6-digit GB/T 2260 code,
+// Chinese province name with or without 行政区 suffix, 2-letter short code, or "china") into its canonical short token.
 func ResolveSingleRegionToken(raw string) (string, error) {
 	tok := strings.TrimSpace(raw)
 	if tok == "" {
@@ -111,20 +105,33 @@ func ResolveSingleRegionToken(raw string) (string, error) {
 	lower := strings.ToLower(tok)
 
 	switch lower {
-	case "china", "全国除港澳台", "中国大陆", "中国内地", "内地", "大陆":
+	case "china", "全国", "全国除港澳台", "中国大陆", "中国内地", "内地", "大陆":
 		return "china", nil
-	case "cn", "全国", "中国含港澳台", "全中国", "中国":
-		return "cn", nil
+	case "cn", "中国含港澳台", "全中国", "中国":
+		return "", fmt.Errorf("已移除 cn 区域 (%s): 请改用 china 或省份组合", tok)
 	}
 
-	// 1..34 numeric index (ignoring leading zeros)
+	stripped := tok
+	for _, suffix := range []string{"维吾尔自治区", "壮族自治区", "回族自治区", "特别行政区", "自治区", "省", "市"} {
+		stripped = strings.TrimSuffix(stripped, suffix)
+	}
+	switch lower {
+	case "hk", "mo", "tw", "710000", "810000", "820000":
+		return "", fmt.Errorf("不支持地区 %s: 仅支持中国大陆 31 省及 china", tok)
+	}
+	switch stripped {
+	case "香港", "澳门", "台湾":
+		return "", fmt.Errorf("不支持地区 %s: 仅支持中国大陆 31 省及 china", tok)
+	}
+
+	// 1..31 numeric index (ignoring leading zeros)
 	if isAllDigits(lower) {
 		if len(lower) == 6 {
 			if s, ok := provCodeToShort[lower]; ok {
 				return s, nil
 			}
 		}
-		if n, err := strconv.Atoi(lower); err == nil && n >= 1 && n <= 34 {
+		if n, err := strconv.Atoi(lower); err == nil && n >= 1 && n <= 31 {
 			if s, ok := provIndexToShort[n]; ok {
 				return s, nil
 			}
@@ -135,10 +142,6 @@ func ResolveSingleRegionToken(raw string) (string, error) {
 		return lower, nil
 	}
 
-	stripped := tok
-	for _, suffix := range []string{"维吾尔自治区", "壮族自治区", "回族自治区", "特别行政区", "自治区", "省", "市"} {
-		stripped = strings.TrimSuffix(stripped, suffix)
-	}
 	if s, ok := provNameToShort[stripped]; ok {
 		return s, nil
 	}
