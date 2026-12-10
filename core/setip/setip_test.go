@@ -298,11 +298,11 @@ func setipTestTempDir(t *testing.T) string {
 }
 
 func TestV3ListsELFBundleAndLocalVsServerApply(t *testing.T) {
-	if LatestKnownSetipVersion != "3.2.5" {
-		t.Fatalf("expected LatestKnownSetipVersion == 3.2.5, got %q", LatestKnownSetipVersion)
+	if LatestKnownSetipVersion != "3.2.10" {
+		t.Fatalf("expected LatestKnownSetipVersion == 3.2.10, got %q", LatestKnownSetipVersion)
 	}
 	proxyCfg, proxyHits := startForwardHTTPProxy(t)
-	sources1 := startMockSetipV3Upstream(t, "14.20.0.128/25", "3.2.5")
+	sources1 := startMockSetipV3Upstream(t, "14.20.0.128/25", "3.2.10")
 	cacheDir := setipTestTempDir(t)
 
 	// Seed stale legacy cache files that must be pruned on RefreshLocalLists
@@ -319,7 +319,7 @@ func TestV3ListsELFBundleAndLocalVsServerApply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RefreshLocalListsFromSources failed: %v", err)
 	}
-	if !status.Ready || status.FileCount != 32 || status.ScriptVersion != "3.2.5" || len(status.ScriptSHA256) != 64 {
+	if !status.Ready || status.FileCount != 32 || status.ScriptVersion != "3.2.10" || len(status.ScriptSHA256) != 64 {
 		t.Fatalf("unexpected cache status: %+v", status)
 	}
 	if proxyHits.Load() < 34 {
@@ -391,8 +391,8 @@ func TestV3ListsELFBundleAndLocalVsServerApply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ApplyConfigWithSources (local) failed: %v", err)
 	}
-	if !sawApplyCache || !sawConfirm || appliedLocal.LastPushedScriptVersion != "3.2.5" {
-		t.Fatalf("expected apply+confirm+3.2.5, got apply=%v confirm=%v cfg=%+v", sawApplyCache, sawConfirm, appliedLocal)
+	if !sawApplyCache || !sawConfirm || appliedLocal.LastPushedScriptVersion != "3.2.10" {
+		t.Fatalf("expected apply+confirm+3.2.10, got apply=%v confirm=%v cfg=%+v", sawApplyCache, sawConfirm, appliedLocal)
 	}
 
 	tarEntries := readTarGzEntries(t, pushedTar)
@@ -570,5 +570,108 @@ func TestRefreshLocalListsKeepsUpdatedAtStableWhenDatasetUnchanged(t *testing.T)
 	}
 	if !IsTimestampNewer(st3.UpdatedAt, oldTS) {
 		t.Fatalf("expected UpdatedAt to advance when upstream CIDR changes, old=%q new=%q", oldTS, st3.UpdatedAt)
+	}
+}
+
+func TestPushArm64UpdatesStaleCachedBinaryAndPreservesClearedRemoteRules(t *testing.T) {
+	sources := startMockSetipV3Upstream(t, "14.20.0.128/25", "3.2.10")
+	cacheDir := setipTestTempDir(t)
+
+	// Refresh local cache (amd64 + lists)
+	if _, err := RefreshLocalListsFromSources(context.Background(), models.ProxyConfig{}, cacheDir, nil, nil, sources); err != nil {
+		t.Fatalf("RefreshLocalListsFromSources failed: %v", err)
+	}
+	// Seed a stale arm64 cached binary (no binVersions["arm64"], older bytes)
+	staleArmELF := makeFakeELF("setip-v3.2.4-arm64-stale")
+	if err := writeFileAtomic(cachedBinaryPath(cacheDir, "arm64"), staleArmELF, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	var pushedTar []byte
+	var writtenTOML string
+	// Remote server is arm64 and has an existing /opt/geoip/config.toml where all fw_rules/pf_rules/npm_groups were intentionally cleared
+	remoteClearedTOML := `schema_version = 3
+
+[general]
+proxy = ""
+base_url = "https://metowolf.github.io/iplist/data"
+
+[firewall]
+enabled = false
+local_allow = true
+ipv6_mode = "drop"
+extra_allow = []
+ssh_rollback = true
+ssh_rollback_timeout = 60
+
+[forward]
+enabled = false
+dns_cron = true
+
+[npm]
+enabled = false
+runtime = "auto"
+container = "npm"
+out_dir = "/opt/npm/data/geoip"
+include_prefix = "/data/geoip"
+all_provinces = true
+
+[cron]
+enabled = true
+schedule = "30 4 * * 2"
+`
+	mockExec := &mockSessionExecutor{
+		handler: func(cmd string, stdin []byte) ([]byte, error) {
+			if strings.TrimSpace(cmd) == "uname -m" {
+				return []byte("aarch64\n"), nil
+			}
+			if strings.Contains(cmd, "cat /opt/geoip/config.toml") {
+				return []byte(remoteClearedTOML), nil
+			}
+			script := decodeWrappedScript(cmd)
+			if len(stdin) > 0 && strings.Contains(script, "tar -xzf -") {
+				pushedTar = stdin
+			}
+			if strings.Contains(script, "/usr/local/bin/setip apply --cache --force") {
+				writtenTOML = decodeEmbeddedConfigTOML(script)
+			}
+			return []byte("OK\n"), nil
+		},
+	}
+
+	// Client vault config still holds stale rules; PushLatestListsOnlyWithSources must NOT resurrect them onto remoteClearedTOML
+	clientStaleCfg := models.SetipServerConfig{
+		ServerID:  "srv-arm64",
+		Mode:      models.SetipModeLocal,
+		EnableNPM: true,
+		Rules: []models.SetipRuleSpec{
+			{Ports: "22", Regions: "gx", Enabled: true},
+		},
+		Forwards: []models.SetipPortForwardSpec{
+			{ListenPort: "8080", TargetHost: "192.168.1.2", TargetPort: "80", Proto: "tcp", Enabled: true},
+		},
+		NPMGroups: []string{"mygrp|gx,gd"},
+	}
+
+	if _, err := PushLatestListsOnlyWithSources(context.Background(), mockExec, "sess-arm", models.ProxyConfig{}, cacheDir, clientStaleCfg, nil, sources); err != nil {
+		t.Fatalf("PushLatestListsOnlyWithSources failed: %v", err)
+	}
+
+	// 1. Verify stale arm64 cached binary was replaced with the new upstream arm64 binary before bundling
+	entries := readTarGzEntries(t, pushedTar)
+	if strings.Contains(entries["setip"], "3.2.4-arm64-stale") || !strings.Contains(entries["setip"], "setip-v3.2.10-arm64") {
+		t.Fatalf("expected updated upstream arm64 ELF in bundle, got %q", entries["setip"])
+	}
+	// 2. Verify cleared remote config.toml was NOT overwritten with stale client rules/forwards/npm_groups
+	for _, banned := range []string{"[[fw_rules]]", "[[pf_rules]]", "[[npm_groups]]", "enabled = true\n"} {
+		if banned == "enabled = true\n" {
+			continue
+		}
+		if strings.Contains(writtenTOML, banned) {
+			t.Fatalf("expected cleared remote config not to resurrect %q:\n%s", banned, writtenTOML)
+		}
+	}
+	if !strings.Contains(writtenTOML, "[npm]\nenabled = false") {
+		t.Fatalf("expected remote npm.enabled=false preserved:\n%s", writtenTOML)
 	}
 }

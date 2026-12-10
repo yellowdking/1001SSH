@@ -29,7 +29,7 @@ const (
 	DefaultSetipScriptURL        = DefaultSetipReleaseBaseURL + "/setip-linux-amd64"
 	DefaultSetipSHA256URL        = DefaultSetipReleaseBaseURL + "/checksums.txt"
 	DefaultIPListBaseURL         = "https://metowolf.github.io/iplist/data"
-	LatestKnownSetipVersion      = "3.2.5"
+	LatestKnownSetipVersion      = "3.2.10"
 
 	maxDownloadBytes = 32 << 20 // 32 MiB per binary / list
 	downloadWorkers  = 8
@@ -79,7 +79,10 @@ type cacheMeta struct {
 	ScriptVersion     string            `json:"scriptVersion,omitempty"`
 	ScriptSHA256      string            `json:"scriptSha256,omitempty"`
 	BinSHA256         map[string]string `json:"binSha256,omitempty"`
+	BinVersions       map[string]string `json:"binVersions,omitempty"`
 }
+
+var metaMu sync.Mutex
 
 func computeDatasetHash(files map[string][]byte, orderedNames []string) string {
 	h := sha256.New()
@@ -136,6 +139,8 @@ func TouchUpstreamCheckedAt(cacheDir string) {
 	if strings.TrimSpace(cacheDir) == "" {
 		return
 	}
+	metaMu.Lock()
+	defer metaMu.Unlock()
 	metaPath := filepath.Join(cacheDir, "meta.json")
 	raw, err := os.ReadFile(metaPath)
 	if err != nil {
@@ -391,16 +396,23 @@ func readCachedBinaryInfo(cacheDir, arch string) (version, shaHex string, ok boo
 	if metaRaw, mErr := os.ReadFile(filepath.Join(cacheDir, "meta.json")); mErr == nil {
 		var m cacheMeta
 		if json.Unmarshal(metaRaw, &m) == nil {
-			version = NormalizeSetipVersion(m.ScriptVersion)
+			if m.BinVersions != nil {
+				version = NormalizeSetipVersion(m.BinVersions[arch])
+			}
+			if version == "" && arch == "amd64" {
+				version = NormalizeSetipVersion(m.ScriptVersion)
+			}
 		}
 	}
-	if version == "" {
+	if version == "" && arch == "amd64" {
 		version = LatestKnownSetipVersion
 	}
 	return version, shaHex, true
 }
 
 func updateMetaBinaryFields(cacheDir, ver, arch, binSHA string) {
+	metaMu.Lock()
+	defer metaMu.Unlock()
 	metaPath := filepath.Join(cacheDir, "meta.json")
 	var m cacheMeta
 	if raw, err := os.ReadFile(metaPath); err == nil {
@@ -409,9 +421,16 @@ func updateMetaBinaryFields(cacheDir, ver, arch, binSHA string) {
 	if m.BinSHA256 == nil {
 		m.BinSHA256 = map[string]string{}
 	}
+	if m.BinVersions == nil {
+		m.BinVersions = map[string]string{}
+	}
 	changed := false
-	if ver != "" && m.ScriptVersion != ver {
+	if ver != "" && (m.ScriptVersion == "" || IsSetipVersionOutdated(m.ScriptVersion, ver) || (arch == "amd64" && m.ScriptVersion != ver)) {
 		m.ScriptVersion = ver
+		changed = true
+	}
+	if arch != "" && ver != "" && m.BinVersions[arch] != ver {
+		m.BinVersions[arch] = ver
 		changed = true
 	}
 	if arch != "" && binSHA != "" {
@@ -483,7 +502,7 @@ func EnsureLatestSetipBinary(
 		return localVer, localSHA, false, fmt.Errorf("checksums.txt 中未找到 %s", assetName)
 	}
 
-	if hasLocal && localSHA == expectedSHA && !IsSetipVersionOutdated(localVer, LatestKnownSetipVersion) {
+	if hasLocal && localSHA == expectedSHA && (!IsSetipVersionOutdated(localVer, LatestKnownSetipVersion) || localVer == "") {
 		updateMetaBinaryFields(cacheDir, remoteVer, normArch, localSHA)
 		return remoteVer, localSHA, false, nil
 	}
@@ -665,10 +684,12 @@ func RefreshLocalListsFromSources(
 	}
 
 	// 3. Inspect existing cache & dataset hash before overwriting raw files
+	metaMu.Lock()
 	var prevMeta cacheMeta
 	if rawMeta, rErr := os.ReadFile(filepath.Join(cacheDir, "meta.json")); rErr == nil {
 		_ = json.Unmarshal(rawMeta, &prevMeta)
 	}
+	metaMu.Unlock()
 	hadStale := false
 	for _, stale := range staleRawCacheFiles {
 		if _, sErr := os.Lstat(filepath.Join(rawDir, stale)); sErr == nil {
@@ -697,28 +718,47 @@ func RefreshLocalListsFromSources(
 		return models.SetipListCacheStatus{}, fmt.Errorf("生成组合地区名单失败: %w", err)
 	}
 
-	if prevMeta.BinSHA256 == nil {
-		prevMeta.BinSHA256 = map[string]string{}
+	metaMu.Lock()
+	var latestMeta cacheMeta
+	if rawMeta, rErr := os.ReadFile(filepath.Join(cacheDir, "meta.json")); rErr == nil {
+		_ = json.Unmarshal(rawMeta, &latestMeta)
+	}
+	if latestMeta.BinSHA256 == nil {
+		latestMeta.BinSHA256 = prevMeta.BinSHA256
+	}
+	if latestMeta.BinSHA256 == nil {
+		latestMeta.BinSHA256 = map[string]string{}
+	}
+	if latestMeta.BinVersions == nil {
+		latestMeta.BinVersions = prevMeta.BinVersions
+	}
+	if latestMeta.BinVersions == nil {
+		latestMeta.BinVersions = map[string]string{}
 	}
 	nowTS := time.Now().UTC().Format(time.RFC3339)
-	prevMeta.CheckedAt = nowTS
+	latestMeta.CheckedAt = nowTS
 	dataUnchanged := strings.TrimSpace(prevMeta.UpdatedAt) != "" &&
 		!hadStale &&
 		!IsSetipVersionOutdated(prevMeta.ListScriptVersion, "3.2.0") &&
 		((prevMeta.ListDataHash != "" && prevMeta.ListDataHash == newDataHash) ||
 			(prevDiskOK && prevDiskHash == newDataHash))
 	if !dataUnchanged {
-		prevMeta.UpdatedAt = nowTS
+		latestMeta.UpdatedAt = nowTS
+	} else {
+		latestMeta.UpdatedAt = prevMeta.UpdatedAt
 	}
-	prevMeta.ListDataHash = newDataHash
-	prevMeta.ListScriptVersion = ver
-	prevMeta.ScriptVersion = ver
-	prevMeta.ScriptSHA256 = actualSHA
-	prevMeta.BinSHA256["amd64"] = actualSHA
+	latestMeta.ListDataHash = newDataHash
+	latestMeta.ListScriptVersion = ver
+	latestMeta.ScriptVersion = ver
+	latestMeta.ScriptSHA256 = actualSHA
+	latestMeta.BinSHA256["amd64"] = actualSHA
+	latestMeta.BinVersions["amd64"] = ver
 
-	metaBytes, _ := json.Marshal(prevMeta)
-	if err := writeFileAtomic(filepath.Join(cacheDir, "meta.json"), metaBytes, 0o644); err != nil {
-		return models.SetipListCacheStatus{}, err
+	metaBytes, _ := json.Marshal(latestMeta)
+	writeMetaErr := writeFileAtomic(filepath.Join(cacheDir, "meta.json"), metaBytes, 0o644)
+	metaMu.Unlock()
+	if writeMetaErr != nil {
+		return models.SetipListCacheStatus{}, writeMetaErr
 	}
 
 	return GetCacheStatus(cacheDir, combos), nil

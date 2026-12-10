@@ -1559,6 +1559,21 @@ func PushCacheBundleToServer(
 	return pushCacheBundleToServerWithSources(ctx, exec, sessionID, models.ProxyConfig{}, cacheDir, "", defaultUpstreamSources())
 }
 
+func cachedBinaryNeedsSync(cacheDir, normArch string) (hasLocal bool, needSync bool) {
+	cachedVer, _, has := readCachedBinaryInfo(cacheDir, normArch)
+	if !has {
+		return false, true
+	}
+	if cachedVer == "" || IsSetipVersionOutdated(cachedVer, LatestKnownSetipVersion) {
+		return true, true
+	}
+	status := GetCacheStatus(cacheDir, nil)
+	if status.ScriptVersion != "" && IsSetipVersionOutdated(cachedVer, status.ScriptVersion) {
+		return true, true
+	}
+	return true, false
+}
+
 func pushCacheBundleToServerWithSources(
 	ctx context.Context,
 	exec SessionExecutor,
@@ -1582,8 +1597,8 @@ func pushCacheBundleToServerWithSources(
 	if err != nil {
 		return "", err
 	}
-	if _, _, has := readCachedBinaryInfo(cacheDir, normArch); !has {
-		if _, _, _, bErr := EnsureLatestSetipBinary(ctx, proxyCfg, cacheDir, normArch, sources); bErr != nil {
+	if hasLocal, needSync := cachedBinaryNeedsSync(cacheDir, normArch); needSync {
+		if _, _, _, bErr := EnsureLatestSetipBinary(ctx, proxyCfg, cacheDir, normArch, sources); bErr != nil && !hasLocal {
 			return "", fmt.Errorf("获取 %s 架构 setip 二进制失败: %w", normArch, bErr)
 		}
 	}
@@ -1875,8 +1890,8 @@ mv -f "$TMPD/$ASSET" /usr/local/bin/setip
 	if strings.TrimSpace(cacheDir) == "" {
 		return fmt.Errorf("服务器下载 setip 失败: %s (%w)", strings.TrimSpace(string(out)), dlErr)
 	}
-	if _, _, has := readCachedBinaryInfo(cacheDir, normArch); !has {
-		if _, _, _, bErr := EnsureLatestSetipBinary(ctx, proxyCfg, cacheDir, normArch, sources); bErr != nil {
+	if hasLocal, needSync := cachedBinaryNeedsSync(cacheDir, normArch); needSync {
+		if _, _, _, bErr := EnsureLatestSetipBinary(ctx, proxyCfg, cacheDir, normArch, sources); bErr != nil && !hasLocal {
 			return fmt.Errorf("服务器下载 setip 失败且本地缓存不可用: %s (%w)", strings.TrimSpace(string(out)), bErr)
 		}
 	}
@@ -1954,25 +1969,15 @@ func PushLatestListsOnlyWithSources(
 	}
 
 	base := readRemoteConfigTOML(ctx, exec, sessionID)
-	// Preserve existing remote rules if remote config.toml already has them, else build from cfg
+	// Preserve exact remote config when /opt/geoip/config.toml already exists (including empty cleared rule lists)
 	effectiveCfg := cfg
 	if base.found {
-		if len(base.rules) > 0 {
-			effectiveCfg.Rules = base.rules
-		}
-		if len(base.forwards) > 0 {
-			effectiveCfg.Forwards = base.forwards
-		}
-		if len(base.npmGroups) > 0 {
-			effectiveCfg.NPMGroups = base.npmGroups
-		}
+		effectiveCfg.Rules = base.rules
+		effectiveCfg.Forwards = base.forwards
+		effectiveCfg.NPMGroups = base.npmGroups
 		effectiveCfg.EnableNPM = base.npmEnabled
-		if base.whitelistV4 != "" {
-			effectiveCfg.WhitelistV4 = base.whitelistV4
-		}
-		if base.whitelistV6 != "" {
-			effectiveCfg.WhitelistV6 = base.whitelistV6
-		}
+		effectiveCfg.WhitelistV4 = base.whitelistV4
+		effectiveCfg.WhitelistV6 = base.whitelistV6
 	}
 	tomlText, cErr := buildConfigTOML(effectiveCfg, base, false)
 	if cErr != nil {
