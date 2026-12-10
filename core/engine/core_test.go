@@ -75,8 +75,8 @@ func TestCoreEngineVaultLifecycleLockUnlockResetAndBiometricLock(t *testing.T) {
 	if err := json.Unmarshal([]byte(initRaw), &initResp); err != nil || !initResp.OK {
 		t.Fatalf("Init failed: %s (err=%v)", initRaw, err)
 	}
-	if gotVer := eng.getAppVersion(); gotVer != "2.6.5" {
-		t.Fatalf("expected default getAppVersion() == 2.6.5, got %q", gotVer)
+	if gotVer := eng.getAppVersion(); gotVer != "2.6.6" {
+		t.Fatalf("expected default getAppVersion() == 2.6.6, got %q", gotVer)
 	}
 	if initResp.Data.Locked || initResp.Data.HasPassword {
 		t.Fatalf("expected fresh vault unlocked without password, got %+v", initResp.Data)

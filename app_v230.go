@@ -84,18 +84,6 @@ func hasComposeFileInEntries(entries []models.SFTPFileEntry) bool {
 	return false
 }
 
-func isCacheOlderThan(updatedAt string, maxAge time.Duration) bool {
-	ts := strings.TrimSpace(updatedAt)
-	if ts == "" {
-		return true
-	}
-	parsed, err := time.Parse(time.RFC3339Nano, ts)
-	if err != nil {
-		return true
-	}
-	return time.Since(parsed) > maxAge
-}
-
 func (a *App) onSessionConnectedHook(sessionID, serverID string) {
 	bgCtx := a.bgContext()
 	if bgCtx.Err() != nil {
@@ -114,12 +102,13 @@ func (a *App) onSessionConnectedHook(sessionID, serverID string) {
 	localStatus := setip.GetCacheStatus(cacheDir, combos)
 
 	var upstreamManifestAt string
-	if localStatus.Ready && isCacheOlderThan(localStatus.UpdatedAt, 10*time.Minute) {
+	if localStatus.Ready && setip.IsUpstreamCheckDue(cacheDir, 10*time.Minute) {
 		proxyCfg := store.GetSettings().EffectiveAppProxy()
 		upCtx, cancelUp := context.WithTimeout(bgCtx, 5*time.Second)
 		_, updated, _ := setip.CheckUpstreamSetipVersion(upCtx, proxyCfg, cacheDir)
 		upstreamManifestAt, _ = setip.FetchUpstreamIPDataManifestAt(upCtx, proxyCfg)
 		cancelUp()
+		setip.TouchUpstreamCheckedAt(cacheDir)
 		if updated {
 			localStatus = setip.GetCacheStatus(cacheDir, combos)
 		}

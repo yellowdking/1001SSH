@@ -22,8 +22,8 @@ func TestV250RPCsEventEnvelopesAndSetipScriptUpgradeConnectHook(t *testing.T) {
 	if raw := eng.InitSimple(dataDir, tempDir, "Windows", "", keyHex, ""); !strings.Contains(raw, `"ok":true`) {
 		t.Fatalf("Init failed: %s", raw)
 	}
-	if gotVer := eng.getAppVersion(); gotVer != "2.6.5" {
-		t.Fatalf("expected defaultAppVersion 2.6.5, got %q", gotVer)
+	if gotVer := eng.getAppVersion(); gotVer != "2.6.6" {
+		t.Fatalf("expected defaultAppVersion 2.6.6, got %q", gotVer)
 	}
 
 	// 1. sessionProxyGetStatus reflects AppProxyEnabled && EffectiveAppProxy().Host != ""
@@ -137,7 +137,7 @@ func TestV250RPCsEventEnvelopesAndSetipScriptUpgradeConnectHook(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(binDir, "setip-linux-amd64"), elfStub, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(cacheDir, "meta.json"), []byte(fmt.Sprintf(`{"updatedAt":%q,"listScriptVersion":"3.2.4","scriptVersion":"3.2.4"}`, nowRFC)), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(cacheDir, "meta.json"), []byte(fmt.Sprintf(`{"updatedAt":%q,"listScriptVersion":"3.2.5","scriptVersion":"3.2.5"}`, nowRFC)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(rawDir, "china.txt"), []byte("1.0.1.0/24\n"), 0o644); err != nil {
@@ -168,16 +168,16 @@ func TestV250RPCsEventEnvelopesAndSetipScriptUpgradeConnectHook(t *testing.T) {
 		t.Fatalf("expected 1 setip:sync-prompt event, got %s (err=%v)", hookRaw, err)
 	}
 	sp := hookBatch[0].SetipPrompt
-	if sp == nil || sp.ServerScriptVersion != "2.1.2" || sp.LocalScriptVersion != "3.2.4" || !sp.NeedsScriptUpgrade || !sp.NeedsListRefresh {
-		t.Fatalf("expected NeedsScriptUpgrade=true and NeedsListRefresh=true for 2.1.2 -> 3.2.4, got %+v", sp)
+	if sp == nil || sp.ServerScriptVersion != "2.1.2" || sp.LocalScriptVersion != "3.2.5" || !sp.NeedsScriptUpgrade || !sp.NeedsListRefresh {
+		t.Fatalf("expected NeedsScriptUpgrade=true and NeedsListRefresh=true for 2.1.2 -> 3.2.5, got %+v", sp)
 	}
 
-	// Once server LastPushedScriptVersion is updated to "3.2.4" and LastPushedListAt == LocalListAt, NeedsScriptUpgrade & NeedsListRefresh become false!
+	// Once server LastPushedScriptVersion is updated to "3.2.5" and LastPushedListAt == LocalListAt, NeedsScriptUpgrade & NeedsListRefresh become false!
 	_ = callRPC[models.SetipServerConfig](t, eng, "setipSaveServerConfig", fmt.Sprintf(`{
 		"serverId":%q,"mode":"local",
 		"rules":[{"ports":"443","regions":"china","enabled":true}],
 		"lastPushedListAt":%q,
-		"lastPushedScriptVersion":"3.2.4"
+		"lastPushedScriptVersion":"3.2.5"
 	}`, srv.ID, nowRFC))
 	eng.onSessionConnectedHook("sess-sg-2", srv.ID)
 
@@ -187,7 +187,7 @@ func TestV250RPCsEventEnvelopesAndSetipScriptUpgradeConnectHook(t *testing.T) {
 		t.Fatalf("expected 1 setip:sync-prompt event, got %s (err=%v)", hookRaw2, err)
 	}
 	sp2 := hookBatch2[0].SetipPrompt
-	if sp2 == nil || sp2.NeedsScriptUpgrade || sp2.NeedsListRefresh || sp2.ServerScriptVersion != "3.2.4" || sp2.LocalScriptVersion != "3.2.4" {
+	if sp2 == nil || sp2.NeedsScriptUpgrade || sp2.NeedsListRefresh || sp2.ServerScriptVersion != "3.2.5" || sp2.LocalScriptVersion != "3.2.5" {
 		t.Fatalf("expected up-to-date NeedsScriptUpgrade=false & NeedsListRefresh=false, got %+v", sp2)
 	}
 

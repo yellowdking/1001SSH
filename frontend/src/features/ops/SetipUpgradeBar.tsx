@@ -61,7 +61,7 @@ export const SetipUpgradeBar: React.FC<Props> = ({
   }
 
   const oldVerLabel = inspectRes?.version ? `v${inspectRes.version}` : '旧版'
-  const targetVerLabel = inspectRes?.localScriptVersion ? `v${inspectRes.localScriptVersion}` : 'v3.2.4'
+  const targetVerLabel = inspectRes?.localScriptVersion ? `v${inspectRes.localScriptVersion}` : 'v3.2.5'
 
   const handlePreview = async () => {
     if (!sessionId || previewLoading || running) return

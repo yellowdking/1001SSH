@@ -153,7 +153,7 @@ func TestV230AppProxySetipCombosConfigsLifecycleHooksAndLockedVaultRejection(t *
 	if err := os.WriteFile(filepath.Join(binDir, "setip-linux-amd64"), elfStub, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(cacheDir, "meta.json"), []byte(`{"updatedAt":"2026-12-08T01:00:00Z","scriptVersion":"3.2.4","listScriptVersion":"3.2.4"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(cacheDir, "meta.json"), []byte(`{"updatedAt":"2026-12-08T01:00:00Z","scriptVersion":"3.2.5","listScriptVersion":"3.2.5"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(rawDir, "china.txt"), []byte("1.0.1.0/24\n"), 0o644); err != nil {

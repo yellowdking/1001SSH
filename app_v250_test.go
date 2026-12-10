@@ -48,7 +48,7 @@ func TestDesktopV250SessionProxyBindingsDownloadProgressAndSetipVersionUpgradeHo
 		t.Fatal(err)
 	}
 	freshTS := time.Now().UTC().Format(time.RFC3339)
-	metaJSON := fmt.Sprintf(`{"updatedAt":%q,"listScriptVersion":"3.2.4","scriptVersion":"3.2.4"}`, freshTS)
+	metaJSON := fmt.Sprintf(`{"updatedAt":%q,"listScriptVersion":"3.2.5","scriptVersion":"3.2.5"}`, freshTS)
 	if err := os.WriteFile(filepath.Join(cacheDir, "meta.json"), []byte(metaJSON), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestDesktopV250SessionProxyBindingsDownloadProgressAndSetipVersionUpgradeHo
 		t.Fatalf("SetipSaveServerConfig failed: %v", err)
 	}
 
-	// Verify onSessionConnectedHook detects NeedsScriptUpgrade against 3.2.4
+	// Verify onSessionConnectedHook detects NeedsScriptUpgrade against 3.2.5
 	app.onSessionConnectedHook("", srv.ID)
 	var gotUpgradePrompt *models.SetipSyncPromptEvent
 	for _, ev := range sink.snapshot() {
@@ -99,7 +99,7 @@ func TestDesktopV250SessionProxyBindingsDownloadProgressAndSetipVersionUpgradeHo
 	if gotUpgradePrompt == nil {
 		t.Fatalf("expected setip:sync-prompt event emitted on connect")
 	}
-	if !gotUpgradePrompt.NeedsScriptUpgrade || !gotUpgradePrompt.NeedsListRefresh || gotUpgradePrompt.LocalScriptVersion != "3.2.4" || gotUpgradePrompt.ServerScriptVersion != "2.0.0" {
+	if !gotUpgradePrompt.NeedsScriptUpgrade || !gotUpgradePrompt.NeedsListRefresh || gotUpgradePrompt.LocalScriptVersion != "3.2.5" || gotUpgradePrompt.ServerScriptVersion != "2.0.0" {
 		t.Fatalf("unexpected setip:sync-prompt upgrade payload: %+v", gotUpgradePrompt)
 	}
 

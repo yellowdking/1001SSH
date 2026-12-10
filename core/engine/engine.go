@@ -27,7 +27,7 @@ import (
 
 const (
 	iosMemoryLimitBytes = 256 << 20 // 256 MiB
-	defaultAppVersion   = "2.6.5"
+	defaultAppVersion   = "2.6.6"
 	composeCheckTTL     = 3 * time.Minute
 )
 
@@ -475,18 +475,6 @@ func hasComposeFileInEntries(entries []models.SFTPFileEntry) bool {
 	return false
 }
 
-func isCacheOlderThan(updatedAt string, maxAge time.Duration) bool {
-	ts := strings.TrimSpace(updatedAt)
-	if ts == "" {
-		return true
-	}
-	parsed, err := time.Parse(time.RFC3339Nano, ts)
-	if err != nil {
-		return true
-	}
-	return time.Since(parsed) > maxAge
-}
-
 func (e *Engine) onSessionConnectedHook(sessionID, serverID string) {
 	bgCtx := e.bgContext()
 	if bgCtx.Err() != nil {
@@ -507,12 +495,13 @@ func (e *Engine) onSessionConnectedHook(sessionID, serverID string) {
 	// If local cache is older than 10 minutes (and exists on disk), check upstream setip.sh.sha256 & ip-data/manifest.json
 	// within 5s so newly published setip versions and fused GeoIP list updates on GitHub are detected on connect.
 	var upstreamManifestAt string
-	if localStatus.Ready && isCacheOlderThan(localStatus.UpdatedAt, 10*time.Minute) {
+	if localStatus.Ready && setip.IsUpstreamCheckDue(cacheDir, 10*time.Minute) {
 		proxyCfg := store.GetSettings().EffectiveAppProxy()
 		upCtx, cancelUp := context.WithTimeout(bgCtx, 5*time.Second)
 		_, updated, _ := setip.CheckUpstreamSetipVersion(upCtx, proxyCfg, cacheDir)
 		upstreamManifestAt, _ = setip.FetchUpstreamIPDataManifestAt(upCtx, proxyCfg)
 		cancelUp()
+		setip.TouchUpstreamCheckedAt(cacheDir)
 		if updated {
 			localStatus = setip.GetCacheStatus(cacheDir, combos)
 		}

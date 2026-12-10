@@ -298,11 +298,11 @@ func setipTestTempDir(t *testing.T) string {
 }
 
 func TestV3ListsELFBundleAndLocalVsServerApply(t *testing.T) {
-	if LatestKnownSetipVersion != "3.2.4" {
-		t.Fatalf("expected LatestKnownSetipVersion == 3.2.4, got %q", LatestKnownSetipVersion)
+	if LatestKnownSetipVersion != "3.2.5" {
+		t.Fatalf("expected LatestKnownSetipVersion == 3.2.5, got %q", LatestKnownSetipVersion)
 	}
 	proxyCfg, proxyHits := startForwardHTTPProxy(t)
-	sources1 := startMockSetipV3Upstream(t, "14.20.0.128/25", "3.2.4")
+	sources1 := startMockSetipV3Upstream(t, "14.20.0.128/25", "3.2.5")
 	cacheDir := setipTestTempDir(t)
 
 	// Seed stale legacy cache files that must be pruned on RefreshLocalLists
@@ -319,7 +319,7 @@ func TestV3ListsELFBundleAndLocalVsServerApply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RefreshLocalListsFromSources failed: %v", err)
 	}
-	if !status.Ready || status.FileCount != 32 || status.ScriptVersion != "3.2.4" || len(status.ScriptSHA256) != 64 {
+	if !status.Ready || status.FileCount != 32 || status.ScriptVersion != "3.2.5" || len(status.ScriptSHA256) != 64 {
 		t.Fatalf("unexpected cache status: %+v", status)
 	}
 	if proxyHits.Load() < 34 {
@@ -385,8 +385,8 @@ func TestV3ListsELFBundleAndLocalVsServerApply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ApplyConfigWithSources (local) failed: %v", err)
 	}
-	if !sawApplyCache || !sawConfirm || appliedLocal.LastPushedScriptVersion != "3.2.4" {
-		t.Fatalf("expected apply+confirm+3.2.4, got apply=%v confirm=%v cfg=%+v", sawApplyCache, sawConfirm, appliedLocal)
+	if !sawApplyCache || !sawConfirm || appliedLocal.LastPushedScriptVersion != "3.2.5" {
+		t.Fatalf("expected apply+confirm+3.2.5, got apply=%v confirm=%v cfg=%+v", sawApplyCache, sawConfirm, appliedLocal)
 	}
 
 	tarEntries := readTarGzEntries(t, pushedTar)
@@ -511,5 +511,58 @@ func TestParseNPMGroupSpecWithUnderscoreRegionNames(t *testing.T) {
 			t.Fatalf("parseNPMGroupSpec(%q) = (%q, %q, %q), want (%q, %q, %q)",
 				tc.raw, name, regs, st, tc.wantName, tc.wantRegion, tc.wantState)
 		}
+	}
+}
+
+func TestRefreshLocalListsKeepsUpdatedAtStableWhenDatasetUnchanged(t *testing.T) {
+	sources1 := startMockSetipV3Upstream(t, "14.20.0.128/25", "3.2.5")
+	cacheDir := setipTestTempDir(t)
+
+	// Seed legacy v2 CF files that should be silently cleaned on refresh
+	rawDir := filepath.Join(cacheDir, "raw")
+	_ = os.MkdirAll(rawDir, 0o755)
+	_ = os.WriteFile(filepath.Join(rawDir, "cf-ips-v4.txt"), []byte("1.1.1.0/24\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(rawDir, "cf-ips-v6.txt"), []byte("2606:4700::/32\n"), 0o644)
+
+	st1, err := RefreshLocalListsFromSources(context.Background(), models.ProxyConfig{}, cacheDir, nil, nil, sources1)
+	if err != nil {
+		t.Fatalf("initial RefreshLocalListsFromSources failed: %v", err)
+	}
+	if st1.FileCount != 32 || st1.UpdatedAt == "" {
+		t.Fatalf("expected clean 32-file status, got %+v", st1)
+	}
+
+	// Simulate an older UpdatedAt + older CheckedAt (matching an existing server push timestamp)
+	metaPath := filepath.Join(cacheDir, "meta.json")
+	oldTS := "2026-12-01T00:00:00Z"
+	metaBytes, _ := os.ReadFile(metaPath)
+	updatedJSON := strings.ReplaceAll(string(metaBytes), st1.UpdatedAt, oldTS)
+	if err := os.WriteFile(metaPath, []byte(updatedJSON), 0o644); err != nil {
+		t.Fatalf("rewrite meta.json: %v", err)
+	}
+	if !IsUpstreamCheckDue(cacheDir, 10*time.Minute) {
+		t.Fatalf("expected IsUpstreamCheckDue true for backdated meta.json")
+	}
+
+	// Refreshing again with identical metowolf dataset must NOT advance UpdatedAt, while refreshing CheckedAt
+	st2, err := RefreshLocalListsFromSources(context.Background(), models.ProxyConfig{}, cacheDir, nil, nil, sources1)
+	if err != nil {
+		t.Fatalf("second RefreshLocalListsFromSources failed: %v", err)
+	}
+	if st2.UpdatedAt != oldTS {
+		t.Fatalf("expected UpdatedAt preserved (%q) when dataset is unchanged, got %q", oldTS, st2.UpdatedAt)
+	}
+	if IsUpstreamCheckDue(cacheDir, 10*time.Minute) {
+		t.Fatalf("expected IsUpstreamCheckDue false right after refresh")
+	}
+
+	// Refreshing with altered upstream CIDR MUST advance UpdatedAt
+	sources2 := startMockSetipV3Upstream(t, "14.20.0.0/24", "3.2.5")
+	st3, err := RefreshLocalListsFromSources(context.Background(), models.ProxyConfig{}, cacheDir, nil, nil, sources2)
+	if err != nil {
+		t.Fatalf("third RefreshLocalListsFromSources failed: %v", err)
+	}
+	if !IsTimestampNewer(st3.UpdatedAt, oldTS) {
+		t.Fatalf("expected UpdatedAt to advance when upstream CIDR changes, old=%q new=%q", oldTS, st3.UpdatedAt)
 	}
 }

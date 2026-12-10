@@ -29,7 +29,7 @@ const (
 	DefaultSetipScriptURL        = DefaultSetipReleaseBaseURL + "/setip-linux-amd64"
 	DefaultSetipSHA256URL        = DefaultSetipReleaseBaseURL + "/checksums.txt"
 	DefaultIPListBaseURL         = "https://metowolf.github.io/iplist/data"
-	LatestKnownSetipVersion      = "3.2.4"
+	LatestKnownSetipVersion      = "3.2.5"
 
 	maxDownloadBytes = 32 << 20 // 32 MiB per binary / list
 	downloadWorkers  = 8
@@ -73,10 +73,82 @@ func defaultUpstreamSources() UpstreamSources {
 
 type cacheMeta struct {
 	UpdatedAt         string            `json:"updatedAt"`
+	CheckedAt         string            `json:"checkedAt,omitempty"`
+	ListDataHash      string            `json:"listDataHash,omitempty"`
 	ListScriptVersion string            `json:"listScriptVersion,omitempty"`
 	ScriptVersion     string            `json:"scriptVersion,omitempty"`
 	ScriptSHA256      string            `json:"scriptSha256,omitempty"`
 	BinSHA256         map[string]string `json:"binSha256,omitempty"`
+}
+
+func computeDatasetHash(files map[string][]byte, orderedNames []string) string {
+	h := sha256.New()
+	for _, fname := range orderedNames {
+		h.Write([]byte(fname))
+		h.Write([]byte{0})
+		h.Write(files[fname])
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func computeDiskDatasetHash(rawDir string, orderedNames []string) (string, bool) {
+	files := make(map[string][]byte, len(orderedNames))
+	for _, fname := range orderedNames {
+		raw, err := os.ReadFile(filepath.Join(rawDir, fname))
+		if err != nil || len(raw) == 0 {
+			return "", false
+		}
+		files[fname] = raw
+	}
+	return computeDatasetHash(files, orderedNames), true
+}
+
+// IsUpstreamCheckDue reports whether the local cache should check upstream for new binary/list updates.
+func IsUpstreamCheckDue(cacheDir string, maxAge time.Duration) bool {
+	if strings.TrimSpace(cacheDir) == "" {
+		return true
+	}
+	raw, err := os.ReadFile(filepath.Join(cacheDir, "meta.json"))
+	if err != nil {
+		return true
+	}
+	var m cacheMeta
+	if json.Unmarshal(raw, &m) != nil {
+		return true
+	}
+	ts := strings.TrimSpace(m.CheckedAt)
+	if ts == "" {
+		ts = strings.TrimSpace(m.UpdatedAt)
+	}
+	if ts == "" {
+		return true
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, ts)
+	if err != nil {
+		return true
+	}
+	return time.Since(parsed) > maxAge
+}
+
+// TouchUpstreamCheckedAt records the latest upstream check time in meta.json without altering UpdatedAt.
+func TouchUpstreamCheckedAt(cacheDir string) {
+	if strings.TrimSpace(cacheDir) == "" {
+		return
+	}
+	metaPath := filepath.Join(cacheDir, "meta.json")
+	raw, err := os.ReadFile(metaPath)
+	if err != nil {
+		return
+	}
+	var m cacheMeta
+	if json.Unmarshal(raw, &m) != nil {
+		return
+	}
+	m.CheckedAt = time.Now().UTC().Format(time.RFC3339)
+	if b, mErr := json.Marshal(m); mErr == nil {
+		_ = writeFileAtomic(metaPath, b, 0o644)
+	}
 }
 
 // NormalizeLinuxArch maps Linux uname -m output ("x86_64", "amd64", "aarch64", "arm64") to Go release arch.
@@ -592,7 +664,22 @@ func RefreshLocalListsFromSources(
 		return models.SetipListCacheStatus{}, fmt.Errorf("下载 IP 库失败: %w", dlErr)
 	}
 
-	// 3. Write all 32 raw files and prune any legacy residual files (cn/hk/mo/tw/manifest/sig)
+	// 3. Inspect existing cache & dataset hash before overwriting raw files
+	var prevMeta cacheMeta
+	if rawMeta, rErr := os.ReadFile(filepath.Join(cacheDir, "meta.json")); rErr == nil {
+		_ = json.Unmarshal(rawMeta, &prevMeta)
+	}
+	hadStale := false
+	for _, stale := range staleRawCacheFiles {
+		if _, sErr := os.Lstat(filepath.Join(rawDir, stale)); sErr == nil {
+			hadStale = true
+			break
+		}
+	}
+	prevDiskHash, prevDiskOK := computeDiskDatasetHash(rawDir, baseFiles)
+	newDataHash := computeDatasetHash(files, baseFiles)
+
+	// 4. Write all 32 raw files and prune any legacy residual files (cn/hk/mo/tw/manifest/sig/v2 CF lists)
 	for _, fname := range baseFiles {
 		if err := writeFileAtomic(filepath.Join(rawDir, fname), files[fname], 0o644); err != nil {
 			return models.SetipListCacheStatus{}, err
@@ -601,20 +688,29 @@ func RefreshLocalListsFromSources(
 	for _, stale := range staleRawCacheFiles {
 		_ = os.Remove(filepath.Join(rawDir, stale))
 	}
+	for _, legacyCF := range []string{"cf-ips-v4.txt", "cf-ips-v6.txt"} {
+		_ = os.Remove(filepath.Join(rawDir, legacyCF))
+	}
 
-	// 4. Rebuild local combination previews (never packed into v3 cache bundle)
+	// 5. Rebuild local combination previews (never packed into v3 cache bundle)
 	if _, err := RebuildAllComboFiles(cacheDir, combos, activeRuleRegions); err != nil {
 		return models.SetipListCacheStatus{}, fmt.Errorf("生成组合地区名单失败: %w", err)
 	}
 
-	var prevMeta cacheMeta
-	if rawMeta, rErr := os.ReadFile(filepath.Join(cacheDir, "meta.json")); rErr == nil {
-		_ = json.Unmarshal(rawMeta, &prevMeta)
-	}
 	if prevMeta.BinSHA256 == nil {
 		prevMeta.BinSHA256 = map[string]string{}
 	}
-	prevMeta.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	nowTS := time.Now().UTC().Format(time.RFC3339)
+	prevMeta.CheckedAt = nowTS
+	dataUnchanged := strings.TrimSpace(prevMeta.UpdatedAt) != "" &&
+		!hadStale &&
+		!IsSetipVersionOutdated(prevMeta.ListScriptVersion, "3.2.0") &&
+		((prevMeta.ListDataHash != "" && prevMeta.ListDataHash == newDataHash) ||
+			(prevDiskOK && prevDiskHash == newDataHash))
+	if !dataUnchanged {
+		prevMeta.UpdatedAt = nowTS
+	}
+	prevMeta.ListDataHash = newDataHash
 	prevMeta.ListScriptVersion = ver
 	prevMeta.ScriptVersion = ver
 	prevMeta.ScriptSHA256 = actualSHA
@@ -637,7 +733,7 @@ func FetchUpstreamIPDataManifestAt(ctx context.Context, proxyCfg models.ProxyCon
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("User-Agent", "GravitySSH/2.6.4")
+	req.Header.Set("User-Agent", "GravitySSH")
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", err

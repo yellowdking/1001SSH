@@ -110,7 +110,7 @@ enabled = true
 }
 
 func TestRunSetipUpgradeLocalModeZeroLockoutAndCleansResiduals(t *testing.T) {
-	sources := startMockSetipV3Upstream(t, "116.1.0.0/24", "3.2.4")
+	sources := startMockSetipV3Upstream(t, "116.1.0.0/24", "3.2.5")
 	cacheDir := t.TempDir()
 
 	rawTOML := `
@@ -165,7 +165,7 @@ enabled = true
 				bundleBytes = append([]byte(nil), stdin...)
 				return []byte("OK\n"), nil
 			case strings.Contains(cmd, "/usr/local/bin/setip --version"):
-				return []byte("setip 3.2.4\n"), nil
+				return []byte("setip 3.2.5\n"), nil
 			case strings.Contains(decoded, "/usr/local/bin/setip status --json"):
 				return []byte(`{"firewall":{"active":true}}`), nil
 			case strings.Contains(decoded, "/usr/local/bin/setip confirm --json"):
@@ -194,7 +194,7 @@ enabled = true
 	if err != nil {
 		t.Fatalf("RunSetipUpgradeWithSources failed: %v", err)
 	}
-	if res.OldVersion != "3.1.0" || res.NewVersion != "3.2.4" || !res.ResidualsCleaned {
+	if res.OldVersion != "3.1.0" || res.NewVersion != "3.2.5" || !res.ResidualsCleaned {
 		t.Fatalf("unexpected upgrade result: %+v", res)
 	}
 	if res.FWRulesMigrated != 2 || res.PFRulesMigrated != 1 || res.NPMGroupsMigrated != 1 {
