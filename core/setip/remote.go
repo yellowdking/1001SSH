@@ -1601,9 +1601,6 @@ rm -rf "$STAGE" /opt/geoip/cache.old /opt/geoip/cache.new
 mkdir -p /opt/geoip /usr/local/bin "$STAGE"
 tar -xzf - -C "$STAGE"
 chmod 0755 "$STAGE/setip"
-if [ -f /usr/local/bin/setip ]; then
-  cp -f /usr/local/bin/setip /opt/geoip/.setip.prev && chmod 0700 /opt/geoip/.setip.prev
-fi
 mv -f "$STAGE/setip" /usr/local/bin/.setip.gssh.tmp
 mv -f /usr/local/bin/.setip.gssh.tmp /usr/local/bin/setip
 mv -f "$STAGE/cache" /opt/geoip/cache.new
@@ -1611,7 +1608,7 @@ if [ -d /opt/geoip/cache ]; then
   mv -f /opt/geoip/cache /opt/geoip/cache.old
 fi
 mv -f /opt/geoip/cache.new /opt/geoip/cache
-rm -rf /opt/geoip/cache.old "$STAGE"
+rm -rf /opt/geoip/cache.old "$STAGE" /opt/geoip/.setip.prev
 `
 	cmd := wrapRootShellWithStdin(strings.TrimSpace(installScript))
 	if out, err := exec.ExecOnSession(ctx, sessionID, cmd, bytes.NewReader(bundleBytes), 3*time.Minute); err != nil {

@@ -210,8 +210,17 @@ enabled = true
 		t.Fatalf("expected progress events ending in done, got %v", stages)
 	}
 
-	var sawCleanup, sawApply bool
+	var sawCleanup, sawApply, sawBundlePush bool
 	for _, sc := range scripts {
+		if strings.Contains(sc, "tar -xzf - -C") {
+			sawBundlePush = true
+			if strings.Contains(sc, "cp -f /usr/local/bin/setip /opt/geoip/.setip.prev") {
+				t.Fatalf("bundle push script must not create residual .setip.prev")
+			}
+			if !strings.Contains(sc, "rm -rf /opt/geoip/cache.old \"$STAGE\" /opt/geoip/.setip.prev") {
+				t.Fatalf("bundle push script should clean any existing .setip.prev")
+			}
+		}
 		if strings.Contains(sc, "if [ -e /usr/local/bin/setip ] || [ -e /opt/geoip ]") {
 			sawCleanup = true
 			for _, mustContain := range []string{
@@ -242,8 +251,8 @@ enabled = true
 			}
 		}
 	}
-	if !sawCleanup || !sawApply {
-		t.Fatalf("expected both cleanup (%v) and apply (%v) scripts to execute", sawCleanup, sawApply)
+	if !sawCleanup || !sawApply || !sawBundlePush {
+		t.Fatalf("expected cleanup (%v), bundlePush (%v), and apply (%v) scripts to execute", sawCleanup, sawBundlePush, sawApply)
 	}
 	if len(bundleBytes) == 0 {
 		t.Fatalf("expected 32-file cache bundle tar.gz upload in local mode")
