@@ -195,6 +195,7 @@ describe('keyVaultActions & SSH key deploy RPC bindings', () => {
     expect(unlockedHtml).toContain('title="重命名"')
     expect(unlockedHtml).toContain('aria-label="重命名密钥 id_ed25519_vps2"')
     expect(unlockedHtml).not.toContain('已锁定')
+    expect(unlockedHtml).not.toContain('SHA256:')
 
     const lockedHtml = renderToStaticMarkup(
       React.createElement(KeyCardItem, {
@@ -209,6 +210,7 @@ describe('keyVaultActions & SSH key deploy RPC bindings', () => {
     expect(lockedHtml).toContain('aria-label="解锁密钥 id_ed25519_vps2"')
     expect(lockedHtml).toContain('title="已关联服务器，已锁定"')
     expect(lockedHtml).toContain('disabled=""')
+    expect(lockedHtml).not.toContain('SHA256:')
 
     const srv = makeServer()
     const tabHtml = renderToStaticMarkup(

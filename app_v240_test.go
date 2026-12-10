@@ -12,8 +12,8 @@ import (
 func TestDesktopV240BuiltinSkinsPersistenceNormalizationAndReleaseWorkflowRetention(t *testing.T) {
 	app, _ := newTestAppWithVault(t)
 
-	if got := app.GetAppVersion(); got != "2.6.12" {
-		t.Fatalf("expected desktop AppVersion=2.6.12, got %q", got)
+	if got := app.GetAppVersion(); got != "2.6.13" {
+		t.Fatalf("expected desktop AppVersion=2.6.13, got %q", got)
 	}
 
 	initial, err := app.GetSettings()

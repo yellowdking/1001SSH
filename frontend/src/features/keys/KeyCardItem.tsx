@@ -1,5 +1,5 @@
 import React from 'react'
-import { Check, CheckCircle2, Copy, Fingerprint, Lock, Pencil, Trash2, UploadCloud } from 'lucide-react'
+import { Check, CheckCircle2, Copy, Lock, Pencil, Trash2, UploadCloud } from 'lucide-react'
 import type { SSHKeyMeta } from '../../types'
 import { useCopyFeedback } from '../../shared/hooks/useCopyFeedback'
 
@@ -56,12 +56,6 @@ export const KeyCardItem: React.FC<Props> = React.memo(({ item: k, onDeploy, onU
             )}
             <span className="text-[11px] text-ag-subtle">关联 {k.usageCount} 台服务器</span>
           </div>
-          {k.fingerprint && (
-            <div className="mt-1.5 flex items-center gap-1.5 text-[11px] font-mono text-ag-muted min-w-0" title={k.fingerprint}>
-              <Fingerprint className="w-3.5 h-3.5 text-sky-400/80 shrink-0" />
-              <span className="truncate select-all">{k.fingerprint}</span>
-            </div>
-          )}
           {k.comment && <div className="mt-1 text-xs text-ag-muted truncate">备注：{k.comment}</div>}
         </div>
 

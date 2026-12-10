@@ -18,8 +18,8 @@ func TestV240ThemeSettingsPersistenceAndNormalization(t *testing.T) {
 	if raw := eng.InitSimple(dataDir, tempDir, "Windows", "", keyHex, ""); !strings.Contains(raw, `"ok":true`) {
 		t.Fatalf("Init failed: %s", raw)
 	}
-	if gotVer := eng.getAppVersion(); gotVer != "2.6.12" {
-		t.Fatalf("expected defaultAppVersion 2.6.12, got %q", gotVer)
+	if gotVer := eng.getAppVersion(); gotVer != "2.6.13" {
+		t.Fatalf("expected defaultAppVersion 2.6.13, got %q", gotVer)
 	}
 
 	// Default theme on fresh vault must be "dark"
