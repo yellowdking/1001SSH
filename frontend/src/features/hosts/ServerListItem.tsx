@@ -1,7 +1,18 @@
 import React from 'react'
-import { Activity, Edit3, Globe, KeyRound, Trash2, Waypoints } from 'lucide-react'
+import { Activity, Edit3, Globe, KeyRound, Lock, Trash2, Waypoints } from 'lucide-react'
 import type { ServerLatencyResult, ServerView } from '../../types'
 import { formatLatencyBadge } from './useHostsSlice'
+
+export function formatAuthTypeBadge(authType: ServerView['authType']): { label: string; kind: 'key' | 'password' | 'both' } {
+  switch (authType) {
+    case 'key':
+      return { label: '密钥', kind: 'key' }
+    case 'both':
+      return { label: '密钥+密码', kind: 'both' }
+    default:
+      return { label: '密码', kind: 'password' }
+  }
+}
 
 interface Props {
   server: ServerView
@@ -28,7 +39,7 @@ export const ServerListItem: React.FC<Props> = React.memo(({
 }) => {
   const hasProxy = server.proxy?.type && server.proxy.type !== 'none'
   const hasJump = server.jumpHost?.mode && server.jumpHost.mode !== 'none'
-  const hasKey = !!server.sshKeyId
+  const authBadge = formatAuthTypeBadge(server.authType)
   const latencyLabel = formatLatencyBadge(latency)
 
   return (
@@ -72,28 +83,38 @@ export const ServerListItem: React.FC<Props> = React.memo(({
             <div className="text-[11px] font-mono text-ag-muted truncate mt-0.5">
               {server.username}@{server.host}:{server.port}
             </div>
-            {(hasProxy || hasJump || hasKey) && (
-              <div className="flex flex-wrap items-center gap-1 mt-1.5">
-                {hasKey && (
-                  <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/20">
-                    <KeyRound className="w-2.5 h-2.5" />
-                    密钥
-                  </span>
-                )}
-                {hasProxy && (
-                  <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/20">
-                    <Globe className="w-2.5 h-2.5" />
-                    代理
-                  </span>
-                )}
-                {hasJump && (
-                  <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/20">
-                    <Waypoints className="w-2.5 h-2.5" />
-                    跳板
-                  </span>
-                )}
-              </div>
-            )}
+            <div className="flex flex-wrap items-center gap-1 mt-1.5">
+              {authBadge.kind === 'key' && (
+                <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/20">
+                  <KeyRound className="w-2.5 h-2.5" />
+                  {authBadge.label}
+                </span>
+              )}
+              {authBadge.kind === 'password' && (
+                <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/20">
+                  <Lock className="w-2.5 h-2.5" />
+                  {authBadge.label}
+                </span>
+              )}
+              {authBadge.kind === 'both' && (
+                <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/20">
+                  <KeyRound className="w-2.5 h-2.5" />
+                  {authBadge.label}
+                </span>
+              )}
+              {hasProxy && (
+                <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/20">
+                  <Globe className="w-2.5 h-2.5" />
+                  代理
+                </span>
+              )}
+              {hasJump && (
+                <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/20">
+                  <Waypoints className="w-2.5 h-2.5" />
+                  跳板
+                </span>
+              )}
+            </div>
           </div>
         </div>
 

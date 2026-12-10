@@ -162,11 +162,12 @@ describe('keyVaultActions & SSH key deploy RPC bindings', () => {
     expect(busy).toBe(false)
   })
 
-  it('wires RenameSSHKey and DeploySSHKeyToServers(clearOldKeys) through wailsApi', async () => {
+  it('wires RenameSSHKey, DeploySSHKeyToServers(clearOldKeys), and UnlockSSHKeyToPassword through wailsApi', async () => {
     const RenameSSHKey = vi.fn().mockResolvedValue(makeKey({ name: 'prod' }))
     const DeploySSHKeyToServers = vi.fn().mockResolvedValue([])
+    const UnlockSSHKeyToPassword = vi.fn().mockResolvedValue([{ serverId: 'srv-1', serverName: 'prod', ok: true, message: '已恢复密码登录' }])
     ;(globalThis as unknown as { window: unknown }).window = {
-      go: { main: { App: { RenameSSHKey, DeploySSHKeyToServers } } },
+      go: { main: { App: { RenameSSHKey, DeploySSHKeyToServers, UnlockSSHKeyToPassword } } },
     }
 
     await api.renameSSHKey('key-1', 'prod')
@@ -177,6 +178,9 @@ describe('keyVaultActions & SSH key deploy RPC bindings', () => {
 
     await api.deploySSHKeyToServers('key-1', ['srv-1'], 2222, true)
     expect(DeploySSHKeyToServers).toHaveBeenLastCalledWith('key-1', ['srv-1'], 2222, true)
+
+    await api.unlockSSHKeyToPassword('key-1', ['srv-1'], 'NewPass!123')
+    expect(UnlockSSHKeyToPassword).toHaveBeenLastCalledWith('key-1', ['srv-1'], 'NewPass!123')
   })
 
   it('renders unlocked vs locked actions on KeyCardItem and clearOldKeys option on ServerBasicTab', () => {
@@ -196,11 +200,13 @@ describe('keyVaultActions & SSH key deploy RPC bindings', () => {
       React.createElement(KeyCardItem, {
         item: makeKey({ usageCount: 2 }),
         onDeploy: () => {},
+        onUnlock: () => {},
         onRename: () => {},
         onDelete: () => {},
       }),
     )
     expect(lockedHtml).toContain('已锁定')
+    expect(lockedHtml).toContain('aria-label="解锁密钥 id_ed25519_vps2"')
     expect(lockedHtml).toContain('title="已关联服务器，已锁定"')
     expect(lockedHtml).toContain('disabled=""')
 

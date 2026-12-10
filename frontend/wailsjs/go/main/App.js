@@ -481,3 +481,7 @@ export function SessionProxySystemUpdate(arg1, arg2) {
 export function SessionProxyDownload(arg1) {
   return window['go']['main']['App']['SessionProxyDownload'](arg1);
 }
+
+export function UnlockSSHKeyToPassword(arg1, arg2, arg3) {
+  return window['go']['main']['App']['UnlockSSHKeyToPassword'](arg1, arg2, arg3);
+}

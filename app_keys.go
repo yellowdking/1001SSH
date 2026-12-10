@@ -210,3 +210,14 @@ func (a *App) DeploySSHKeyToServers(keyID string, serverIDs []string, newPort in
 	}
 	return sshMgr.DeploySSHKeyToServers(ctx, keyID, serverIDs, newPort, clearOldKeys)
 }
+
+func (a *App) UnlockSSHKeyToPassword(keyID string, serverIDs []string, password string) ([]models.KeyDeployResult, error) {
+	_, sshMgr, ctx, err := a.unlockedDeps()
+	if err != nil {
+		return nil, err
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return sshMgr.RestorePasswordLoginForKey(ctx, keyID, serverIDs, password)
+}

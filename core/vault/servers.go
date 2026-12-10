@@ -453,6 +453,42 @@ func (s *Store) ApplyHardenedKeyDeploy(serverID, keyID string, newPort int) erro
 	return fmt.Errorf("服务器不存在: %s", serverID)
 }
 
+// RestoreServerPasswordAuth switches a server from key-based auth back to password auth,
+// clears the bound SSHKeyID, stores newPassword, and persists atomically.
+func (s *Store) RestoreServerPasswordAuth(serverID, keyID, newPassword string) error {
+	if newPassword == "" {
+		return errors.New("密码不能为空")
+	}
+	if strings.ContainsAny(newPassword, "\x00\r\n") {
+		return errors.New("密码不能包含换行或空字符")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return errVaultClosed
+	}
+	if s.locked {
+		return errors.New("配置文件已锁定")
+	}
+	for i := range s.data.Servers {
+		if s.data.Servers[i].ID == serverID {
+			prev := s.data.Servers[i]
+			s.data.Servers[i].AuthType = models.AuthPassword
+			s.data.Servers[i].Password = newPassword
+			if keyID == "" || s.data.Servers[i].SSHKeyID == keyID {
+				s.data.Servers[i].SSHKeyID = ""
+			}
+			s.data.Servers[i].UpdatedAt = time.Now()
+			if err := s.saveLocked(); err != nil {
+				s.data.Servers[i] = prev
+				return err
+			}
+			return nil
+		}
+	}
+	return fmt.Errorf("服务器不存在: %s", serverID)
+}
+
 func (s *Store) MarkServerConnected(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -862,7 +862,33 @@ func TestSSHKeySequentialNamingRenameRollbackAndSyncMerge(t *testing.T) {
 		t.Fatalf("expected locked key DeleteSSHKey rejection, got %v", err)
 	}
 
-	// Unlock k2 by removing the server binding, then test RenameSSHKey validation & rollback
+	// RestoreServerPasswordAuth rejects empty / newline passwords & missing server IDs.
+	if err := store.RestoreServerPasswordAuth(srv2.ID, k2.ID, ""); err == nil {
+		t.Fatal("expected empty password error")
+	}
+	if err := store.RestoreServerPasswordAuth(srv2.ID, k2.ID, "bad\npass"); err == nil {
+		t.Fatal("expected newline password error")
+	}
+	if err := store.RestoreServerPasswordAuth("missing-srv", k2.ID, "NewPass!123"); err == nil {
+		t.Fatal("expected missing server error")
+	}
+
+	// RestoreServerPasswordAuth switches server to AuthPassword, clears SSHKeyID, and unlocks k2.
+	if err := store.RestoreServerPasswordAuth(srv2.ID, k2.ID, "NewPass!123"); err != nil {
+		t.Fatalf("RestoreServerPasswordAuth failed: %v", err)
+	}
+	srvAfter, err := store.GetServerInternal(srv2.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if srvAfter.AuthType != models.AuthPassword || srvAfter.Password != "NewPass!123" || srvAfter.SSHKeyID != "" {
+		t.Fatalf("expected password auth after restore, got %+v", srvAfter)
+	}
+	if _, err := store.RenameSSHKey(k2.ID, "UnlockedAfterRestore"); err != nil {
+		t.Fatalf("expected k2 to be unlocked after RestoreServerPasswordAuth, got %v", err)
+	}
+
+	// Delete srv2 before remaining tests.
 	if err := store.DeleteServer(srv2.ID); err != nil {
 		t.Fatal(err)
 	}

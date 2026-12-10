@@ -6,12 +6,13 @@ import { useCopyFeedback } from '../../shared/hooks/useCopyFeedback'
 interface Props {
   item: SSHKeyMeta
   onDeploy: (k: SSHKeyMeta) => void
+  onUnlock?: (k: SSHKeyMeta) => void
   onRename: (k: SSHKeyMeta) => void
   onDelete: (k: SSHKeyMeta) => void
   onToast?: (msg: string, type?: 'info' | 'error') => void
 }
 
-export const KeyCardItem: React.FC<Props> = React.memo(({ item: k, onDeploy, onRename, onDelete, onToast }) => {
+export const KeyCardItem: React.FC<Props> = React.memo(({ item: k, onDeploy, onUnlock, onRename, onDelete, onToast }) => {
   const { copied, copy } = useCopyFeedback()
   const hasPublicKey = Boolean(k.publicKey && k.publicKey.trim())
   const isLocked = k.usageCount > 0
@@ -42,10 +43,16 @@ export const KeyCardItem: React.FC<Props> = React.memo(({ item: k, onDeploy, onR
               </span>
             )}
             {isLocked && (
-              <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-amber-500/[0.12] text-amber-300 border border-amber-500/25">
+              <button
+                type="button"
+                onClick={() => onUnlock?.(k)}
+                title="解锁密钥"
+                aria-label={`解锁密钥 ${k.name}`}
+                className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded bg-amber-500/[0.12] hover:bg-amber-500/25 text-amber-300 border border-amber-500/25 transition cursor-pointer"
+              >
                 <Lock className="w-3 h-3" />
                 已锁定
-              </span>
+              </button>
             )}
             <span className="text-[11px] text-ag-subtle">关联 {k.usageCount} 台服务器</span>
           </div>

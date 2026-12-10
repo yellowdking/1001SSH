@@ -243,3 +243,5 @@ export function SessionProxySetEnabled(arg1:string,arg2:boolean,arg3:boolean):Pr
 export function SessionProxySystemUpdate(arg1:string,arg2:string):Promise<models.RemoteProxyStatus>;
 
 export function SessionProxyDownload(arg1:models.ProxyDownloadRequest):Promise<models.ProxyDownloadResult>;
+
+export function UnlockSSHKeyToPassword(arg1:string,arg2:Array<string>,arg3:string):Promise<Array<models.KeyDeployResult>>;

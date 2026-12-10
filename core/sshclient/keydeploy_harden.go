@@ -136,6 +136,8 @@ func mapHardeningExecError(out []byte, runErr error, newPort int) error {
 			return errors.New("配置生效检查失败，已回滚")
 		case 47:
 			return errors.New("重载服务失败，已回滚")
+		case 48:
+			return errors.New("设置系统密码失败")
 		}
 	}
 	if strings.Contains(outStr, "ERR_NO_SUDO") {

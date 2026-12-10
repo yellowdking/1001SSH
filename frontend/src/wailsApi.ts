@@ -56,6 +56,8 @@ export const api = {
   deleteSSHKey: (id: string) => callGo<void>('DeleteSSHKey', id),
   deploySSHKeyToServers: (keyId: string, serverIds: string[], newPort: number, clearOldKeys = false) =>
     callGo<KeyDeployResult[]>('DeploySSHKeyToServers', keyId, serverIds, newPort, clearOldKeys),
+  unlockSSHKeyToPassword: (keyId: string, serverIds: string[], password: string) =>
+    callGo<KeyDeployResult[]>('UnlockSSHKeyToPassword', keyId, serverIds, password),
   connectServer: (serverId: string, cols: number, rows: number) =>
     callGo<SessionInfo>('ConnectServer', serverId, cols, rows),
   disconnectSession: (sessionId: string) => callGo<void>('DisconnectSession', sessionId),

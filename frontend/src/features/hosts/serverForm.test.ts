@@ -8,6 +8,7 @@ import {
   wouldCreateJumpCycle,
 } from './serverForm'
 import { formatLatencyBadge, toLatencyMap } from './useHostsSlice'
+import { formatAuthTypeBadge } from './ServerListItem'
 
 function makeServer(id: string, jumpServerId = ''): ServerView {
   return {
@@ -181,5 +182,11 @@ describe('hosts latency helpers', () => {
     expect(formatLatencyBadge(map.A)).toBe('38ms')
     expect(formatLatencyBadge(map.B)).toBe('超时')
     expect(formatLatencyBadge(undefined)).toBe('')
+  })
+
+  it('formats server auth type badges in minimalist Chinese', () => {
+    expect(formatAuthTypeBadge('key')).toEqual({ label: '密钥', kind: 'key' })
+    expect(formatAuthTypeBadge('password')).toEqual({ label: '密码', kind: 'password' })
+    expect(formatAuthTypeBadge('both')).toEqual({ label: '密钥+密码', kind: 'both' })
   })
 })

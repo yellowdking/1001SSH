@@ -7,6 +7,7 @@ import { useActionDialogs } from '../../shared/hooks/useActionDialogs'
 import { KeyFormDrawer } from './KeyFormDrawer'
 import { KeyCardItem } from './KeyCardItem'
 import { KeyDeployModal } from './KeyDeployModal'
+import { KeyUnlockModal } from './KeyUnlockModal'
 import { promptQuickGenerateSSHKey, promptRenameSSHKey } from './keyVaultActions'
 
 interface KeyVaultViewProps {
@@ -26,6 +27,7 @@ export const KeyVaultView: React.FC<KeyVaultViewProps> = ({ keys, servers, onRef
   const [busy, setBusy] = useState(false)
   const [quickBusy, setQuickBusy] = useState(false)
   const [deployKey, setDeployKey] = useState<SSHKeyMeta | null>(null)
+  const [unlockKey, setUnlockKey] = useState<SSHKeyMeta | null>(null)
   const { confirm, prompt, dialogNode } = useActionDialogs()
 
   const mountedRef = useRef(true)
@@ -196,6 +198,7 @@ export const KeyVaultView: React.FC<KeyVaultViewProps> = ({ keys, servers, onRef
       onRefresh()
       if (!mountedRef.current) return
       setDeployKey((prev) => (prev?.id === k.id ? null : prev))
+      setUnlockKey((prev) => (prev?.id === k.id ? null : prev))
       onToast(`已删除密钥 ${k.name}`)
     } catch (err) {
       if (mountedRef.current) onToast(errMsg(err), 'error')
@@ -221,6 +224,7 @@ export const KeyVaultView: React.FC<KeyVaultViewProps> = ({ keys, servers, onRef
   }, [prompt, onRefresh, onToast])
 
   const handleSelectDeploy = useCallback((item: SSHKeyMeta) => setDeployKey(item), [])
+  const handleSelectUnlock = useCallback((item: SSHKeyMeta) => setUnlockKey(item), [])
   const handleRenameCb = useCallback((item: SSHKeyMeta) => { void handleRename(item) }, [handleRename])
   const handleDeleteCb = useCallback((item: SSHKeyMeta) => { void handleDelete(item) }, [handleDelete])
 
@@ -262,7 +266,7 @@ export const KeyVaultView: React.FC<KeyVaultViewProps> = ({ keys, servers, onRef
         ) : (
           <div className="grid grid-cols-1 gap-2.5">
             {keys.map((k) => (
-              <KeyCardItem key={k.id} item={k} onDeploy={handleSelectDeploy} onRename={handleRenameCb} onDelete={handleDeleteCb} onToast={onToast} />
+              <KeyCardItem key={k.id} item={k} onDeploy={handleSelectDeploy} onUnlock={handleSelectUnlock} onRename={handleRenameCb} onDelete={handleDeleteCb} onToast={onToast} />
             ))}
           </div>
         )}
@@ -276,6 +280,17 @@ export const KeyVaultView: React.FC<KeyVaultViewProps> = ({ keys, servers, onRef
           servers={servers}
           onClose={() => setDeployKey(null)}
           onDeployed={onRefresh}
+          onToast={onToast}
+        />
+      )}
+      {unlockKey && (
+        <KeyUnlockModal
+          key={unlockKey.id}
+          open
+          sshKey={unlockKey}
+          servers={servers}
+          onClose={() => setUnlockKey(null)}
+          onUnlocked={onRefresh}
           onToast={onToast}
         />
       )}

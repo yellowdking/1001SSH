@@ -107,6 +107,25 @@ func (e *Engine) dispatchKeysRPC(method, payloadJSON string) (any, bool, error) 
 		}
 		return res, true, err
 
+	case "unlockSSHKeyToPassword":
+		var req struct {
+			KeyID     string   `json:"keyId"`
+			ServerIDs []string `json:"serverIds"`
+			Password  string   `json:"password"`
+		}
+		if err := decodePayload(payloadJSON, &req); err != nil {
+			return nil, true, err
+		}
+		_, sshMgr, err := e.unlockedDeps()
+		if err != nil {
+			return nil, true, err
+		}
+		res, err := sshMgr.RestorePasswordLoginForKey(e.bgContext(), req.KeyID, req.ServerIDs, req.Password)
+		if res == nil {
+			res = []models.KeyDeployResult{}
+		}
+		return res, true, err
+
 	default:
 		return nil, false, nil
 	}
