@@ -184,11 +184,14 @@ func TestSSHDApplyScriptPreservesHardenedBlockPortInLinuxShell(t *testing.T) {
 
 	rawScript := buildSSHDApplyScript()
 	startIdx := strings.Index(rawScript, "HAS_PORT=0;")
-	endIdx := strings.Index(rawScript, "command -v restorecon")
-	if startIdx < 0 || endIdx <= startIdx {
-		t.Fatalf("unexpected script boundaries: start=%d end=%d", startIdx, endIdx)
+	endRel := -1
+	if startIdx >= 0 {
+		endRel = strings.Index(rawScript[startIdx:], "command -v restorecon")
 	}
-	snippet := rawScript[startIdx:endIdx]
+	if startIdx < 0 || endRel <= 0 {
+		t.Fatalf("unexpected script boundaries: start=%d endRel=%d", startIdx, endRel)
+	}
+	snippet := rawScript[startIdx : startIdx+endRel]
 
 	runScenario := func(newPort string) (mainCfg, dropinCfg string) {
 		t.Helper()
