@@ -409,15 +409,7 @@ func (a *App) SetipInspect(sessionID, serverID string) (models.SetipInspectResul
 		}
 	}
 	localStatus := setip.GetCacheStatus(a.setipCacheDir(), store.ListSetipCombos())
-	res, err := setip.InspectRemote(a.bgContext(), sshMgr, sid, savedCfg, localStatus)
-	if err != nil {
-		return res, err
-	}
-	// Windows-only legacy upgrade helper: keep upgrade bar visible if a previous upgrade aborted mid-flight.
-	if !res.LegacyDetected && setip.HasPendingLegacyUpgrade(a.setipCacheDir(), srvID) {
-		res.LegacyDetected = true
-	}
-	return res, nil
+	return setip.InspectRemote(a.bgContext(), sshMgr, sid, savedCfg, localStatus)
 }
 
 func (a *App) SetipApply(sessionID string, cfg models.SetipServerConfig) (models.SetipServerConfig, error) {

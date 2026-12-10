@@ -1558,7 +1558,7 @@ fi`
 	}
 	s := strings.TrimSpace(string(out))
 	if strings.Contains(s, "LEGACY_CONF") || strings.Contains(s, "LEGACY_BIN") {
-		return errors.New("检测到服务器仍为旧版 setip，请先使用「升级至 v3」向导完成清理与迁移")
+		return errors.New("检测到服务器仍为旧版 setip，请先手动升级至 v3")
 	}
 	return nil
 }

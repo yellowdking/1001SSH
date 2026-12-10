@@ -509,3 +509,32 @@ func TestV3RejectsDirectApplyOnLegacyServerAndDetectsLegacyInInspect(t *testing.
 		t.Fatalf("expected ApplyConfig on legacy server to refuse with upgrade prompt, got: %v", err)
 	}
 }
+
+func TestParseNPMGroupSpecWithUnderscoreRegionNames(t *testing.T) {
+	cases := []struct {
+		raw        string
+		wantName   string
+		wantRegion string
+		wantState  string
+	}{
+		{"gx_hb_gd|gx,hb,gd", "gx_hb_gd", "gx,hb,gd", "on"},
+		{"gx,hb,gd|gx_hb_gd", "gx_hb_gd", "gx,hb,gd", "on"},
+		{"gx_hb|gx,hb", "gx_hb", "gx,hb", "on"},
+		{"gx_gd|gx,gd", "gx_gd", "gx,gd", "on"},
+		{"gx_hb|gx", "gx_hb", "gx", "on"},
+		{"south_group|gx,gd", "south_group", "gx,gd", "on"},
+		{"gx,gd|south_group", "south_group", "gx,gd", "on"},
+		{"gx_hb_gd|gx,hb,gd|off", "gx_hb_gd", "gx,hb,gd", "off"},
+		{"gx,hb,gd|gx_hb_gd|off", "gx_hb_gd", "gx,hb,gd", "off"},
+	}
+	for _, tc := range cases {
+		name, regs, st, err := parseNPMGroupSpec(tc.raw)
+		if err != nil {
+			t.Fatalf("parseNPMGroupSpec(%q) unexpected error: %v", tc.raw, err)
+		}
+		if name != tc.wantName || regs != tc.wantRegion || st != tc.wantState {
+			t.Fatalf("parseNPMGroupSpec(%q) = (%q, %q, %q), want (%q, %q, %q)",
+				tc.raw, name, regs, st, tc.wantName, tc.wantRegion, tc.wantState)
+		}
+	}
+}

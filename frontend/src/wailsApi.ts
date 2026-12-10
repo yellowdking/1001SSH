@@ -4,7 +4,7 @@ import type {
   OpsSection, OpsSnapshot, PresetLoadResult, ProxyConfig, ProxyDownloadRequest, ProxyDownloadResult,
   ProxyTestResult, RemoteProxyStatus, ServerLatencyResult,
   ServerSaveRequest, ServerView, SessionInfo, SetipComboPreset, SetipInspectResult,
-  SetipLegacyUpgradePlan, SetipLegacyUpgradeResult, SetipListCacheStatus, SetipServerConfig,
+  SetipListCacheStatus, SetipServerConfig,
   SSHCacheClearResult, SSHCacheInfo, SSHKeyMeta,
   TunnelRule, TunnelView, UpdateCheckResult, VaultLockState, VaultSecurityInfo, VaultSnapshotInfo,
 } from './types'
@@ -129,10 +129,6 @@ export const api = {
     callGo<SetipServerConfig>('SetipPushLists', sessionId, serverId),
   setipTogglePause: (sessionId: string, pause: boolean) =>
     callGo<void>('SetipTogglePause', sessionId, pause),
-  setipPreviewLegacyUpgrade: (sessionId: string, serverId: string) =>
-    callGo<SetipLegacyUpgradePlan>('SetipPreviewLegacyUpgrade', sessionId, serverId),
-  setipRunLegacyUpgrade: (sessionId: string, serverId: string, mode: string) =>
-    callGo<SetipLegacyUpgradeResult>('SetipRunLegacyUpgrade', sessionId, serverId, mode),
   composeCheckDir: (sessionId: string, dir = '') =>
     callGo<ComposeUpdatePrompt>('ComposeCheckDir', sessionId, dir),
   composeRunUpdate: (sessionId: string, dir: string, mode: 'direct' | 'proxy', images: string[] = []) =>
