@@ -229,15 +229,59 @@ save_meta
 HAS_CRA=0; "$SSHD_BIN" -t -f /etc/ssh/sshd_config -o ChallengeResponseAuthentication=no >/dev/null 2>&1 && HAS_CRA=1
 IS_ROOT=0; [ "$TARGET_USER" = "root" ] && IS_ROOT=1
 HAS_PORT=0; [ "$NEW_PORT" -gt 0 ] && HAS_PORT=1
-BLK=$(printf '# BEGIN GravitySSH Hardening\nPubkeyAuthentication yes\nPasswordAuthentication no\nKbdInteractiveAuthentication no')
-[ "$HAS_CRA" = "1" ] && BLK=$(printf '%s\nChallengeResponseAuthentication no' "$BLK")
-[ "$IS_ROOT" = "1" ] && BLK=$(printf '%s\nPermitRootLogin prohibit-password' "$BLK")
-[ "$HAS_PORT" = "1" ] && BLK=$(printf '%s\nPort %s' "$BLK" "$NEW_PORT")
-BLK=$(printf '%s\n# END GravitySSH Hardening' "$BLK")
+PREV_PORTS=""
+if [ "$HAS_PORT" != "1" ]; then
+  PREV_PORTS=$(
+    set -- /etc/ssh/sshd_config
+    if [ -d /etc/ssh/sshd_config.d ]; then
+      for cf in /etc/ssh/sshd_config.d/*.conf; do
+        [ -f "$cf" ] && set -- "$@" "$cf"
+      done
+    fi
+    awk '
+      FNR==1{b=0}
+      /^# BEGIN GravitySSH Hardening[ \t\r]*$/{b=1;next}
+      /^# END GravitySSH Hardening[ \t\r]*$/{b=0;next}
+      {
+        s=$0; sub(/^[ \t]+/,"",s); sub(/[ \t\r]+$/,"",s)
+        if(s==""||substr(s,1,1)=="#") next
+        split(s,t,/[ \t=#]+/)
+        if(tolower(t[1])=="port" && t[2] ~ /^[0-9]+$/){
+          p=t[2]
+          if(b==1 || FILENAME ~ /\/00-gravityssh\.conf$/){
+            if(!(p in seen_in)){seen_in[p]=1; order[++n]=p}
+          } else {
+            out_port[p]=1
+          }
+        }
+      }
+      END{
+        res=""
+        for(i=1;i<=n;i++){
+          p=order[i]
+          if(!(p in out_port)) res=(res==""?p:res" "p)
+        }
+        print res
+      }' "$@" 2>/dev/null || true
+  )
+fi
+BLK_AUTH=$(printf 'PubkeyAuthentication yes\nPasswordAuthentication no\nKbdInteractiveAuthentication no')
+[ "$HAS_CRA" = "1" ] && BLK_AUTH=$(printf '%s\nChallengeResponseAuthentication no' "$BLK_AUTH")
+[ "$IS_ROOT" = "1" ] && BLK_AUTH=$(printf '%s\nPermitRootLogin prohibit-password' "$BLK_AUTH")
+BLK_MAIN_BODY="$BLK_AUTH"
+if [ "$HAS_PORT" = "1" ]; then
+  BLK_MAIN_BODY=$(printf '%s\nPort %s' "$BLK_MAIN_BODY" "$NEW_PORT")
+elif [ -n "$PREV_PORTS" ]; then
+  for pp in $PREV_PORTS; do
+    BLK_MAIN_BODY=$(printf '%s\nPort %s' "$BLK_MAIN_BODY" "$pp")
+  done
+fi
+BLK_AUTH=$(printf '# BEGIN GravitySSH Hardening\n%s\n# END GravitySSH Hardening' "$BLK_AUTH")
+BLK_MAIN=$(printf '# BEGIN GravitySSH Hardening\n%s\n# END GravitySSH Hardening' "$BLK_MAIN_BODY")
 filter_cfg() {
   awk -v ir="$IS_ROOT" -v hp="$HAS_PORT" 'BEGIN{b=0} /^# BEGIN GravitySSH Hardening[ \t\r]*$/{b=1;next} /^# END GravitySSH Hardening[ \t\r]*$/{b=0;next} b{next} {s=$0; sub(/^[ \t]+/,"",s); split(s,t,/[ \t=]+/); k=tolower(t[1]); if(k=="pubkeyauthentication"||k=="passwordauthentication"||k=="kbdinteractiveauthentication"||k=="challengeresponseauthentication"||(ir=="1"&&k=="permitrootlogin")||(hp=="1"&&k=="port")){print "# [gssh-prev] "$0; next} print $0}' "$1"
 }
-cp -p /etc/ssh/sshd_config "$BAK/sshd_config.new" && { printf '%s\n' "$BLK"; filter_cfg /etc/ssh/sshd_config; } > "$BAK/sshd_config.new" && mv -f "$BAK/sshd_config.new" /etc/ssh/sshd_config
+cp -p /etc/ssh/sshd_config "$BAK/sshd_config.new" && { printf '%s\n' "$BLK_MAIN"; filter_cfg /etc/ssh/sshd_config; } > "$BAK/sshd_config.new" && mv -f "$BAK/sshd_config.new" /etc/ssh/sshd_config
 chmod 0644 /etc/ssh/sshd_config 2>/dev/null || true
 if [ -d /etc/ssh/sshd_config.d ]; then
   for cf in /etc/ssh/sshd_config.d/*.conf; do
@@ -246,13 +290,22 @@ if [ -d /etc/ssh/sshd_config.d ]; then
     cp -p "$cf" "${cf}.gssh.tmp" && filter_cfg "$cf" > "${cf}.gssh.tmp" && mv -f "${cf}.gssh.tmp" "$cf"
   done
   if awk '{s=$0; sub(/^[ \t]+/,"",s); if(tolower(s) ~ /^include[ \t]+.*sshd_config\.d/) ok=1} END{exit !ok}' /etc/ssh/sshd_config; then
-    printf '%s\n' "$BLK" > /etc/ssh/sshd_config.d/00-gravityssh.conf && chmod 0644 /etc/ssh/sshd_config.d/00-gravityssh.conf
+    printf '%s\n' "$BLK_AUTH" > /etc/ssh/sshd_config.d/00-gravityssh.conf && chmod 0644 /etc/ssh/sshd_config.d/00-gravityssh.conf
   fi
 fi
 command -v restorecon >/dev/null 2>&1 && restorecon -RF /etc/ssh >/dev/null 2>&1 || true
 "$SSHD_BIN" -t >/dev/null 2>&1 || { rollback_from_bak; exit 45; }
 eff=$("$SSHD_BIN" -T -C "user=${TARGET_USER},host=localhost,addr=127.0.0.1" 2>/dev/null || "$SSHD_BIN" -T 2>/dev/null || true)
-[ -n "$eff" ] && { printf '%s\n' "$eff" | awk 'tolower($1)=="passwordauthentication"&&tolower($2)=="no"{p=1} tolower($1)=="pubkeyauthentication"&&tolower($2)=="yes"{k=1} END{exit !(p&&k)}' || { rollback_from_bak; exit 46; }; }
+[ -n "$eff" ] && {
+  printf '%s\n' "$eff" | awk 'tolower($1)=="passwordauthentication"&&tolower($2)=="no"{p=1} tolower($1)=="pubkeyauthentication"&&tolower($2)=="yes"{k=1} END{exit !(p&&k)}' || { rollback_from_bak; exit 46; }
+  if [ "$HAS_PORT" = "1" ]; then
+    printf '%s\n' "$eff" | awk -v p="$NEW_PORT" 'tolower($1)=="port"&&$2==p{ok=1} END{exit !ok}' || { rollback_from_bak; exit 46; }
+  elif [ -n "$PREV_PORTS" ]; then
+    for pp in $PREV_PORTS; do
+      printf '%s\n' "$eff" | awk -v p="$pp" 'tolower($1)=="port"&&$2==p{ok=1} END{exit !ok}' || { rollback_from_bak; exit 46; }
+    done
+  fi
+}
 if [ "$NEW_PORT" -gt 0 ]; then
   if command -v ufw >/dev/null 2>&1 && LC_ALL=C ufw status 2>/dev/null | grep -q '^Status: active'; then
     LC_ALL=C ufw status 2>/dev/null | grep -Eq "(^|[[:space:]])${NEW_PORT}(/tcp)?([[:space:]]|$)" || { ufw allow "${NEW_PORT}/tcp" >/dev/null 2>&1 && ADDED_UFW=1; }

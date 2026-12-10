@@ -211,14 +211,59 @@ HAS_CRA=0
 "$SSHD_BIN" -t -f /etc/ssh/sshd_config -o ChallengeResponseAuthentication=no >/dev/null 2>&1 && HAS_CRA=1 || true
 IS_ROOT=0; [ "$TARGET_USER" = "root" ] && IS_ROOT=1
 SET_PORT=0; [ "$NEW_PORT" -gt 0 ] && SET_PORT=1
+PREV_PORTS=""
+if [ "$SET_PORT" != "1" ]; then
+  PREV_PORTS=$(
+    set -- /etc/ssh/sshd_config
+    if [ -d /etc/ssh/sshd_config.d ]; then
+      for cf in /etc/ssh/sshd_config.d/*.conf; do
+        [ -f "$cf" ] && set -- "$@" "$cf"
+      done
+    fi
+    awk '
+      FNR==1{b=0}
+      /^# BEGIN GravitySSH Hardening[ \t\r]*$/{b=1;next}
+      /^# END GravitySSH Hardening[ \t\r]*$/{b=0;next}
+      {
+        s=$0; sub(/^[ \t]+/,"",s); sub(/[ \t\r]+$/,"",s)
+        if(s==""||substr(s,1,1)=="#") next
+        split(s,t,/[ \t=#]+/)
+        if(tolower(t[1])=="port" && t[2] ~ /^[0-9]+$/){
+          p=t[2]
+          if(b==1 || FILENAME ~ /\/00-gravityssh\.conf$/){
+            if(!(p in seen_in)){seen_in[p]=1; order[++n]=p}
+          } else {
+            out_port[p]=1
+          }
+        }
+      }
+      END{
+        res=""
+        for(i=1;i<=n;i++){
+          p=order[i]
+          if(!(p in out_port)) res=(res==""?p:res" "p)
+        }
+        print res
+      }' "$@" 2>/dev/null || true
+  )
+fi
 build_block() {
+  with_port="$1"
   echo "# BEGIN GravitySSH Hardening"
   echo "PubkeyAuthentication yes"
   echo "PasswordAuthentication no"
   echo "KbdInteractiveAuthentication no"
   [ "$HAS_CRA" = "1" ] && echo "ChallengeResponseAuthentication no"
   [ "$IS_ROOT" = "1" ] && echo "PermitRootLogin prohibit-password"
-  [ "$SET_PORT" = "1" ] && echo "Port ${NEW_PORT}"
+  if [ "$with_port" = "1" ]; then
+    if [ "$SET_PORT" = "1" ]; then
+      echo "Port ${NEW_PORT}"
+    elif [ -n "$PREV_PORTS" ]; then
+      for pp in $PREV_PORTS; do
+        echo "Port ${pp}"
+      done
+    fi
+  fi
   echo "# END GravitySSH Hardening"
 }
 AWK_PROG='/^# BEGIN GravitySSH Hardening$/{skip=1;next} /^# END GravitySSH Hardening$/{skip=0;next} skip{next} {
@@ -232,7 +277,7 @@ AWK_PROG='/^# BEGIN GravitySSH Hardening$/{skip=1;next} /^# END GravitySSH Harde
 }'
 tmpcfg="/etc/ssh/.sshd_config.gssh.tmp.$$"
 (cp -p -- /etc/ssh/sshd_config "$tmpcfg" || cp -- /etc/ssh/sshd_config "$tmpcfg") || { rollback_now; exit 1; }
-{ build_block; awk -v is_root="$IS_ROOT" -v set_port="$SET_PORT" "$AWK_PROG" /etc/ssh/sshd_config; } > "$tmpcfg" || { rm -f -- "$tmpcfg"; rollback_now; exit 1; }
+{ build_block 1; awk -v is_root="$IS_ROOT" -v set_port="$SET_PORT" "$AWK_PROG" /etc/ssh/sshd_config; } > "$tmpcfg" || { rm -f -- "$tmpcfg"; rollback_now; exit 1; }
 mv -f -- "$tmpcfg" /etc/ssh/sshd_config || { rm -f -- "$tmpcfg"; rollback_now; exit 1; }
 command -v restorecon >/dev/null 2>&1 && restorecon -F /etc/ssh/sshd_config >/dev/null 2>&1 || true
 if [ -d /etc/ssh/sshd_config.d ]; then
@@ -248,7 +293,7 @@ if [ -d /etc/ssh/sshd_config.d ]; then
   done
   if grep -qiE '^[[:space:]]*Include[[:space:]].*sshd_config\.d' /etc/ssh/sshd_config 2>/dev/null; then
     dtmp="/etc/ssh/sshd_config.d/.00-gravityssh.tmp.$$"
-    build_block > "$dtmp" && chmod 0644 "$dtmp" && mv -f -- "$dtmp" /etc/ssh/sshd_config.d/00-gravityssh.conf || { rm -f -- "$dtmp"; rollback_now; exit 1; }
+    build_block 0 > "$dtmp" && chmod 0644 "$dtmp" && mv -f -- "$dtmp" /etc/ssh/sshd_config.d/00-gravityssh.conf || { rm -f -- "$dtmp"; rollback_now; exit 1; }
     command -v restorecon >/dev/null 2>&1 && restorecon -F /etc/ssh/sshd_config.d/00-gravityssh.conf >/dev/null 2>&1 || true
   fi
 fi
@@ -257,6 +302,13 @@ eff="$("$SSHD_BIN" -T -C "user=${TARGET_USER},host=localhost,addr=127.0.0.1" 2>/
 if [ -n "$eff" ]; then
   printf '%s\n' "$eff" | grep -qiE '^passwordauthentication[[:space:]]+no$' || { rollback_now; exit 46; }
   printf '%s\n' "$eff" | grep -qiE '^pubkeyauthentication[[:space:]]+yes$' || { rollback_now; exit 46; }
+  if [ "$SET_PORT" = "1" ]; then
+    printf '%s\n' "$eff" | awk -v p="$NEW_PORT" 'tolower($1)=="port"&&$2==p{ok=1} END{exit !ok}' || { rollback_now; exit 46; }
+  elif [ -n "$PREV_PORTS" ]; then
+    for pp in $PREV_PORTS; do
+      printf '%s\n' "$eff" | awk -v p="$pp" 'tolower($1)=="port"&&$2==p{ok=1} END{exit !ok}' || { rollback_now; exit 46; }
+    done
+  fi
 fi
 if [ "$NEW_PORT" -gt 0 ] && [ "$NEW_PORT" != "$OLD_PORT" ]; then
   if command -v ufw >/dev/null 2>&1 && LC_ALL=C ufw status 2>/dev/null | grep -q '^Status: active'; then
@@ -292,7 +344,7 @@ elif command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
   done
   [ -n "$SVC_UNIT" ] || SVC_UNIT="sshd.service"
   km="$(systemctl show -p KillMode --value "$SVC_UNIT" 2>/dev/null || true)"
-  if [ "$km" = "control-group" ] || [ "$km" = "mixed" ]; then
+  if [ "$NEW_PORT" -eq 0 ] || [ "$km" = "control-group" ] || [ "$km" = "mixed" ]; then
     systemctl reload "$SVC_UNIT" || systemctl restart "$SVC_UNIT" || { rollback_now; exit 47; }
   else
     systemctl restart "$SVC_UNIT" || systemctl reload "$SVC_UNIT" || { rollback_now; exit 47; }

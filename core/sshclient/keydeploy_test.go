@@ -6,7 +6,9 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -155,10 +157,110 @@ func TestBuildKeyDeployAndHardeningCommands(t *testing.T) {
 		"zz-gravityssh-port.conf",
 		`systemctl stop "$sv"`,
 		`if [ "$np" -eq 0 ] || [ "$km" = "control-group" ]`,
+		`PREV_PORTS=`,
+		`BLK_AUTH=`,
+		`BLK_MAIN=`,
+		`00-gravityssh.conf`,
 	} {
 		if !strings.Contains(applyScript, want) {
 			t.Fatalf("expected apply script to contain %q", want)
 		}
+	}
+	if !strings.Contains(applyScript, `printf '%s\n' "$BLK_AUTH" > /etc/ssh/sshd_config.d/00-gravityssh.conf`) {
+		t.Fatalf("expected 00-gravityssh.conf drop-in to receive BLK_AUTH (without duplicate Port)")
+	}
+}
+
+func TestSSHDApplyScriptPreservesHardenedBlockPortInLinuxShell(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("POSIX sh/awk execution test runs on Linux CI")
+	}
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("sh missing")
+	}
+	if _, err := exec.LookPath("awk"); err != nil {
+		t.Skip("awk missing")
+	}
+
+	rawScript := buildSSHDApplyScript()
+	startIdx := strings.Index(rawScript, "HAS_PORT=0;")
+	endIdx := strings.Index(rawScript, "command -v restorecon")
+	if startIdx < 0 || endIdx <= startIdx {
+		t.Fatalf("unexpected script boundaries: start=%d end=%d", startIdx, endIdx)
+	}
+	snippet := rawScript[startIdx:endIdx]
+
+	runScenario := func(newPort string) (mainCfg, dropinCfg string) {
+		t.Helper()
+		tmpDir := t.TempDir()
+		etcSSH := filepath.Join(tmpDir, "etc", "ssh")
+		confD := filepath.Join(etcSSH, "sshd_config.d")
+		bakDir := filepath.Join(tmpDir, "bak")
+		if err := os.MkdirAll(confD, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(bakDir, "conf.d"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		origMain := `# BEGIN GravitySSH Hardening
+PubkeyAuthentication yes
+PasswordAuthentication yes
+PermitRootLogin yes
+Port 55822
+# END GravitySSH Hardening
+Include /etc/ssh/sshd_config.d/*.conf
+#Port 22
+`
+		origDropin := `# BEGIN GravitySSH Hardening
+PubkeyAuthentication yes
+PasswordAuthentication no
+Port 55822
+# END GravitySSH Hardening
+`
+		if err := os.WriteFile(filepath.Join(etcSSH, "sshd_config"), []byte(origMain), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(confD, "00-gravityssh.conf"), []byte(origDropin), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		// Re-point /etc/ssh to tmpDir/etc/ssh and stub $BAK + rollback_from_bak cleanly.
+		rewritten := strings.ReplaceAll(snippet, "/etc/ssh", etcSSH)
+		prefix := "set -eu\nNEW_PORT=" + newPort + "\nHAS_CRA=0\nIS_ROOT=1\nBAK=" + shellQuote(bakDir) + "\nrollback_from_bak() { :; }\n"
+		// Fix regex check inside rewritten snippet which inspects Include path in sshd_config (still mentions /etc/ssh/sshd_config.d/*.conf)
+		rewritten = strings.ReplaceAll(rewritten, `if(tolower(s) ~ /^include[ \t]+.*`+strings.ReplaceAll(etcSSH, "/", `\/`), `if(tolower(s) ~ /^include[ \t]+.*`)
+
+		out, err := exec.Command("sh", "-c", prefix+rewritten).CombinedOutput()
+		if err != nil {
+			t.Fatalf("sh execution failed (NEW_PORT=%s): %v\n%s", newPort, err, string(out))
+		}
+		mb, err := os.ReadFile(filepath.Join(etcSSH, "sshd_config"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		db, err := os.ReadFile(filepath.Join(confD, "00-gravityssh.conf"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(mb), string(db)
+	}
+
+	// Case 1: NEW_PORT=0 (unchanged port) preserves single Port 55822 in sshd_config and omits Port from 00-gravityssh.conf
+	main0, drop0 := runScenario("0")
+	if strings.Count(main0, "Port 55822") != 1 || strings.Contains(main0, "# [gssh-prev] Port 55822") {
+		t.Fatalf("expected exactly one Port 55822 in sshd_config:\n%s", main0)
+	}
+	if strings.Contains(drop0, "Port ") {
+		t.Fatalf("00-gravityssh.conf must not duplicate Port:\n%s", drop0)
+	}
+
+	// Case 2: NEW_PORT=55999 replaces Port 55822 with single Port 55999 in sshd_config and omits Port from 00-gravityssh.conf
+	main1, drop1 := runScenario("55999")
+	if strings.Contains(main1, "Port 55822") || strings.Count(main1, "Port 55999") != 1 {
+		t.Fatalf("expected Port 55999 only in sshd_config:\n%s", main1)
+	}
+	if strings.Contains(drop1, "Port ") {
+		t.Fatalf("00-gravityssh.conf must not duplicate Port:\n%s", drop1)
 	}
 }
 
