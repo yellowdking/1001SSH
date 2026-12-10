@@ -22,8 +22,8 @@ func TestV250RPCsEventEnvelopesAndSetipScriptUpgradeConnectHook(t *testing.T) {
 	if raw := eng.InitSimple(dataDir, tempDir, "Windows", "", keyHex, ""); !strings.Contains(raw, `"ok":true`) {
 		t.Fatalf("Init failed: %s", raw)
 	}
-	if gotVer := eng.getAppVersion(); gotVer != "2.6.6" {
-		t.Fatalf("expected defaultAppVersion 2.6.6, got %q", gotVer)
+	if gotVer := eng.getAppVersion(); gotVer != "2.6.7" {
+		t.Fatalf("expected defaultAppVersion 2.6.7, got %q", gotVer)
 	}
 
 	// 1. sessionProxyGetStatus reflects AppProxyEnabled && EffectiveAppProxy().Host != ""

@@ -230,10 +230,6 @@ export function SetipPushLists(arg1:string,arg2:string):Promise<models.SetipServ
 
 export function SetipTogglePause(arg1:string,arg2:boolean):Promise<void>;
 
-export function SetipPreviewUpgrade(arg1:string,arg2:string):Promise<models.SetipUpgradePlan>;
-
-export function SetipRunUpgrade(arg1:string,arg2:string,arg3:string):Promise<models.SetipUpgradeResult>;
-
 export function ComposeCheckDir(arg1:string,arg2:string):Promise<models.ComposeUpdatePrompt>;
 
 export function ComposeRunUpdate(arg1:string,arg2:string,arg3:string,arg4:Array<string>):Promise<void>;

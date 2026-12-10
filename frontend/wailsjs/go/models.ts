@@ -1365,48 +1365,6 @@ export namespace models {
 	    needsScriptUpgrade?: boolean;
 	    needsListRefresh: boolean;
 	}
-	export interface SetipUpgradeNPMGroup {
-	    name: string;
-	    regions: string;
-	    enabled: boolean;
-	}
-	export interface SetipUpgradePlan {
-	    serverId: string;
-	    oldVersion: string;
-	    targetVersion: string;
-	    arch: string;
-	    mode: string;
-	    rules: SetipRuleSpec[];
-	    forwards?: SetipPortForwardSpec[];
-	    npmGroups?: SetipUpgradeNPMGroup[];
-	    whitelistV4?: string;
-	    whitelistV6?: string;
-	    enableFw: boolean;
-	    enablePf: boolean;
-	    enableNpm: boolean;
-	    enableCron: boolean;
-	    warnings?: string[];
-	    hasLegacyConf: boolean;
-	    hasTomlConf: boolean;
-	    hasBinary: boolean;
-	    hasResiduals: boolean;
-	    needUpgrade: boolean;
-	}
-	export interface SetipUpgradeResult {
-	    serverId: string;
-	    oldVersion: string;
-	    newVersion: string;
-	    mode: string;
-	    arch: string;
-	    fwRulesMigrated: number;
-	    pfRulesMigrated: number;
-	    npmGroupsMigrated: number;
-	    rulesSkipped: number;
-	    residualsCleaned: boolean;
-	    backupPath: string;
-	    warnings?: string[];
-	    config: SetipServerConfig;
-	}
 	export interface RemoteProxyStatus {
 	    sessionId: string;
 	    enabled: boolean;

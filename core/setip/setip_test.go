@@ -350,6 +350,12 @@ func TestV3ListsELFBundleAndLocalVsServerApply(t *testing.T) {
 			}
 			script := decodeWrappedScript(cmd)
 			if len(stdin) > 0 && strings.Contains(script, "tar -xzf -") {
+				if strings.Contains(script, "cp -f /usr/local/bin/setip /opt/geoip/.setip.prev") {
+					t.Fatalf("bundle push script must not create residual .setip.prev:\n%s", script)
+				}
+				if !strings.Contains(script, `rm -rf /opt/geoip/cache.old "$STAGE" /opt/geoip/.setip.prev`) {
+					t.Fatalf("bundle push script should clean any existing .setip.prev:\n%s", script)
+				}
 				pushedTar = stdin
 			}
 			if strings.Contains(script, "/usr/local/bin/setip apply --cache") {

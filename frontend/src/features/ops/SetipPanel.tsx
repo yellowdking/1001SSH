@@ -21,7 +21,6 @@ import {
   selectCountryPreset,
   toggleProvinceSelection,
 } from './setipRegionUtils'
-import { SetipUpgradeBar } from './SetipUpgradeBar'
 
 interface Props {
   session: SessionInfo | null
@@ -310,15 +309,6 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
 
   return (
     <div className="space-y-3.5 text-xs">
-      <SetipUpgradeBar
-        sessionId={sessionId}
-        serverId={serverId}
-        inspectRes={inspectRes}
-        defaultMode={config.mode}
-        onUpgraded={() => void loadAll()}
-        onToast={onToast}
-      />
-
       {/* Top Mode & Local List Sync Row */}
       <div className="rounded-xl bg-ag-input border border-ag-border p-3 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
