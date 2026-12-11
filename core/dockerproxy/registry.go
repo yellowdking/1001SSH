@@ -125,7 +125,7 @@ func (rc *RegistryClient) doRegistryGET(ctx context.Context, registry, repo, tar
 		if err != nil {
 			return nil, err
 		}
-		req.Header.Set("User-Agent", "1001SSH/2.7.1")
+		req.Header.Set("User-Agent", "1001SSH/2.7.2")
 		if accept != "" {
 			req.Header.Set("Accept", accept)
 		}
@@ -186,7 +186,7 @@ func (rc *RegistryClient) exchangeBearerToken(ctx context.Context, wwwAuth, repo
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("User-Agent", "1001SSH/2.7.1")
+	req.Header.Set("User-Agent", "1001SSH/2.7.2")
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := rc.HTTPClient.Do(req)

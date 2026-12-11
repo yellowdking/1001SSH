@@ -11,6 +11,7 @@ import { AppProxySection } from './AppProxySection'
 import { SettingsToggles } from './SettingsToggles'
 import { SshCacheSection } from './SshCacheSection'
 import { UpdateCheckSection } from './UpdateCheckSection'
+import { ConfigBackupSection } from './ConfigBackupSection'
 import { DiagnosticsSection } from '../diagnostics/DiagnosticsSection'
 import { SnapshotsSection } from '../snapshots/SnapshotsSection'
 import { VaultPasswordSection } from '../lock/VaultPasswordSection'
@@ -205,6 +206,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             onToast={onToast}
           />
           <SshCacheSection onToast={onToast} />
+          <ConfigBackupSection
+            onImported={onLockStateChanged}
+            onBusyChange={handleVaultBusyChange}
+            onToast={onToast}
+          />
           <SnapshotsSection onRestored={onLockStateChanged} onToast={onToast} />
           <DiagnosticsSection onToast={onToast} />
           <VaultPasswordSection

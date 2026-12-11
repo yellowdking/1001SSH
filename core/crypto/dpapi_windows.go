@@ -60,13 +60,15 @@ func (b *dataBlob) zero() {
 // windowsDPAPIProtector binds wrapped keys to the current Windows user,
 // current Windows machine (DPAPI + HKLM MachineGuid), and 1001SSH app entropy.
 type windowsDPAPIProtector struct {
-	entropy []byte
+	entropy       []byte
+	legacyEntropy []byte // Temporary legacy fallback for exporting pre-rename vaults.
 }
 
 // NewDefaultProtector returns the platform-native DPAPI key protector on Windows.
 func NewDefaultProtector() KeyProtector {
 	return &windowsDPAPIProtector{
-		entropy: deriveAppMachineEntropy(),
+		entropy:       deriveAppMachineEntropy(),
+		legacyEntropy: deriveLegacyAppMachineEntropy(),
 	}
 }
 
@@ -83,17 +85,29 @@ func readMachineGUID() string {
 	return guid
 }
 
-func deriveAppMachineEntropy() []byte {
+func deriveAppMachineEntropyWith(appSecret, info []byte) []byte {
 	// App-internal secret combined with Windows MachineGuid via HKDF-SHA256.
 	// Even another program running under the same user cannot unwrap without this exact entropy derivation.
-	appSecret := []byte("1001SSH::DPAPI::AppBoundEntropy::v1::9f3e7b1c4a82d605")
 	salt := []byte(readMachineGUID())
-	info := []byte("1001SSH-Vault-DPAPI-OptionalEntropy-v1")
-
 	r := hkdf.New(sha256.New, appSecret, salt, info)
 	out := make([]byte, 32)
 	_, _ = io.ReadFull(r, out)
 	return out
+}
+
+func deriveAppMachineEntropy() []byte {
+	return deriveAppMachineEntropyWith(
+		[]byte("1001SSH::DPAPI::AppBoundEntropy::v1::9f3e7b1c4a82d605"),
+		[]byte("1001SSH-Vault-DPAPI-OptionalEntropy-v1"),
+	)
+}
+
+// Temporary legacy fallback for exporting pre-rename vaults.
+func deriveLegacyAppMachineEntropy() []byte {
+	return deriveAppMachineEntropyWith(
+		[]byte("GravitySSH::DPAPI::AppBoundEntropy::v1::9f3e7b1c4a82d605"),
+		[]byte("GravitySSH-Vault-DPAPI-OptionalEntropy-v1"),
+	)
 }
 
 func (p *windowsDPAPIProtector) Protect(plaintext []byte) ([]byte, error) {
@@ -129,8 +143,22 @@ func (p *windowsDPAPIProtector) Protect(plaintext []byte) ([]byte, error) {
 }
 
 func (p *windowsDPAPIProtector) Unprotect(ciphertext []byte) ([]byte, error) {
+	plain, err := unprotectWithEntropy(ciphertext, p.entropy)
+	if err == nil {
+		return plain, nil
+	}
+	// Temporary legacy fallback for exporting pre-rename vaults.
+	if len(p.legacyEntropy) > 0 {
+		if legacyPlain, legacyErr := unprotectWithEntropy(ciphertext, p.legacyEntropy); legacyErr == nil {
+			return legacyPlain, nil
+		}
+	}
+	return nil, err
+}
+
+func unprotectWithEntropy(ciphertext, entropy []byte) ([]byte, error) {
 	inBlob := newBlob(ciphertext)
-	entropyBlob := newBlob(p.entropy)
+	entropyBlob := newBlob(entropy)
 	var outBlob dataBlob
 
 	r, _, err := procCryptUnprotectData.Call(
@@ -143,7 +171,7 @@ func (p *windowsDPAPIProtector) Unprotect(ciphertext []byte) ([]byte, error) {
 		uintptr(unsafe.Pointer(&outBlob)),
 	)
 	runtime.KeepAlive(ciphertext)
-	runtime.KeepAlive(p.entropy)
+	runtime.KeepAlive(entropy)
 	runtime.KeepAlive(inBlob)
 	runtime.KeepAlive(entropyBlob)
 	if r == 0 {

@@ -197,23 +197,9 @@ func (e *EnvelopeCrypto) openV2WithKey(blob []byte, password string) (plaintext,
 		keyMaterial = combined
 	}
 
-	dataKey, err := deriveDataKeyV2(keyMaterial, salt, mode)
+	plaintext, err = openV2Ciphertext(blob[:headerLen], keyMaterial, salt, nonce, ciphertext, mode)
 	if err != nil {
 		return nil, nil, nil, err
-	}
-	defer clear(dataKey)
-
-	gcm, err := newAESGCM(dataKey)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-
-	plaintext, err = gcm.Open(nil, nonce, ciphertext, blob[:headerLen])
-	if err != nil {
-		if mode == ModePasswordDPAPI {
-			return nil, nil, nil, fmt.Errorf("%w: %v", ErrWrongPassword, err)
-		}
-		return nil, nil, nil, fmt.Errorf("%w: %v", ErrDecryptFailed, err)
 	}
 	if mode == ModePasswordDPAPI {
 		keepPWKey = true
@@ -291,24 +277,36 @@ func (e *EnvelopeCrypto) OpenV2WithCachedKey(blob, cachedSalt, cachedKey []byte)
 		keyMaterial = combined
 	}
 
-	dataKey, err := deriveDataKeyV2(keyMaterial, salt, mode)
-	if err != nil {
-		return nil, err
-	}
-	defer clear(dataKey)
+	return openV2Ciphertext(blob[:headerLen], keyMaterial, salt, nonce, ciphertext, mode)
+}
 
-	gcm, err := newAESGCM(dataKey)
-	if err != nil {
-		return nil, err
-	}
-	plaintext, err := gcm.Open(nil, nonce, ciphertext, blob[:headerLen])
-	if err != nil {
-		if mode == ModePasswordDPAPI {
-			return nil, fmt.Errorf("%w: %v", ErrWrongPassword, err)
+func openV2Ciphertext(aad, keyMaterial, salt, nonce, ciphertext []byte, mode byte) ([]byte, error) {
+	tryOpen := func(prefix string) ([]byte, error) {
+		dataKey, err := deriveDataKeyV2WithPrefix(keyMaterial, salt, mode, prefix)
+		if err != nil {
+			return nil, err
 		}
-		return nil, fmt.Errorf("%w: %v", ErrDecryptFailed, err)
+		defer clear(dataKey)
+
+		gcm, err := newAESGCM(dataKey)
+		if err != nil {
+			return nil, err
+		}
+		return gcm.Open(nil, nonce, ciphertext, aad)
 	}
-	return plaintext, nil
+
+	plaintext, err := tryOpen("1001SSH")
+	if err == nil {
+		return plaintext, nil
+	}
+	// Temporary legacy fallback for exporting pre-rename vaults.
+	if legacyPlain, legacyErr := tryOpen("GravitySSH"); legacyErr == nil {
+		return legacyPlain, nil
+	}
+	if mode == ModePasswordDPAPI {
+		return nil, fmt.Errorf("%w: %v", ErrWrongPassword, err)
+	}
+	return nil, fmt.Errorf("%w: %v", ErrDecryptFailed, err)
 }
 
 func xorKeyMaterial(masterKey, pwKey []byte) []byte {
@@ -319,10 +317,10 @@ func xorKeyMaterial(masterKey, pwKey []byte) []byte {
 	return combined
 }
 
-func deriveDataKeyV2(keyMaterial, salt []byte, mode byte) ([]byte, error) {
-	info := []byte("1001SSH-Vault-AES256GCM-DataKey-v2")
+func deriveDataKeyV2WithPrefix(keyMaterial, salt []byte, mode byte, prefix string) ([]byte, error) {
+	info := []byte(prefix + "-Vault-AES256GCM-DataKey-v2")
 	if mode == ModePasswordDPAPI {
-		info = []byte("1001SSH-Vault-AES256GCM-DataKey-v2-PW")
+		info = []byte(prefix + "-Vault-AES256GCM-DataKey-v2-PW")
 	}
 	r := hkdf.New(sha256.New, keyMaterial, salt, info)
 	key := make([]byte, 32)
@@ -330,4 +328,8 @@ func deriveDataKeyV2(keyMaterial, salt []byte, mode byte) ([]byte, error) {
 		return nil, err
 	}
 	return key, nil
+}
+
+func deriveDataKeyV2(keyMaterial, salt []byte, mode byte) ([]byte, error) {
+	return deriveDataKeyV2WithPrefix(keyMaterial, salt, mode, "1001SSH")
 }

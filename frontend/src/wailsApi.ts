@@ -1,5 +1,6 @@
 import type {
-  AppSettings, BatchExecRequest, BatchExecResult, BuiltinTemplate, CommandRecord, CommandShortcut,
+  AppSettings, BackupExportResult, BackupFilePickResult, BatchExecRequest, BatchExecResult, BuiltinTemplate,
+  CommandRecord, CommandShortcut,
   CompletionItem, ComposeUpdatePrompt, DiagnosticSummary, DockerAction, HostMetrics, KeyDeployResult,
   OpsSection, OpsSnapshot, PresetLoadResult, ProxyConfig, ProxyDownloadRequest, ProxyDownloadResult,
   ProxyTestResult, RemoteProxyStatus, ServerLatencyResult,
@@ -8,6 +9,7 @@ import type {
   SSHCacheClearResult, SSHCacheInfo, SSHKeyMeta,
   TunnelRule, TunnelView, UpdateCheckResult, VaultLockState, VaultSecurityInfo, VaultSnapshotInfo,
 } from './types'
+import type { SyncImportSummary } from './syncTypes'
 import { callGo, sftpApi } from './wailsSftpApi'
 import { syncApi } from './wailsSyncApi'
 
@@ -113,6 +115,10 @@ export const api = {
   createVaultSnapshot: (reason = '') => callGo<VaultSnapshotInfo>('CreateVaultSnapshot', reason),
   restoreVaultSnapshot: (id: string) => callGo<VaultSnapshotInfo>('RestoreVaultSnapshot', id),
   deleteVaultSnapshot: (id: string) => callGo<void>('DeleteVaultSnapshot', id),
+  exportConfigBackupDialog: (password = '') => callGo<BackupExportResult>('ExportConfigBackupDialog', password),
+  pickConfigBackupDialog: () => callGo<BackupFilePickResult>('PickConfigBackupDialog'),
+  importConfigBackupFromPath: (filePath: string, password = '', mode: 'merge' | 'overwrite' = 'merge') =>
+    callGo<SyncImportSummary>('ImportConfigBackupFromPath', filePath, password, mode),
   testAppProxy: (cfg: ProxyConfig) => callGo<ProxyTestResult>('TestAppProxy', cfg),
   setipGetCacheStatus: () => callGo<SetipListCacheStatus>('SetipGetCacheStatus'),
   setipRefreshLists: () => callGo<SetipListCacheStatus>('SetipRefreshLists'),
