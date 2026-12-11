@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Single-source version sync and verification script for GravitySSH.
+"""Single-source version sync and verification script for 1001SSH.
 
 Reads the canonical semantic version from the repository root `VERSION` file
 and syncs (or checks with `--check`) all version declarations across:
@@ -23,7 +23,7 @@ from pathlib import Path
 
 SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:[-+][0-9A-Za-z.-]+)?$")
 MANIFEST_RE = re.compile(
-    r'(<assemblyIdentity\b[^>]*\bname="GravitySSH"[^>]*\bversion=")([^"]+)(")',
+    r'(<assemblyIdentity\b[^>]*\bname="1001SSH"[^>]*\bversion=")([^"]+)(")',
     re.MULTILINE,
 )
 MAIN_GO_RE = re.compile(r'(var\s+AppVersion\s*=\s*")([^"]+)(")')
@@ -137,7 +137,7 @@ def run(repo_root: Path, check: bool, set_version: str | None) -> int:
             repo_root / "build" / "windows" / "wails.exe.manifest",
             MANIFEST_RE,
             manifest_ver,
-            "GravitySSH assemblyIdentity version",
+            "1001SSH assemblyIdentity version",
             check=check,
         )
     )
@@ -203,7 +203,7 @@ def run(repo_root: Path, check: bool, set_version: str | None) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Sync or check GravitySSH version across all manifests.")
+    parser = argparse.ArgumentParser(description="Sync or check 1001SSH version across all manifests.")
     parser.add_argument("--check", action="store_true", help="Fail with exit code 1 if any target differs from VERSION.")
     parser.add_argument("--set", dest="set_version", default=None, help="Set VERSION to X.Y.Z and sync all targets.")
     parser.add_argument(

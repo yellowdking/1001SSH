@@ -49,7 +49,7 @@ def download(url: str, dest: str) -> None:
     if parsed.scheme != "https":
         raise ValueError(f"Refusing non-HTTPS URL: {url}")
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "GravitySSH-FontFetcher/1.0"})
+        req = urllib.request.Request(url, headers={"User-Agent": "1001SSH-FontFetcher/1.0"})
         with urllib.request.urlopen(req, timeout=60) as resp, open(dest, "wb") as out:
             shutil.copyfileobj(resp, out)
         return

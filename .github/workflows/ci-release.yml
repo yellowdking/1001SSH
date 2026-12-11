@@ -1,4 +1,4 @@
-# GravitySSH CI & Release
+# 1001SSH CI & Release
 name: CI & Release
 
 on:
@@ -128,15 +128,15 @@ jobs:
           python scripts/gen_icons.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Build Windows Executable (GravitySSH.exe)
+      - name: Build Windows Executable (1001SSH.exe)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $v = "${{ steps.ver.outputs.version }}"
           wails build -clean -s -skipbindings -trimpath -ldflags "-s -w -X main.AppVersion=$v"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (-not (Test-Path "build\bin\GravitySSH.exe")) {
-            Write-Error "Built executable build\bin\GravitySSH.exe not found."
+          if (-not (Test-Path "build\bin\1001SSH.exe")) {
+            Write-Error "Built executable build\bin\1001SSH.exe not found."
             exit 1
           }
 
@@ -146,16 +146,16 @@ jobs:
           $ErrorActionPreference = "Stop"
           $v = "${{ steps.ver.outputs.version }}"
           New-Item -ItemType Directory -Force -Path dist-release | Out-Null
-          $exeName = "GravitySSH-v$v-windows-amd64.exe"
-          $zipName = "GravitySSH-v$v-windows-amd64-portable.zip"
-          Copy-Item "build\bin\GravitySSH.exe" "dist-release\$exeName"
+          $exeName = "1001SSH-v$v-windows-amd64.exe"
+          $zipName = "1001SSH-v$v-windows-amd64-portable.zip"
+          Copy-Item "build\bin\1001SSH.exe" "dist-release\$exeName"
           Compress-Archive -Path "dist-release\$exeName", "README.md" -DestinationPath "dist-release\$zipName" -Force
           Get-ChildItem dist-release
 
       - name: Upload Windows Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: GravitySSH-windows-amd64-v${{ steps.ver.outputs.version }}
+          name: 1001SSH-windows-amd64-v${{ steps.ver.outputs.version }}
           path: dist-release/*
 
   test-race:
@@ -229,7 +229,7 @@ jobs:
         if: steps.check.outputs.publish == 'true'
         uses: actions/download-artifact@v4
         with:
-          name: GravitySSH-windows-amd64-v${{ needs.test-and-build.outputs.version }}
+          name: 1001SSH-windows-amd64-v${{ needs.test-and-build.outputs.version }}
           path: dist-release
 
       - name: Generate Unified SHA256 Checksums
@@ -241,8 +241,8 @@ jobs:
         run: |
           rm -f SHA256SUMS.txt
           sha256sum \
-            "GravitySSH-v${VER}-windows-amd64.exe" \
-            "GravitySSH-v${VER}-windows-amd64-portable.zip" \
+            "1001SSH-v${VER}-windows-amd64.exe" \
+            "1001SSH-v${VER}-windows-amd64-portable.zip" \
             > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
@@ -252,15 +252,15 @@ jobs:
         with:
           tag_name: ${{ needs.test-and-build.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: GravitySSH ${{ needs.test-and-build.outputs.tag }}
+          name: 1001SSH ${{ needs.test-and-build.outputs.tag }}
           draft: false
           prerelease: false
           generate_release_notes: false
           body: |
-            ## GravitySSH ${{ needs.test-and-build.outputs.tag }}
+            ## 1001SSH ${{ needs.test-and-build.outputs.tag }}
 
-            - **Windows (x64)**：`GravitySSH-${{ needs.test-and-build.outputs.tag }}-windows-amd64.exe` · `GravitySSH-${{ needs.test-and-build.outputs.tag }}-windows-amd64-portable.zip`
+            - **Windows (x64)**：`1001SSH-${{ needs.test-and-build.outputs.tag }}-windows-amd64.exe` · `1001SSH-${{ needs.test-and-build.outputs.tag }}-windows-amd64-portable.zip`
           files: |
-            dist-release/GravitySSH-v${{ needs.test-and-build.outputs.version }}-windows-amd64.exe
-            dist-release/GravitySSH-v${{ needs.test-and-build.outputs.version }}-windows-amd64-portable.zip
+            dist-release/1001SSH-v${{ needs.test-and-build.outputs.version }}-windows-amd64.exe
+            dist-release/1001SSH-v${{ needs.test-and-build.outputs.version }}-windows-amd64-portable.zip
             dist-release/SHA256SUMS.txt

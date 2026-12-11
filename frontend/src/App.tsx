@@ -18,8 +18,6 @@ import { SessionWorkspace } from './features/terminal/SessionWorkspace'
 import { VaultLockScreen } from './features/lock/VaultLockScreen'
 import { AppOverlays } from './shared/AppOverlays'
 import { ResizeHandle } from './shared/ResizeHandle'
-import { api } from './wailsApi'
-import { applyDomSkin, getNextSkinId, normalizeSkinId, type SkinId } from './shared/theme/skins'
 
 const KeyVaultView = lazy(() => import('./features/keys/KeyVaultView').then((m) => ({ default: m.KeyVaultView })))
 
@@ -53,33 +51,6 @@ export default function App() {
   const locked = Boolean(lockState?.locked)
 
   const batch = useBatchSlice(sessions, locked, notify)
-  const settingsRef = useRef(settings)
-  settingsRef.current = settings
-  const skinSaveSeqRef = useRef(0)
-
-  const handleSelectSkin = useCallback(
-    (skinId: SkinId) => {
-      const normalized = applyDomSkin(skinId)
-      const seq = ++skinSaveSeqRef.current
-      const next: typeof settingsRef.current = { ...settingsRef.current, theme: normalized }
-      settingsRef.current = next
-      setSettings(next)
-      void api
-        .saveSettings(next)
-        .then((saved) => {
-          if (seq !== skinSaveSeqRef.current) return
-          const savedSkin = applyDomSkin(saved.theme)
-          setSettings({ ...saved, theme: savedSkin })
-        })
-        .catch(() => {})
-    },
-    [setSettings]
-  )
-
-  const handleCycleSkin = useCallback(() => {
-    const nextSkin = getNextSkinId(normalizeSkinId(settingsRef.current.theme))
-    handleSelectSkin(nextSkin)
-  }, [handleSelectSkin])
   const sessionsRef = useRef(sessions)
   sessionsRef.current = sessions
   const broadcastRef = useRef(batch.broadcastEnabled)
@@ -174,7 +145,6 @@ export default function App() {
         collapsed={lay.sidebarCollapsed}
         width={lay.sidebarWidth}
         runningTunnelCount={totalRunningTunnels}
-        currentTheme={settings.theme}
         onToggleCollapse={lay.toggleSidebar}
         onWidthCommit={lay.commitSidebarWidth}
         onSelectNav={setNav}
@@ -195,7 +165,6 @@ export default function App() {
         onOpenServerTunnels={handleOpenServerTunnels}
         onOpenBatch={() => batch.openBatch()}
         onOpenSync={handleOpenSync}
-        onCycleTheme={handleCycleSkin}
         onOpenSettings={handleOpenSettings}
       />
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
@@ -204,12 +173,10 @@ export default function App() {
           activeSessionId={sid}
           isServersView={nav === 'servers'}
           broadcastEnabled={batch.broadcastEnabled}
-          currentTheme={settings.theme}
           updateInfo={data.updateInfo}
           onSelectSession={handleSelectSession}
           onCloseSession={handleCloseSession}
           onToggleBroadcast={batch.toggleBroadcast}
-          onSelectTheme={handleSelectSkin}
         />
         <div ref={wsRef} className="flex-1 min-h-0 flex relative overflow-hidden">
           <div className="flex-1 min-w-0 h-full relative overflow-hidden">
@@ -303,7 +270,6 @@ export default function App() {
         onCloseBatch={batch.closeBatch}
         onRunBatch={batch.runBatch}
         onSelectNav={setNav}
-        onSelectSkin={handleSelectSkin}
         onServerSaved={() => { void handleServersReload() }}
         onKeyDeployed={handleKeysReload}
         onReload={reload}

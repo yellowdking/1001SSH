@@ -64,7 +64,7 @@ export const QrCodeSvg: React.FC<QrCodeSvgProps> = ({ value, size = 184, classNa
         aria-label="Sync pairing QR code"
       >
         <rect width={dim} height={dim} fill="#ffffff" />
-        {pathData && <path d={pathData} fill="#0b0d12" />}
+        {pathData && <path d={pathData} fill="#132024" />}
       </svg>
     </div>
   )

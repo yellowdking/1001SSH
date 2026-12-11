@@ -3,30 +3,26 @@ import {
   Bookmark,
   History,
   KeyRound,
-  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
   Server,
   Settings,
-  Terminal,
   TerminalSquare,
   Waypoints,
 } from 'lucide-react'
 import type { SidebarTab } from '../features/hosts/Sidebar'
-import { getSkinSpec } from './theme/skins'
+import { BrandIcon } from './BrandIcon'
 
 interface Props {
   activeNav: SidebarTab
   collapsed: boolean
   runningTunnelCount?: number
-  currentTheme?: string
   onSelectNav: (tab: SidebarTab) => void
   onToggleCollapse: () => void
   onOpenTunnels: () => void
   onOpenBatch: () => void
   onOpenSync: () => void
-  onCycleTheme?: () => void
   onOpenSettings: () => void
 }
 
@@ -34,16 +30,13 @@ export const SidebarRail: React.FC<Props> = ({
   activeNav,
   collapsed,
   runningTunnelCount = 0,
-  currentTheme = 'dark',
   onSelectNav,
   onToggleCollapse,
   onOpenTunnels,
   onOpenBatch,
   onOpenSync,
-  onCycleTheme,
   onOpenSettings,
 }) => {
-  const skinSpec = getSkinSpec(currentTheme)
   const navItems: { id: SidebarTab; icon: React.ReactNode; label: string }[] = [
     { id: 'servers', icon: <Server className="w-[18px] h-[18px]" />, label: '服务器列表' },
     { id: 'keys', icon: <KeyRound className="w-[18px] h-[18px]" />, label: 'SSH 密钥库' },
@@ -54,8 +47,8 @@ export const SidebarRail: React.FC<Props> = ({
   return (
     <div className="w-12 shrink-0 bg-ag-sidebar border-r border-ag-border flex flex-col items-center py-3 justify-between">
       <div className="flex flex-col items-center gap-1.5 w-full">
-        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500/25 to-violet-500/25 border border-indigo-400/30 flex items-center justify-center mb-2 shadow-glow">
-          <Terminal className="w-4 h-4 text-indigo-300" />
+        <div className="w-8 h-8 rounded-lg flex items-center justify-center mb-2">
+          <BrandIcon className="w-7 h-7" showTile />
         </div>
         <button
           onClick={onToggleCollapse}
@@ -113,17 +106,6 @@ export const SidebarRail: React.FC<Props> = ({
         >
           <RefreshCw className="w-[17px] h-[17px]" />
         </button>
-        {onCycleTheme && (
-          <button
-            type="button"
-            onClick={onCycleTheme}
-            title={`外观皮肤 · ${skinSpec.label}`}
-            aria-label={`外观皮肤 · ${skinSpec.label}`}
-            className="w-9 h-9 rounded-lg flex items-center justify-center text-ag-muted hover:text-indigo-300 hover:bg-ag-hover/70 transition"
-          >
-            <Palette className="w-[17px] h-[17px]" />
-          </button>
-        )}
         <button
           onClick={onOpenSettings}
           title="设置"

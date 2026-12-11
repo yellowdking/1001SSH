@@ -27,7 +27,7 @@ import (
 
 const (
 	iosMemoryLimitBytes = 256 << 20 // 256 MiB
-	defaultAppVersion   = "2.6.13"
+	defaultAppVersion   = "2.7.0"
 	composeCheckTTL     = 3 * time.Minute
 )
 
@@ -718,5 +718,5 @@ func defaultDeviceName() string {
 	case "linux":
 		return "Linux"
 	}
-	return "GravitySSH"
+	return "1001SSH"
 }

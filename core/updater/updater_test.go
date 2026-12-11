@@ -282,7 +282,7 @@ func TestMajorV2UpgradeFrom181AndUniversalAssets(t *testing.T) {
 		t.Fatalf("unexpected 1.8.1 -> 2.0.0 update result: %+v", up)
 	}
 
-	// 2.0.0 -> 2.0.0 reports HasUpdate=false and sends GravitySSH/2.0.0 User-Agent.
+	// 2.0.0 -> 2.0.0 reports HasUpdate=false and sends 1001SSH/2.0.0 User-Agent.
 	cur, err := checkReleaseAtURL(context.Background(), srv.URL, "2.0.0")
 	if err != nil {
 		t.Fatalf("checkReleaseAtURL(2.0.0) failed: %v", err)
@@ -290,7 +290,7 @@ func TestMajorV2UpgradeFrom181AndUniversalAssets(t *testing.T) {
 	if cur.HasUpdate || cur.CurrentVersion != "2.0.0" || cur.LatestVersion != "2.0.0" {
 		t.Fatalf("expected HasUpdate=false at 2.0.0, got %+v", cur)
 	}
-	if len(seenUserAgents) != 2 || seenUserAgents[0] != "GravitySSH/1.8.1" || seenUserAgents[1] != "GravitySSH/2.0.0" {
+	if len(seenUserAgents) != 2 || seenUserAgents[0] != "1001SSH/1.8.1" || seenUserAgents[1] != "1001SSH/2.0.0" {
 		t.Fatalf("unexpected User-Agent headers: %v", seenUserAgents)
 	}
 

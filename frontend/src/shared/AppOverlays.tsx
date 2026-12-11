@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom'
 import type { BatchExecResult, ServerView, SessionInfo, UpdateCheckResult } from '../types'
 import type { SidebarTab } from '../features/hosts/Sidebar'
 import type { OpsTab } from '../features/ops/useOpsSlice'
-import type { SkinId } from './theme/skins'
 
 const ServerModal = lazy(() => import('../features/hosts/ServerModal').then((m) => ({ default: m.ServerModal })))
 const SettingsModal = lazy(() => import('../features/settings/SettingsModal').then((m) => ({ default: m.SettingsModal })))
@@ -51,7 +50,6 @@ interface Props {
   onCloseBatch: () => void
   onRunBatch: (serverIds: string[], command: string) => Promise<void>
   onSelectNav: (tab: SidebarTab) => void
-  onSelectSkin?: (skinId: SkinId) => void
   onServerSaved: () => void
   onKeyDeployed: () => void
   onReload: () => void
@@ -64,7 +62,7 @@ export const AppOverlays: React.FC<Props> = ({
   toast, data,
   onCloseServerModal, onCloseSettings, onOpenSync, onCloseSync,
   onCloseTunnels, onCloseOps, onCloseBatch, onRunBatch,
-  onSelectNav, onSelectSkin, onServerSaved, onKeyDeployed, onReload, onToast,
+  onSelectNav, onServerSaved, onKeyDeployed, onReload, onToast,
 }) => {
   const activeSessionCount = data.sessions.filter(
     (s) => s.status === 'connected' || s.status === 'connecting'
@@ -99,7 +97,6 @@ export const AppOverlays: React.FC<Props> = ({
             onUpdateFound={data.setUpdateInfo}
             onClose={onCloseSettings}
             onOpenSync={onOpenSync}
-            onSelectSkin={onSelectSkin}
             onSaved={(n) => { data.setSettings(n); onToast('设置已保存') }}
             onLockStateChanged={onReload}
             onToast={onToast}

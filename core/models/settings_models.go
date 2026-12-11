@@ -6,10 +6,7 @@ import (
 )
 
 const (
-	ThemeDark         = "dark"
-	ThemeMinimalLight = "minimal_light"
-	ThemeAppleGlass   = "apple_glass"
-	ThemeCeladonJade  = "celadon_jade"
+	ThemeJadeIce = "jade_ice"
 )
 
 type AppSettings struct {
@@ -51,7 +48,7 @@ func DefaultSettings() AppSettings {
 		fontFamily = "monospace"
 	}
 	return AppSettings{
-		Theme:                   ThemeDark,
+		Theme:                   ThemeJadeIce,
 		ScrollbackLines:         5000,
 		AutocompleteEnabled:     true,
 		AutocompleteFromHistory: true,

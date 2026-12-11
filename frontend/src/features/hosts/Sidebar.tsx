@@ -12,7 +12,6 @@ interface SidebarProps {
   collapsed: boolean
   width: number
   runningTunnelCount?: number
-  currentTheme?: string
   onToggleCollapse: () => void
   onWidthCommit: (finalWidth: number) => void
   onSelectNav: (tab: SidebarTab) => void
@@ -33,15 +32,14 @@ interface SidebarProps {
   onOpenServerTunnels?: (serverId: string) => void
   onOpenBatch: () => void
   onOpenSync: () => void
-  onCycleTheme?: () => void
   onOpenSettings: () => void
 }
 
 export const Sidebar: React.FC<SidebarProps> = React.memo(({
-  activeNav, collapsed, width, runningTunnelCount = 0, currentTheme = 'dark', onToggleCollapse, onWidthCommit,
+  activeNav, collapsed, width, runningTunnelCount = 0, onToggleCollapse, onWidthCommit,
   onSelectNav, servers, sessions, latencies, probingLatency, probingServerIds, keyCount, shortcutCount,
   onAddServer, onEditServer, onDeleteServer, onConnectServer, onProbeLatency, onProbeSingleServer,
-  onOpenTunnels, onOpenServerTunnels, onOpenBatch, onOpenSync, onCycleTheme, onOpenSettings,
+  onOpenTunnels, onOpenServerTunnels, onOpenBatch, onOpenSync, onOpenSettings,
 }) => {
   const [search, setSearch] = useState('')
   const panelRef = useRef<HTMLDivElement | null>(null)
@@ -85,13 +83,11 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         activeNav={activeNav}
         collapsed={collapsed}
         runningTunnelCount={runningTunnelCount}
-        currentTheme={currentTheme}
         onSelectNav={onSelectNav}
         onToggleCollapse={onToggleCollapse}
         onOpenTunnels={onOpenTunnels}
         onOpenBatch={onOpenBatch}
         onOpenSync={onOpenSync}
-        onCycleTheme={onCycleTheme}
         onOpenSettings={onOpenSettings}
       />
 
@@ -100,7 +96,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
           <div ref={panelRef} className="bg-ag-sidebar border-r border-ag-border flex flex-col min-w-0 shrink-0">
             <div className="px-3 pt-3 pb-2.5 border-b border-ag-border/80">
               <div className="flex items-center justify-between gap-1.5 mb-2.5">
-                <span className="text-[13px] font-semibold tracking-wide text-ag-text truncate">GravitySSH</span>
+                <span className="text-[13px] font-semibold tracking-wide text-ag-text truncate">1001SSH</span>
                 <div className="flex items-center gap-1 shrink-0">
                   <button
                     type="button"

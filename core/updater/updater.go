@@ -189,7 +189,7 @@ func checkReleaseAtURLRepoWithClient(ctx context.Context, apiURL, pathPrefix, cu
 		return models.UpdateCheckResult{}, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("User-Agent", "GravitySSH/"+cur)
+	req.Header.Set("User-Agent", "1001SSH/"+cur)
 
 	resp, err := client.Do(req)
 	if err != nil {

@@ -15,7 +15,7 @@ export function sameSettings(a: AppSettings, b: AppSettings): boolean {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  theme: 'dark',
+  theme: 'jade_ice',
   autocompleteEnabled: true,
   autocompleteFromHistory: true,
   autoOpenSftp: true,

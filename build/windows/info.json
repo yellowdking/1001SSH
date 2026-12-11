@@ -1,14 +1,14 @@
 {
   "fixed": {
-    "file_version": "2.6.13"
+    "file_version": "2.7.0"
   },
   "info": {
     "0000": {
-      "ProductVersion": "2.6.13",
-      "CompanyName": "GravitySSH",
-      "FileDescription": "Antigravity-style Windows SSH Client with Encrypted Vault, Proxy/Jump Host, Auto SFTP & Smart Autocomplete",
+      "ProductVersion": "2.7.0",
+      "CompanyName": "1001SSH",
+      "FileDescription": "1001SSH — Cross-Platform SSH & SFTP Client",
       "LegalCopyright": "Copyright © 2026 yellowdking",
-      "ProductName": "GravitySSH",
+      "ProductName": "1001SSH",
       "Comments": "Built with Go + Wails + React + xterm.js"
     }
   }

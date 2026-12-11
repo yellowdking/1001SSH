@@ -242,12 +242,7 @@ func normalizeVault(v *models.VaultData) {
 		}
 	}
 	d := models.DefaultSettings()
-	switch strings.ToLower(strings.TrimSpace(v.Settings.Theme)) {
-	case models.ThemeDark, models.ThemeMinimalLight, models.ThemeAppleGlass, models.ThemeCeladonJade:
-		v.Settings.Theme = strings.ToLower(strings.TrimSpace(v.Settings.Theme))
-	default:
-		v.Settings.Theme = models.ThemeDark
-	}
+	v.Settings.Theme = models.ThemeJadeIce
 	if v.Settings.TerminalFontFamily == "" {
 		v.Settings.TerminalFontFamily = d.TerminalFontFamily
 	}

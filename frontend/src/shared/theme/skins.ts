@@ -1,8 +1,8 @@
-export type SkinId = 'dark' | 'minimal_light' | 'apple_glass' | 'celadon_jade'
+export type SkinId = 'jade_ice'
 
 export interface SkinSpec {
   id: SkinId
-  label: '深空暗夜' | '白灰极简' | '液态玻璃' | '青花翠绿'
+  label: '如玉似冰'
   isLight: boolean
   isGlass: boolean
   swatches: readonly [string, string, string]
@@ -12,79 +12,38 @@ export const THEME_STORAGE_KEY = 'gssh-theme'
 
 export const BUILTIN_SKINS: readonly SkinSpec[] = [
   {
-    id: 'dark',
-    label: '深空暗夜',
-    isLight: false,
-    isGlass: false,
-    swatches: ['#0b0d12', '#141822', '#6366f1'],
-  },
-  {
-    id: 'minimal_light',
-    label: '白灰极简',
+    id: 'jade_ice',
+    label: '如玉似冰',
     isLight: true,
     isGlass: false,
-    swatches: ['#cdd2da', '#d9dee6', '#1e242d'],
-  },
-  {
-    id: 'apple_glass',
-    label: '液态玻璃',
-    isLight: true,
-    isGlass: true,
-    swatches: ['#a3aebd', '#cdd6e2', '#0b63ce'],
-  },
-  {
-    id: 'celadon_jade',
-    label: '青花翠绿',
-    isLight: true,
-    isGlass: false,
-    swatches: ['#c3d1cb', '#0f766e', '#1e40af'],
+    swatches: ['#c6d0d2', '#d2dbdd', '#1a6e72'],
   },
 ] as const
 
-const VALID_SKIN_IDS = new Set<string>(BUILTIN_SKINS.map((s) => s.id))
-
-export function normalizeSkinId(raw?: string | null): SkinId {
-  const cleaned = (raw ?? '').trim().toLowerCase()
-  if (cleaned === 'liquid_glass') return 'apple_glass'
-  return VALID_SKIN_IDS.has(cleaned) ? (cleaned as SkinId) : 'dark'
+export function normalizeSkinId(_raw?: string | null): SkinId {
+  return 'jade_ice'
 }
 
-export function getSkinSpec(raw?: string | null): SkinSpec {
-  const id = normalizeSkinId(raw)
-  return BUILTIN_SKINS.find((s) => s.id === id) || BUILTIN_SKINS[0]
+export function getSkinSpec(_raw?: string | null): SkinSpec {
+  return BUILTIN_SKINS[0]
 }
 
-export function getNextSkinId(current?: string | null): SkinId {
-  const curId = normalizeSkinId(current)
-  const idx = BUILTIN_SKINS.findIndex((s) => s.id === curId)
-  const nextIdx = idx < 0 ? 0 : (idx + 1) % BUILTIN_SKINS.length
-  return BUILTIN_SKINS[nextIdx].id
+export function getNextSkinId(_current?: string | null): SkinId {
+  return 'jade_ice'
 }
 
 export function readStoredSkinId(): SkinId {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      const saved = localStorage.getItem(THEME_STORAGE_KEY)
-      if (saved) return normalizeSkinId(saved)
-    }
-  } catch {
-    /* ignore storage errors */
-  }
-  if (typeof document !== 'undefined') {
-    const domTheme = document.documentElement?.dataset?.theme
-    if (domTheme) return normalizeSkinId(domTheme)
-  }
-  return 'dark'
+  return 'jade_ice'
 }
 
-export function applyDomSkin(raw?: string | null): SkinId {
-  const spec = getSkinSpec(raw)
+export function applyDomSkin(_raw?: string | null): SkinId {
+  const spec = BUILTIN_SKINS[0]
   if (typeof document !== 'undefined' && document.documentElement) {
     const root = document.documentElement
     root.dataset.theme = spec.id
-    root.classList.toggle('dark', !spec.isLight)
-    root.classList.toggle('light', spec.isLight)
-    root.style.colorScheme = spec.isLight ? 'light' : 'dark'
+    root.classList.toggle('dark', false)
+    root.classList.toggle('light', true)
+    root.style.colorScheme = 'light'
   }
   try {
     if (typeof localStorage !== 'undefined') {

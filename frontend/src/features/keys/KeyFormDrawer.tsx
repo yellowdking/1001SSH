@@ -116,7 +116,7 @@ export const KeyFormDrawer: React.FC<Props> = ({
         </div>
         <div>
           <label className="block text-xs text-ag-muted mb-1">备注</label>
-          <input disabled={busy} className="ag-input font-mono disabled:opacity-60" placeholder="user@gravityssh" value={comment} onChange={(e) => onCommentChange(e.target.value)} />
+          <input disabled={busy} className="ag-input font-mono disabled:opacity-60" placeholder="user@1001ssh" value={comment} onChange={(e) => onCommentChange(e.target.value)} />
         </div>
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" disabled={busy} onClick={onCancel} className="ag-btn-ghost">取消</button>
