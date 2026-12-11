@@ -607,33 +607,3 @@ export interface ComposeUpdateProgressEvent {
   done: boolean
   error?: string
 }
-
-export interface BackupInspectResult {
-  encrypted: boolean
-  exportedAt?: string
-  sourceDevice?: string
-  serverCount: number
-  keyCount: number
-  shortcutCount: number
-  templateCount: number
-  tunnelCount: number
-  hasSettings: boolean
-}
-
-export interface BackupExportResult {
-  cancelled?: boolean
-  filePath?: string
-  encrypted: boolean
-  serverCount: number
-  keyCount: number
-  shortcutCount: number
-  templateCount: number
-  tunnelCount: number
-}
-
-export interface BackupFilePickResult {
-  cancelled?: boolean
-  filePath?: string
-  fileName?: string
-  inspect?: BackupInspectResult
-}

@@ -147,20 +147,7 @@ func (e *EnvelopeCrypto) openV1(blob []byte) ([]byte, error) {
 		return nil, ErrDecryptFailed
 	}
 
-	plaintext, err := openGCMWithKey(masterKey, salt, nonce, ciphertext, blob[:headerLen], deriveDataKeyV1)
-	if err != nil {
-		// Temporary legacy fallback for exporting pre-rename vaults.
-		legacyPlain, legacyErr := openGCMWithKey(masterKey, salt, nonce, ciphertext, blob[:headerLen], deriveLegacyDataKeyV1)
-		if legacyErr != nil {
-			return nil, fmt.Errorf("%w: %v", ErrDecryptFailed, err)
-		}
-		return legacyPlain, nil
-	}
-	return plaintext, nil
-}
-
-func openGCMWithKey(masterKey, salt, nonce, ciphertext, aad []byte, derive func([]byte, []byte) ([]byte, error)) ([]byte, error) {
-	dataKey, err := derive(masterKey, salt)
+	dataKey, err := deriveDataKeyV1(masterKey, salt)
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +157,11 @@ func openGCMWithKey(masterKey, salt, nonce, ciphertext, aad []byte, derive func(
 	if err != nil {
 		return nil, err
 	}
-	return gcm.Open(nil, nonce, ciphertext, aad)
+	plaintext, err := gcm.Open(nil, nonce, ciphertext, blob[:headerLen])
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrDecryptFailed, err)
+	}
+	return plaintext, nil
 }
 
 func newAESGCM(key []byte) (cipher.AEAD, error) {
@@ -181,20 +172,11 @@ func newAESGCM(key []byte) (cipher.AEAD, error) {
 	return cipher.NewGCM(block)
 }
 
-func deriveDataKeyV1WithInfo(masterKey, salt, info []byte) ([]byte, error) {
-	r := hkdf.New(sha256.New, masterKey, salt, info)
+func deriveDataKeyV1(masterKey, salt []byte) ([]byte, error) {
+	r := hkdf.New(sha256.New, masterKey, salt, []byte("1001SSH-Vault-AES256GCM-DataKey-v1"))
 	key := make([]byte, 32)
 	if _, err := io.ReadFull(r, key); err != nil {
 		return nil, err
 	}
 	return key, nil
-}
-
-func deriveDataKeyV1(masterKey, salt []byte) ([]byte, error) {
-	return deriveDataKeyV1WithInfo(masterKey, salt, []byte("1001SSH-Vault-AES256GCM-DataKey-v1"))
-}
-
-// Temporary legacy fallback for exporting pre-rename vaults.
-func deriveLegacyDataKeyV1(masterKey, salt []byte) ([]byte, error) {
-	return deriveDataKeyV1WithInfo(masterKey, salt, []byte("GravitySSH-Vault-AES256GCM-DataKey-v1"))
 }

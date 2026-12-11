@@ -2,7 +2,7 @@
 
 跨平台 SSH 与 SFTP 桌面客户端（Windows & macOS Apple Silicon），采用统一「如玉似冰」浅灰阶主题，支持代理/多级跳板机、本地加密保险库、命令补齐与多端同步。
 
-![Release](https://img.shields.io/badge/Release-v2.7.2-10b981?style=flat-square)
+![Release](https://img.shields.io/badge/Release-v2.7.1-10b981?style=flat-square)
 ![Platform](https://img.shields.io/badge/Desktop-Windows%20x64%20%7C%20macOS%20arm64-6366f1?style=flat-square)
 ![Mobile](https://img.shields.io/badge/Mobile-Android%20%7C%20iOS-38bdf8?style=flat-square)
 
@@ -22,10 +22,10 @@
 
 ## 下载与运行
 
-前往 **[Releases](https://github.com/yellowdking/1001SSH/releases)** 下载 `v2.7.2` 对应平台安装包：
+前往 **[Releases](https://github.com/yellowdking/1001SSH/releases)** 下载 `v2.7.1` 对应平台安装包：
 
-- **Windows 10 / 11 (x64)**：`1001SSH-v2.7.2-windows-amd64.exe`（单文件便携版，双击即用）或 `1001SSH-v2.7.2-windows-amd64-portable.zip`。
-- **macOS 11+ (Apple Silicon arm64)**：`1001SSH-v2.7.2-darwin-arm64.dmg`（打开后将 `1001SSH.app` 拖入 `Applications`；首次运行若提示未验证开发者，可在终端执行 `xattr -cr /Applications/1001SSH.app` 或在「系统设置 → 隐私与安全性」中点击仍要打开）。
+- **Windows 10 / 11 (x64)**：`1001SSH-v2.7.1-windows-amd64.exe`（单文件便携版，双击即用）或 `1001SSH-v2.7.1-windows-amd64-portable.zip`。
+- **macOS 11+ (Apple Silicon arm64)**：`1001SSH-v2.7.1-darwin-arm64.dmg`（打开后将 `1001SSH.app` 拖入 `Applications`；首次运行若提示未验证开发者，可在终端执行 `xattr -cr /Applications/1001SSH.app` 或在「系统设置 → 隐私与安全性」中点击仍要打开）。
 
 ## 本地开发与构建
 
