@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yellowdking/GravitySSH/core/diag"
-	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/1001SSH/core/diag"
+	"github.com/yellowdking/1001SSH/core/models"
 )
 
 const (

@@ -58,14 +58,14 @@ func TestCheckReleaseAtURL(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{
 			"tag_name": "V1.2.0",
-			"html_url": "https://github.com/yellowdking/GravitySSH/releases/tag/v1.2.0",
+			"html_url": "https://github.com/yellowdking/1001SSH/releases/tag/v1.2.0",
 			"body": "Release notes",
 			"published_at": "2026-11-24T00:00:00Z",
 			"assets": [
-				{"name": "GravitySSH-v1.2.0-windows-amd64-portable.zip", "browser_download_url": "https://github.com/yellowdking/GravitySSH/releases/download/v1.2.0/app.zip"},
-				{"name": "GravitySSH-v1.2.0-windows-amd64.exe", "browser_download_url": "https://github.com/yellowdking/GravitySSH/releases/download/v1.2.0/app.exe"},
-				{"name": "GravitySSH-v1.2.0-linux-amd64.AppImage", "browser_download_url": "https://github.com/yellowdking/GravitySSH/releases/download/v1.2.0/app.AppImage"},
-				{"name": "GravitySSH-v1.2.0-darwin-universal.dmg", "browser_download_url": "https://github.com/yellowdking/GravitySSH/releases/download/v1.2.0/app.dmg"}
+				{"name": "1001SSH-v1.2.0-windows-amd64-portable.zip", "browser_download_url": "https://github.com/yellowdking/1001SSH/releases/download/v1.2.0/app.zip"},
+				{"name": "1001SSH-v1.2.0-windows-amd64.exe", "browser_download_url": "https://github.com/yellowdking/1001SSH/releases/download/v1.2.0/app.exe"},
+				{"name": "1001SSH-v1.2.0-linux-amd64.AppImage", "browser_download_url": "https://github.com/yellowdking/1001SSH/releases/download/v1.2.0/app.AppImage"},
+				{"name": "1001SSH-v1.2.0-darwin-universal.dmg", "browser_download_url": "https://github.com/yellowdking/1001SSH/releases/download/v1.2.0/app.dmg"}
 			]
 		}`))
 	}))
@@ -75,14 +75,14 @@ func TestCheckReleaseAtURL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("checkReleaseAtURL failed: %v", err)
 	}
-	wantDL := "https://github.com/yellowdking/GravitySSH/releases/tag/v1.2.0"
+	wantDL := "https://github.com/yellowdking/1001SSH/releases/tag/v1.2.0"
 	switch runtime.GOOS {
 	case "windows":
-		wantDL = "https://github.com/yellowdking/GravitySSH/releases/download/v1.2.0/app.exe"
+		wantDL = "https://github.com/yellowdking/1001SSH/releases/download/v1.2.0/app.exe"
 	case "linux":
-		wantDL = "https://github.com/yellowdking/GravitySSH/releases/download/v1.2.0/app.AppImage"
+		wantDL = "https://github.com/yellowdking/1001SSH/releases/download/v1.2.0/app.AppImage"
 	case "darwin":
-		wantDL = "https://github.com/yellowdking/GravitySSH/releases/download/v1.2.0/app.dmg"
+		wantDL = "https://github.com/yellowdking/1001SSH/releases/download/v1.2.0/app.dmg"
 	}
 	if !res.HasUpdate || res.LatestVersion != "1.2.0" || res.DownloadURL != wantDL {
 		t.Fatalf("unexpected update result: %+v", res)
@@ -95,7 +95,7 @@ func TestCheckReleaseRejectsUntrustedURLs(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{
 			"tag_name": "v1.2.0",
-			"html_url": "https://github.com/yellowdking/GravitySSH/releases/tag/v1.2.0",
+			"html_url": "https://github.com/yellowdking/1001SSH/releases/tag/v1.2.0",
 			"assets": [
 				{"name": "evil.exe", "browser_download_url": "https://evil.example.com/evil.exe"}
 			]
@@ -125,9 +125,9 @@ func TestCheckReleaseRejectsUntrustedURLs(t *testing.T) {
 
 func TestIsTrustedGitHubURLStrict(t *testing.T) {
 	valid := []string{
-		"https://github.com/yellowdking/GravitySSH/releases/tag/v1.4.1",
-		"https://github.com/yellowdking/GravitySSH/releases/download/v1.4.1/GravitySSH-v1.4.1-windows-amd64.exe",
-		"https://GITHUB.COM/yellowdking/GravitySSH/releases/latest",
+		"https://github.com/yellowdking/1001SSH/releases/tag/v1.4.1",
+		"https://github.com/yellowdking/1001SSH/releases/download/v1.4.1/1001SSH-v1.4.1-windows-amd64.exe",
+		"https://GITHUB.COM/yellowdking/1001SSH/releases/latest",
 	}
 	for _, u := range valid {
 		if !isTrustedGitHubURL(u) {
@@ -137,16 +137,16 @@ func TestIsTrustedGitHubURLStrict(t *testing.T) {
 
 	invalid := []string{
 		"",
-		"http://github.com/yellowdking/GravitySSH/releases/tag/v1.4.1",
-		"https://github.com/attacker/GravitySSH/releases/download/v1.4.1/evil.exe",
+		"http://github.com/yellowdking/1001SSH/releases/tag/v1.4.1",
+		"https://github.com/attacker/1001SSH/releases/download/v1.4.1/evil.exe",
 		"https://github.com/yellowdking/OtherRepo/releases/tag/v1.0.0",
-		"https://objects.githubusercontent.com/yellowdking/GravitySSH/releases/download/v1.4.1/app.exe",
-		"https://user:pass@github.com/yellowdking/GravitySSH/releases/tag/v1.4.1",
-		"https://github.com:443/yellowdking/GravitySSH/releases/tag/v1.4.1",
-		"https://github.com:/yellowdking/GravitySSH/releases/tag/v1.4.1",
-		"https://github.com/yellowdking/GravitySSH/releases/../../attacker/repo/releases/download/v1/evil.exe",
-		"https://github.com/yellowdking/GravitySSH/releases/..%2f..%2fattacker/repo",
-		"https://github.com/yellowdking/GravitySSH/releases/",
+		"https://objects.githubusercontent.com/yellowdking/1001SSH/releases/download/v1.4.1/app.exe",
+		"https://user:pass@github.com/yellowdking/1001SSH/releases/tag/v1.4.1",
+		"https://github.com:443/yellowdking/1001SSH/releases/tag/v1.4.1",
+		"https://github.com:/yellowdking/1001SSH/releases/tag/v1.4.1",
+		"https://github.com/yellowdking/1001SSH/releases/../../attacker/repo/releases/download/v1/evil.exe",
+		"https://github.com/yellowdking/1001SSH/releases/..%2f..%2fattacker/repo",
+		"https://github.com/yellowdking/1001SSH/releases/",
 	}
 	for _, u := range invalid {
 		if isTrustedGitHubURL(u) {
@@ -162,11 +162,11 @@ func TestCheckReleaseRedirectAndEmptyFieldGuards(t *testing.T) {
 		t.Fatalf("expected https://api.github.com redirect to be allowed, got %v", err)
 	}
 	for _, badURL := range []string{
-		"http://api.github.com/repos/yellowdking/GravitySSH/releases/latest",
+		"http://api.github.com/repos/yellowdking/1001SSH/releases/latest",
 		"https://evil.example.com/releases/latest",
-		"https://github.com/yellowdking/GravitySSH/releases/latest",
-		"https://user@api.github.com/repos/yellowdking/GravitySSH/releases/latest",
-		"https://api.github.com:8443/repos/yellowdking/GravitySSH/releases/latest",
+		"https://github.com/yellowdking/1001SSH/releases/latest",
+		"https://user@api.github.com/repos/yellowdking/1001SSH/releases/latest",
+		"https://api.github.com:8443/repos/yellowdking/1001SSH/releases/latest",
 	} {
 		req, _ := http.NewRequest(http.MethodGet, badURL, nil)
 		if err := checkReleaseRedirect(req, []*http.Request{okReq}); err == nil {
@@ -181,7 +181,7 @@ func TestCheckReleaseRedirectAndEmptyFieldGuards(t *testing.T) {
 	var targetHits int
 	targetSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		targetHits++
-		_, _ = w.Write([]byte(`{"tag_name":"v9.9.9","html_url":"https://github.com/yellowdking/GravitySSH/releases/tag/v9.9.9"}`))
+		_, _ = w.Write([]byte(`{"tag_name":"v9.9.9","html_url":"https://github.com/yellowdking/1001SSH/releases/tag/v9.9.9"}`))
 	}))
 	defer targetSrv.Close()
 
@@ -200,8 +200,8 @@ func TestCheckReleaseRedirectAndEmptyFieldGuards(t *testing.T) {
 	// Empty html_url or tag_name must be rejected.
 	for _, payload := range []string{
 		`{"tag_name": "v1.4.1", "html_url": ""}`,
-		`{"tag_name": "", "html_url": "https://github.com/yellowdking/GravitySSH/releases/tag/v1.4.1"}`,
-		`{"tag_name": "v1.4.1", "html_url": "https://github.com/attacker/GravitySSH/releases/tag/v1.4.1"}`,
+		`{"tag_name": "", "html_url": "https://github.com/yellowdking/1001SSH/releases/tag/v1.4.1"}`,
+		`{"tag_name": "v1.4.1", "html_url": "https://github.com/attacker/1001SSH/releases/tag/v1.4.1"}`,
 	} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(payload))
@@ -215,13 +215,13 @@ func TestCheckReleaseRedirectAndEmptyFieldGuards(t *testing.T) {
 }
 
 func TestSelectReleaseAssetURLByOSAndArch(t *testing.T) {
-	fallback := "https://github.com/yellowdking/GravitySSH/releases/tag/v1.5.0"
+	fallback := "https://github.com/yellowdking/1001SSH/releases/tag/v1.5.0"
 	assets := []ghAsset{
-		{Name: "GravitySSH-v1.5.0-windows-amd64.exe", BrowserDownloadURL: "https://github.com/yellowdking/GravitySSH/releases/download/v1.5.0/GravitySSH-v1.5.0-windows-amd64.exe"},
-		{Name: "GravitySSH-v1.5.0-windows-arm64.exe", BrowserDownloadURL: "https://github.com/yellowdking/GravitySSH/releases/download/v1.5.0/GravitySSH-v1.5.0-windows-arm64.exe"},
-		{Name: "GravitySSH-v1.5.0-darwin-arm64.dmg", BrowserDownloadURL: "https://github.com/yellowdking/GravitySSH/releases/download/v1.5.0/GravitySSH-v1.5.0-darwin-arm64.dmg"},
-		{Name: "GravitySSH-v1.5.0-darwin-amd64.dmg", BrowserDownloadURL: "https://github.com/yellowdking/GravitySSH/releases/download/v1.5.0/GravitySSH-v1.5.0-darwin-amd64.dmg"},
-		{Name: "GravitySSH-v1.5.0-linux-amd64.AppImage", BrowserDownloadURL: "https://github.com/yellowdking/GravitySSH/releases/download/v1.5.0/GravitySSH-v1.5.0-linux-amd64.AppImage"},
+		{Name: "1001SSH-v1.5.0-windows-amd64.exe", BrowserDownloadURL: "https://github.com/yellowdking/1001SSH/releases/download/v1.5.0/1001SSH-v1.5.0-windows-amd64.exe"},
+		{Name: "1001SSH-v1.5.0-windows-arm64.exe", BrowserDownloadURL: "https://github.com/yellowdking/1001SSH/releases/download/v1.5.0/1001SSH-v1.5.0-windows-arm64.exe"},
+		{Name: "1001SSH-v1.5.0-darwin-arm64.dmg", BrowserDownloadURL: "https://github.com/yellowdking/1001SSH/releases/download/v1.5.0/1001SSH-v1.5.0-darwin-arm64.dmg"},
+		{Name: "1001SSH-v1.5.0-darwin-amd64.dmg", BrowserDownloadURL: "https://github.com/yellowdking/1001SSH/releases/download/v1.5.0/1001SSH-v1.5.0-darwin-amd64.dmg"},
+		{Name: "1001SSH-v1.5.0-linux-amd64.AppImage", BrowserDownloadURL: "https://github.com/yellowdking/1001SSH/releases/download/v1.5.0/1001SSH-v1.5.0-linux-amd64.AppImage"},
 	}
 
 	if got := selectReleaseAssetURL("windows", "amd64", assets, fallback); got != assets[0].BrowserDownloadURL {
@@ -253,14 +253,14 @@ func TestMajorV2UpgradeFrom181AndUniversalAssets(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{
 			"tag_name": "v2.0.0",
-			"html_url": "https://github.com/yellowdking/GravitySSH/releases/tag/v2.0.0",
+			"html_url": "https://github.com/yellowdking/1001SSH/releases/tag/v2.0.0",
 			"body": "Unified v2.0.0 release",
 			"published_at": "2026-12-04T00:00:00Z",
 			"assets": [
-				{"name": "GravitySSH-v2.0.0-windows-amd64-portable.zip", "browser_download_url": "https://github.com/yellowdking/GravitySSH/releases/download/v2.0.0/GravitySSH-v2.0.0-windows-amd64-portable.zip"},
-				{"name": "GravitySSH-v2.0.0-windows-amd64.exe", "browser_download_url": "https://github.com/yellowdking/GravitySSH/releases/download/v2.0.0/GravitySSH-v2.0.0-windows-amd64.exe"},
-				{"name": "GravitySSH-v2.0.0-darwin-universal.dmg", "browser_download_url": "https://github.com/yellowdking/GravitySSH/releases/download/v2.0.0/GravitySSH-v2.0.0-darwin-universal.dmg"},
-				{"name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/yellowdking/GravitySSH/releases/download/v2.0.0/SHA256SUMS.txt"}
+				{"name": "1001SSH-v2.0.0-windows-amd64-portable.zip", "browser_download_url": "https://github.com/yellowdking/1001SSH/releases/download/v2.0.0/1001SSH-v2.0.0-windows-amd64-portable.zip"},
+				{"name": "1001SSH-v2.0.0-windows-amd64.exe", "browser_download_url": "https://github.com/yellowdking/1001SSH/releases/download/v2.0.0/1001SSH-v2.0.0-windows-amd64.exe"},
+				{"name": "1001SSH-v2.0.0-darwin-universal.dmg", "browser_download_url": "https://github.com/yellowdking/1001SSH/releases/download/v2.0.0/1001SSH-v2.0.0-darwin-universal.dmg"},
+				{"name": "SHA256SUMS.txt", "browser_download_url": "https://github.com/yellowdking/1001SSH/releases/download/v2.0.0/SHA256SUMS.txt"}
 			]
 		}`))
 	}))
@@ -271,12 +271,12 @@ func TestMajorV2UpgradeFrom181AndUniversalAssets(t *testing.T) {
 	if err != nil {
 		t.Fatalf("checkReleaseAtURL(1.8.1) failed: %v", err)
 	}
-	wantDL := "https://github.com/yellowdking/GravitySSH/releases/tag/v2.0.0"
+	wantDL := "https://github.com/yellowdking/1001SSH/releases/tag/v2.0.0"
 	switch runtime.GOOS {
 	case "windows":
-		wantDL = "https://github.com/yellowdking/GravitySSH/releases/download/v2.0.0/GravitySSH-v2.0.0-windows-amd64.exe"
+		wantDL = "https://github.com/yellowdking/1001SSH/releases/download/v2.0.0/1001SSH-v2.0.0-windows-amd64.exe"
 	case "darwin":
-		wantDL = "https://github.com/yellowdking/GravitySSH/releases/download/v2.0.0/GravitySSH-v2.0.0-darwin-universal.dmg"
+		wantDL = "https://github.com/yellowdking/1001SSH/releases/download/v2.0.0/1001SSH-v2.0.0-darwin-universal.dmg"
 	}
 	if !up.HasUpdate || up.CurrentVersion != "1.8.1" || up.LatestVersion != "2.0.0" || up.DownloadURL != wantDL {
 		t.Fatalf("unexpected 1.8.1 -> 2.0.0 update result: %+v", up)
@@ -295,12 +295,12 @@ func TestMajorV2UpgradeFrom181AndUniversalAssets(t *testing.T) {
 	}
 
 	// Verify explicit v2.0.0 asset selection across Windows amd64 and macOS Universal (arm64 & amd64).
-	v2Fallback := "https://github.com/yellowdking/GravitySSH/releases/tag/v2.0.0"
+	v2Fallback := "https://github.com/yellowdking/1001SSH/releases/tag/v2.0.0"
 	v2Assets := []ghAsset{
-		{Name: "GravitySSH-v2.0.0-windows-amd64-portable.zip", BrowserDownloadURL: "https://github.com/yellowdking/GravitySSH/releases/download/v2.0.0/GravitySSH-v2.0.0-windows-amd64-portable.zip"},
-		{Name: "GravitySSH-v2.0.0-windows-amd64.exe", BrowserDownloadURL: "https://github.com/yellowdking/GravitySSH/releases/download/v2.0.0/GravitySSH-v2.0.0-windows-amd64.exe"},
-		{Name: "GravitySSH-v2.0.0-darwin-universal.dmg", BrowserDownloadURL: "https://github.com/yellowdking/GravitySSH/releases/download/v2.0.0/GravitySSH-v2.0.0-darwin-universal.dmg"},
-		{Name: "SHA256SUMS.txt", BrowserDownloadURL: "https://github.com/yellowdking/GravitySSH/releases/download/v2.0.0/SHA256SUMS.txt"},
+		{Name: "1001SSH-v2.0.0-windows-amd64-portable.zip", BrowserDownloadURL: "https://github.com/yellowdking/1001SSH/releases/download/v2.0.0/1001SSH-v2.0.0-windows-amd64-portable.zip"},
+		{Name: "1001SSH-v2.0.0-windows-amd64.exe", BrowserDownloadURL: "https://github.com/yellowdking/1001SSH/releases/download/v2.0.0/1001SSH-v2.0.0-windows-amd64.exe"},
+		{Name: "1001SSH-v2.0.0-darwin-universal.dmg", BrowserDownloadURL: "https://github.com/yellowdking/1001SSH/releases/download/v2.0.0/1001SSH-v2.0.0-darwin-universal.dmg"},
+		{Name: "SHA256SUMS.txt", BrowserDownloadURL: "https://github.com/yellowdking/1001SSH/releases/download/v2.0.0/SHA256SUMS.txt"},
 	}
 	if got := selectReleaseAssetURL("windows", "amd64", v2Assets, v2Fallback); got != v2Assets[1].BrowserDownloadURL {
 		t.Fatalf("windows/amd64 v2.0.0 asset got %q, want .exe", got)

@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/yellowdking/GravitySSH/core/diag"
-	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/1001SSH/core/diag"
+	"github.com/yellowdking/1001SSH/core/models"
 )
 
 func invalid(field, msg string) error {

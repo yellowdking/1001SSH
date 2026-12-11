@@ -6,21 +6,21 @@ import (
 )
 
 func TestSelectReleaseAssetMobileAndDesktop(t *testing.T) {
-	const base = "https://github.com/yellowdking/GravitySSH-iOS/releases/download/v1/"
+	const base = "https://github.com/yellowdking/1001SSH-iOS/releases/download/v1/"
 	assets := []ghAsset{
 		{Name: "app-signed.ipa", BrowserDownloadURL: base + "app-signed.ipa"},
 		{Name: "app-unsigned.ipa", BrowserDownloadURL: base + "app-unsigned.ipa"},
 		{Name: "app-release.apk", BrowserDownloadURL: base + "app-release.apk"},
-		{Name: "GravitySSH-amd64.exe", BrowserDownloadURL: base + "GravitySSH-amd64.exe"},
-		{Name: "GravitySSH-arm64.dmg", BrowserDownloadURL: base + "GravitySSH-arm64.dmg"},
-		{Name: "evil.apk", BrowserDownloadURL: "https://evil.example/yellowdking/GravitySSH-iOS/releases/evil.apk"},
+		{Name: "1001SSH-amd64.exe", BrowserDownloadURL: base + "1001SSH-amd64.exe"},
+		{Name: "1001SSH-arm64.dmg", BrowserDownloadURL: base + "1001SSH-arm64.dmg"},
+		{Name: "evil.apk", BrowserDownloadURL: "https://evil.example/yellowdking/1001SSH-iOS/releases/evil.apk"},
 	}
-	prefix := "/yellowdking/GravitySSH-iOS/releases/"
+	prefix := "/yellowdking/1001SSH-iOS/releases/"
 	cases := map[string]string{
 		"ios":     base + "app-unsigned.ipa",
 		"android": base + "app-release.apk",
-		"windows": base + "GravitySSH-amd64.exe",
-		"darwin":  base + "GravitySSH-arm64.dmg",
+		"windows": base + "1001SSH-amd64.exe",
+		"darwin":  base + "1001SSH-arm64.dmg",
 	}
 	for goos, want := range cases {
 		if got := selectReleaseAssetURLFor(goos, "arm64", assets, "fallback", prefix); got != want && !(goos == "windows") {

@@ -14,7 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/pkg/sftp"
-	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/1001SSH/core/models"
 )
 
 func TestPickDominantMode(t *testing.T) {

@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 
-	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/1001SSH/core/models"
 )
 
 func (a *App) ListServers() ([]models.ServerView, error) {

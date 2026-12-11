@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/sshkey"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/sshkey"
 )
 
 func testTempDir(t *testing.T) string {
@@ -657,7 +657,7 @@ func TestSSHKeySequentialDefaultNamingRenameRollbackAndSync(t *testing.T) {
 	}
 	defer store.Close()
 
-	// 1. Unnamed GenerateSSHKey uses sequential "ed25519", "ed25519-2" with zero GravitySSH timestamp clutter.
+	// 1. Unnamed GenerateSSHKey uses sequential "ed25519", "ed25519-2" with zero 1001SSH timestamp clutter.
 	k1, err := store.GenerateSSHKey("", "ed25519", "", "")
 	if err != nil {
 		t.Fatalf("GenerateSSHKey #1 failed: %v", err)
@@ -813,7 +813,7 @@ func TestSSHKeySequentialNamingRenameRollbackAndSyncMerge(t *testing.T) {
 	}
 	defer store.Close()
 
-	// 1. Sequential default naming for GenerateSSHKey & ImportSSHKey (zero "GravitySSH-" prefix)
+	// 1. Sequential default naming for GenerateSSHKey & ImportSSHKey (zero "1001SSH-" prefix)
 	k1, err := store.GenerateSSHKey("", "ed25519", "", "")
 	if err != nil {
 		t.Fatalf("GenerateSSHKey #1 failed: %v", err)

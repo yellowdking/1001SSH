@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/1001SSH/core/models"
 	"golang.org/x/crypto/ssh"
 )
 

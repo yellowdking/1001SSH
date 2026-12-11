@@ -11,15 +11,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/1001SSH/core/models"
 	"github.com/yellowdking/synctool/sdk/go/envelope"
 )
 
 const (
 	// AppID is the canonical synctool-v1 application identifier shared across desktop & mobile.
-	AppID = "com.yellowdking.gravityssh"
+	AppID = "com.yellowdking.ssh1001"
 	// Schema is the canonical Always-2-Part vault sync parcel schema.
-	Schema = "gravityssh.vault.v1"
+	Schema = "ssh1001.vault.v1"
 
 	RoleVaultBundle     = "vault_bundle"
 	RoleVaultDump       = "vault_dump"
@@ -100,7 +100,7 @@ func truncateRunes(s string, maxRunes int) string {
 	return string(runes[:maxRunes])
 }
 
-// BuildVaultParcel encodes a SyncBundle into the canonical Always-2-Part gravityssh.vault.v1 parcel:
+// BuildVaultParcel encodes a SyncBundle into the canonical Always-2-Part ssh1001.vault.v1 parcel:
 //   - part_id = 0 (Manifest.InlinePayload, < 512 B): counts & source metadata ONLY (never secrets!)
 //   - part_id = 1 (BlobInput): gzipped UTF-8 JSON of SyncBundle streamed directly from RAM (zero temp files)
 //
@@ -299,7 +299,7 @@ func wipeAndRemoveStagingFile(path string) {
 }
 
 // DecodeReceivedParcel validates, gunzips (bounded at 16 MiB), and unmarshals a verified
-// gravityssh.vault.v1 ReceivedParcel, wiping any staging blob files before returning.
+// ssh1001.vault.v1 ReceivedParcel, wiping any staging blob files before returning.
 func DecodeReceivedParcel(p envelope.ReceivedParcel) (models.SyncBundle, error) {
 	defer func() {
 		for _, b := range p.Blobs {

@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/pkg/sftp"
-	"github.com/yellowdking/GravitySSH/core/sshkey"
+	"github.com/yellowdking/1001SSH/core/sshkey"
 	"golang.org/x/crypto/ssh"
 )
 

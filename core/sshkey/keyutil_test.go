@@ -9,7 +9,7 @@ import (
 )
 
 func TestGenerateAndParseEd25519(t *testing.T) {
-	pemStr, info, err := GenerateKeyPair("ed25519", "test@gravityssh", "")
+	pemStr, info, err := GenerateKeyPair("ed25519", "test@1001ssh", "")
 	if err != nil {
 		t.Fatalf("GenerateKeyPair failed: %v", err)
 	}
@@ -19,7 +19,7 @@ func TestGenerateAndParseEd25519(t *testing.T) {
 	if !strings.HasPrefix(info.Fingerprint, "SHA256:") {
 		t.Fatalf("unexpected fingerprint: %s", info.Fingerprint)
 	}
-	if !strings.Contains(info.PublicKey, "test@gravityssh") {
+	if !strings.Contains(info.PublicKey, "test@1001ssh") {
 		t.Fatalf("expected comment in public key: %s", info.PublicKey)
 	}
 
@@ -34,17 +34,17 @@ func TestGenerateAndParseEd25519(t *testing.T) {
 	if parsed.Fingerprint != info.Fingerprint {
 		t.Fatalf("fingerprint mismatch: %s vs %s", parsed.Fingerprint, info.Fingerprint)
 	}
-	sig, err := parsed.Signer.Sign(rand.Reader, []byte("gravityssh-sign-check"))
+	sig, err := parsed.Signer.Sign(rand.Reader, []byte("1001ssh-sign-check"))
 	if err != nil {
 		t.Fatalf("parsed.Signer.Sign failed: %v", err)
 	}
-	if err := parsed.Signer.PublicKey().Verify([]byte("gravityssh-sign-check"), sig); err != nil {
+	if err := parsed.Signer.PublicKey().Verify([]byte("1001ssh-sign-check"), sig); err != nil {
 		t.Fatalf("parsed.Signer.PublicKey().Verify failed: %v", err)
 	}
 }
 
 func TestGenerateAndParseEncryptedKey(t *testing.T) {
-	pemStr, info, err := GenerateKeyPair("ed25519", "enc@gravityssh", "my-pass-123")
+	pemStr, info, err := GenerateKeyPair("ed25519", "enc@1001ssh", "my-pass-123")
 	if err != nil {
 		t.Fatalf("GenerateKeyPair with passphrase failed: %v", err)
 	}
@@ -67,7 +67,7 @@ func TestGenerateAndParseEncryptedKey(t *testing.T) {
 }
 
 func TestGenerateRSA2048(t *testing.T) {
-	pemStr, info, err := GenerateKeyPair("rsa2048", "rsa@gravityssh", "")
+	pemStr, info, err := GenerateKeyPair("rsa2048", "rsa@1001ssh", "")
 	if err != nil {
 		t.Fatalf("GenerateKeyPair rsa2048 failed: %v", err)
 	}

@@ -3,7 +3,7 @@ package sshclient
 import (
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/diag"
+	"github.com/yellowdking/1001SSH/core/diag"
 )
 
 // kdInfo records a key-deploy stage event (never include secrets in detail).

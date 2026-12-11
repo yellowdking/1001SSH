@@ -15,19 +15,19 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/crypto"
-	"github.com/yellowdking/GravitySSH/core/diag"
-	"github.com/yellowdking/GravitySSH/core/dockerproxy"
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/setip"
-	"github.com/yellowdking/GravitySSH/core/sshclient"
-	"github.com/yellowdking/GravitySSH/core/syncsvc"
-	"github.com/yellowdking/GravitySSH/core/vault"
+	"github.com/yellowdking/1001SSH/core/crypto"
+	"github.com/yellowdking/1001SSH/core/diag"
+	"github.com/yellowdking/1001SSH/core/dockerproxy"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/setip"
+	"github.com/yellowdking/1001SSH/core/sshclient"
+	"github.com/yellowdking/1001SSH/core/syncsvc"
+	"github.com/yellowdking/1001SSH/core/vault"
 )
 
 const (
 	iosMemoryLimitBytes = 256 << 20 // 256 MiB
-	defaultAppVersion   = "2.7.0"
+	defaultAppVersion   = "2.7.1"
 	composeCheckTTL     = 3 * time.Minute
 )
 

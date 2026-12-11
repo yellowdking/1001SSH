@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/autocomplete"
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/sshclient"
+	"github.com/yellowdking/1001SSH/core/autocomplete"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/sshclient"
 )
 
 func (a *App) ListCommandHistory(serverID string, limit int) ([]models.CommandRecord, error) {

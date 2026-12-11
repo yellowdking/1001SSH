@@ -53,7 +53,7 @@ var (
 	enumCB      = syscall.NewCallback(func(h, _ uintptr) uintptr { enumKids = append(enumKids, h); return 1 })
 )
 
-// SwitchToEnglish switches Windows IME to half-width English when GravitySSH owns the foreground window.
+// SwitchToEnglish switches Windows IME to half-width English when 1001SSH owns the foreground window.
 func SwitchToEnglish() {
 	if !swMu.TryLock() {
 		return

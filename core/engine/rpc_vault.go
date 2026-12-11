@@ -7,12 +7,12 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/diag"
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/schema"
-	"github.com/yellowdking/GravitySSH/core/sshclient"
-	"github.com/yellowdking/GravitySSH/core/updater"
-	"github.com/yellowdking/GravitySSH/core/vault"
+	"github.com/yellowdking/1001SSH/core/diag"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/schema"
+	"github.com/yellowdking/1001SSH/core/sshclient"
+	"github.com/yellowdking/1001SSH/core/updater"
+	"github.com/yellowdking/1001SSH/core/vault"
 )
 
 func (e *Engine) dispatchVaultRPC(method, payloadJSON string) (any, bool, error) {

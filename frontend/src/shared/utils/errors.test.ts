@@ -69,7 +69,7 @@ describe('insertTabIndent', () => {
 
 describe('isAllowedExternalUrl & isMacPlatform', () => {
   it('allows only http and https URLs', () => {
-    expect(isAllowedExternalUrl('https://github.com/yellowdking/GravitySSH')).toBe(true)
+    expect(isAllowedExternalUrl('https://github.com/yellowdking/1001SSH')).toBe(true)
     expect(isAllowedExternalUrl('http://127.0.0.1:8080/health')).toBe(true)
     expect(isAllowedExternalUrl('javascript:alert(1)')).toBe(false)
     expect(isAllowedExternalUrl('file:///C:/Windows/win.ini')).toBe(false)

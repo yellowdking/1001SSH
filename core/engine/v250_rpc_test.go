@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/setip"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/setip"
 )
 
 func TestV250RPCsEventEnvelopesAndSetipScriptUpgradeConnectHook(t *testing.T) {
@@ -22,8 +22,8 @@ func TestV250RPCsEventEnvelopesAndSetipScriptUpgradeConnectHook(t *testing.T) {
 	if raw := eng.InitSimple(dataDir, tempDir, "Windows", "", keyHex, ""); !strings.Contains(raw, `"ok":true`) {
 		t.Fatalf("Init failed: %s", raw)
 	}
-	if gotVer := eng.getAppVersion(); gotVer != "2.7.0" {
-		t.Fatalf("expected defaultAppVersion 2.7.0, got %q", gotVer)
+	if gotVer := eng.getAppVersion(); gotVer != "2.7.1" {
+		t.Fatalf("expected defaultAppVersion 2.7.1, got %q", gotVer)
 	}
 
 	// 1. sessionProxyGetStatus reflects AppProxyEnabled && EffectiveAppProxy().Host != ""

@@ -58,7 +58,7 @@ func (b *dataBlob) zero() {
 }
 
 // windowsDPAPIProtector binds wrapped keys to the current Windows user,
-// current Windows machine (DPAPI + HKLM MachineGuid), and GravitySSH app entropy.
+// current Windows machine (DPAPI + HKLM MachineGuid), and 1001SSH app entropy.
 type windowsDPAPIProtector struct {
 	entropy []byte
 }
@@ -86,9 +86,9 @@ func readMachineGUID() string {
 func deriveAppMachineEntropy() []byte {
 	// App-internal secret combined with Windows MachineGuid via HKDF-SHA256.
 	// Even another program running under the same user cannot unwrap without this exact entropy derivation.
-	appSecret := []byte("GravitySSH::DPAPI::AppBoundEntropy::v1::9f3e7b1c4a82d605")
+	appSecret := []byte("1001SSH::DPAPI::AppBoundEntropy::v1::9f3e7b1c4a82d605")
 	salt := []byte(readMachineGUID())
-	info := []byte("GravitySSH-Vault-DPAPI-OptionalEntropy-v1")
+	info := []byte("1001SSH-Vault-DPAPI-OptionalEntropy-v1")
 
 	r := hkdf.New(sha256.New, appSecret, salt, info)
 	out := make([]byte, 32)
@@ -101,7 +101,7 @@ func (p *windowsDPAPIProtector) Protect(plaintext []byte) ([]byte, error) {
 	entropyBlob := newBlob(p.entropy)
 	var outBlob dataBlob
 
-	desc, _ := syscall.UTF16PtrFromString("GravitySSH Encrypted Vault Key")
+	desc, _ := syscall.UTF16PtrFromString("1001SSH Encrypted Vault Key")
 
 	r, _, err := procCryptProtectData.Call(
 		uintptr(unsafe.Pointer(inBlob)),

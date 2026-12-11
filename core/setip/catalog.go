@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/1001SSH/core/models"
 )
 
 // Exact 31 mainland provinces table matching yellowdking/setip v3.2+ (GB/T 2260).

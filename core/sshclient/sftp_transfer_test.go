@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/pkg/sftp"
-	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/1001SSH/core/models"
 )
 
 type memRWNode struct {
@@ -247,7 +247,7 @@ func TestSFTPPipelinedUploadDownloadAndEditorLimits(t *testing.T) {
 	}
 
 	tmpDir := t.TempDir()
-	payload := bytes.Repeat([]byte("GravitySSH-pipelined-chunk-0123456789\n"), 8000) // ~304 KB
+	payload := bytes.Repeat([]byte("1001SSH-pipelined-chunk-0123456789\n"), 8000) // ~304 KB
 	srcLocal := filepath.Join(tmpDir, "big.bin")
 	if err := os.WriteFile(srcLocal, payload, 0o644); err != nil {
 		t.Fatal(err)

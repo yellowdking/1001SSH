@@ -5,9 +5,9 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/sshkey"
-	"github.com/yellowdking/GravitySSH/core/vault"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/sshkey"
+	"github.com/yellowdking/1001SSH/core/vault"
 	"golang.org/x/crypto/ssh"
 	"io"
 	"net"
@@ -392,7 +392,7 @@ func (mh *mockHardeningHost) handleExec(cmd string, ch ssh.Channel) uint32 {
 		mh.lastSudoStdin = string(stdinBytes)
 	}
 	switch {
-	case strings.Contains(cmd, "# BEGIN GravitySSH Hardening"):
+	case strings.Contains(cmd, "# BEGIN 1001SSH Hardening"):
 		if mh.failHardening {
 			return 45
 		}
@@ -402,11 +402,11 @@ func (mh *mockHardeningHost) handleExec(cmd string, ch ssh.Channel) uint32 {
 			go mh.acceptLoop(mh.lnNew)
 		}
 		return 0
-	case strings.Contains(cmd, "rollback_from_bak") && !strings.Contains(cmd, "# BEGIN GravitySSH Hardening"):
+	case strings.Contains(cmd, "rollback_from_bak") && !strings.Contains(cmd, "# BEGIN 1001SSH Hardening"):
 		mh.rollbackCalled = true
 		mh.allowPassAuth = true
 		return 0
-	case strings.Contains(cmd, "rm -rf -- \"/etc/ssh/.gravityssh-bak."):
+	case strings.Contains(cmd, "rm -rf -- \"/etc/ssh/.1001ssh-bak."):
 		mh.cleanupCalled = true
 		return 0
 	default:

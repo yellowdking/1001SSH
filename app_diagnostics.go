@@ -1,9 +1,9 @@
 package main
 
 import (
-	"github.com/yellowdking/GravitySSH/core/diag"
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/schema"
+	"github.com/yellowdking/1001SSH/core/diag"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/schema"
 )
 
 func (a *App) GetDiagnostics(limit int) (models.DiagnosticSummary, error) {

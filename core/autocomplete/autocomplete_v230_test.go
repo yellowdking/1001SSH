@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/1001SSH/core/models"
 )
 
 func buildHeavyHistory(serverID string, prefixes ...string) []models.CommandRecord {

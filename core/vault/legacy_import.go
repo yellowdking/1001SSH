@@ -7,9 +7,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/schema"
-	"github.com/yellowdking/GravitySSH/core/sshkey"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/schema"
+	"github.com/yellowdking/1001SSH/core/sshkey"
 	"github.com/yellowdking/synctool/sdk/go/envelope"
 )
 

@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/yellowdking/GravitySSH/core/crypto"
+	"github.com/yellowdking/1001SSH/core/crypto"
 )
 
 func TestVaultForwardCompatibleSchemaAndLegacyMigration(t *testing.T) {
@@ -27,11 +27,11 @@ func TestVaultForwardCompatibleSchemaAndLegacyMigration(t *testing.T) {
 		t.Fatalf("future schema state mismatch")
 	}
 
-	// Migrate from %APPDATA%/GravitySSH/vault.gsv -> <exeDir>/gsshconfig/vault.gsv
+	// Migrate from %APPDATA%/1001SSH/vault.gsv -> <exeDir>/gsshconfig/vault.gsv
 	exeDir := filepath.Join(testTempDir(t), "app")
 	userCfg := filepath.Join(testTempDir(t), "appdata")
-	_ = os.MkdirAll(filepath.Join(userCfg, "GravitySSH"), 0o700)
-	_ = os.WriteFile(filepath.Join(userCfg, "GravitySSH", "vault.gsv"), sealed, 0o600)
+	_ = os.MkdirAll(filepath.Join(userCfg, "1001SSH"), 0o700)
+	_ = os.WriteFile(filepath.Join(userCfg, "1001SSH", "vault.gsv"), sealed, 0o600)
 
 	resolved, err := resolveDefaultVaultPath(exeDir, userCfg)
 	wantPortable := filepath.Join(exeDir, "gsshconfig", "vault.gsv")
@@ -59,7 +59,7 @@ func TestVaultForwardCompatibleSchemaAndLegacyMigration(t *testing.T) {
 	blockingFile := filepath.Join(testTempDir(t), "not-a-dir")
 	_ = os.WriteFile(blockingFile, []byte("x"), 0o600)
 	fallbackResolved, err := resolveDefaultVaultPath(blockingFile, userCfg)
-	wantFallback := filepath.Join(userCfg, "GravitySSH", "gsshconfig", "vault.gsv")
+	wantFallback := filepath.Join(userCfg, "1001SSH", "gsshconfig", "vault.gsv")
 	if err != nil || fallbackResolved != wantFallback {
 		t.Fatalf("got fallback (%q, %v), want %q", fallbackResolved, err, wantFallback)
 	}

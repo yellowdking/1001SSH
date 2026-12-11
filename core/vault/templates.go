@@ -1,6 +1,6 @@
 package vault
 
-import "github.com/yellowdking/GravitySSH/core/models"
+import "github.com/yellowdking/1001SSH/core/models"
 
 // BuiltinOpsTemplates returns curated, safety-hardened VPS initialization & ops shortcuts
 // (BBR, SWAP, mirror switch, Docker install, safe SSH port change with rollback, and read-only system inspect).
@@ -11,12 +11,12 @@ func BuiltinOpsTemplates() []models.BuiltinTemplate {
 			Name:        "开启 BBR 网络加速",
 			Category:    "网络优化",
 			Description: "配置 fq 队列与 BBR 拥塞控制，独立写入 sysctl.d 并校验生效",
-			SafetyNote:  "使用独立配置文件 /etc/sysctl.d/99-gravityssh-bbr.conf，可随时删除回退",
-			Command: `sudo sh -c 'cat >/etc/sysctl.d/99-gravityssh-bbr.conf <<EOF
+			SafetyNote:  "使用独立配置文件 /etc/sysctl.d/99-1001ssh-bbr.conf，可随时删除回退",
+			Command: `sudo sh -c 'cat >/etc/sysctl.d/99-1001ssh-bbr.conf <<EOF
 net.core.default_qdisc = fq
 net.ipv4.tcp_congestion_control = bbr
 EOF
-sysctl --system >/dev/null 2>&1 || sysctl -p /etc/sysctl.d/99-gravityssh-bbr.conf'
+sysctl --system >/dev/null 2>&1 || sysctl -p /etc/sysctl.d/99-1001ssh-bbr.conf'
 sysctl net.ipv4.tcp_congestion_control net.core.default_qdisc
 lsmod | grep -i bbr || true`,
 		},
@@ -104,9 +104,9 @@ sudo cp -a /etc/ssh/sshd_config "$BAK"
 OLD_PORT=$(sudo sshd -T 2>/dev/null | awk '/^port /{print $2; exit}')
 OLD_PORT=${OLD_PORT:-22}
 sudo mkdir -p /etc/ssh/sshd_config.d
-printf "Port %s\nPort %s\n" "$OLD_PORT" "$NEW_PORT" | sudo tee /etc/ssh/sshd_config.d/99-gravityssh-port.conf >/dev/null
+printf "Port %s\nPort %s\n" "$OLD_PORT" "$NEW_PORT" | sudo tee /etc/ssh/sshd_config.d/99-1001ssh-port.conf >/dev/null
 if ! sudo sshd -t; then
-  sudo rm -f /etc/ssh/sshd_config.d/99-gravityssh-port.conf
+  sudo rm -f /etc/ssh/sshd_config.d/99-1001ssh-port.conf
   echo "sshd 配置校验失败，已自动撤销"; exit 1
 fi
 command -v ufw >/dev/null 2>&1 && sudo ufw allow "${NEW_PORT}/tcp" >/dev/null 2>&1 || true
@@ -114,7 +114,7 @@ command -v firewall-cmd >/dev/null 2>&1 && sudo firewall-cmd --permanent --add-p
 sudo systemctl reload sshd 2>/dev/null || sudo systemctl reload ssh 2>/dev/null || sudo service ssh reload 2>/dev/null || sudo service sshd reload
 echo "✓ 已同时监听旧端口 ${OLD_PORT} 与新端口 ${NEW_PORT}（备份: ${BAK}）"
 sudo sh -c 'mkdir -p /run && umask 077 && rm -f /run/gssh_port_pending && : > /run/gssh_port_pending'
-sudo nohup sh -c 'sleep 600; if [ -f /run/gssh_port_pending ]; then rm -f /etc/ssh/sshd_config.d/99-gravityssh-port.conf /run/gssh_port_pending; systemctl reload sshd 2>/dev/null || systemctl reload ssh 2>/dev/null || service ssh reload 2>/dev/null || service sshd reload 2>/dev/null || true; fi' </dev/null >/dev/null 2>&1 &
+sudo nohup sh -c 'sleep 600; if [ -f /run/gssh_port_pending ]; then rm -f /etc/ssh/sshd_config.d/99-1001ssh-port.conf /run/gssh_port_pending; systemctl reload sshd 2>/dev/null || systemctl reload ssh 2>/dev/null || service ssh reload 2>/dev/null || service sshd reload 2>/dev/null || true; fi' </dev/null >/dev/null 2>&1 &
 echo ">>> 请立即新建会话测试新端口 ${NEW_PORT}！确认可连上后执行: sudo rm -f /run/gssh_port_pending"
 echo ">>> 10 分钟内未确认将自动回滚至旧端口 ${OLD_PORT}。"
 )`,

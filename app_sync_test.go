@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/sshkey"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/sshkey"
 )
 
 func TestApplySyncReceiveCloneZeroAndKeepOnError(t *testing.T) {

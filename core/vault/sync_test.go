@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/sshkey"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/sshkey"
 )
 
 func TestVaultSyncExportAndMerge(t *testing.T) {

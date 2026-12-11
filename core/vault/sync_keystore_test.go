@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/crypto"
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/sshkey"
+	"github.com/yellowdking/1001SSH/core/crypto"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/sshkey"
 	"github.com/yellowdking/synctool/sdk/go/envelope"
 )
 
@@ -152,8 +152,8 @@ func TestVaultSyncKeyStorePersistenceOverwriteSafetyAndLockWipe(t *testing.T) {
 		Manifest: envelope.Manifest{
 			EnvelopeVersion: 1,
 			MsgID:           strings.Repeat("34", 16),
-			AppID:           "com.yellowdking.gravityssh",
-			Schema:          "gravityssh.vault.v1",
+			AppID:           "com.yellowdking.ssh1001",
+			Schema:          "ssh1001.vault.v1",
 			InlinePayload:   map[string]any{"ramMarker": "RAM_ONLY_SENTINEL"},
 		},
 	}); err != nil {
@@ -600,8 +600,8 @@ func TestV050DeviceCardFieldsAndManifestCacheParity(t *testing.T) {
 		Manifest: envelope.Manifest{
 			EnvelopeVersion: 1,
 			MsgID:           strings.Repeat("12", 16),
-			AppID:           "com.yellowdking.gravityssh",
-			Schema:          "gravityssh.vault.v1",
+			AppID:           "com.yellowdking.ssh1001",
+			Schema:          "ssh1001.vault.v1",
 		},
 	}); err != nil {
 		t.Fatalf("PutCachedManifest valid failed: %v", err)
@@ -736,18 +736,18 @@ func TestDeleteSSHKeyDowngradesAuthBothAndMacAppBundlePathGuard(t *testing.T) {
 	}
 
 	// WIN-P1-3: macOS .app/Contents/MacOS must skip portable exeDir/gsshconfig to preserve Gatekeeper signature.
-	macBundleExeDir := filepath.Join(testTempDir(t), "GravitySSH.app", "Contents", "MacOS")
+	macBundleExeDir := filepath.Join(testTempDir(t), "1001SSH.app", "Contents", "MacOS")
 	if err := os.MkdirAll(macBundleExeDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	macAppSupport := filepath.Join(testTempDir(t), "Library", "Application Support")
 	resolvedMac, err := resolveDefaultVaultPathForOS("darwin", macBundleExeDir, macAppSupport)
-	wantMac := filepath.Join(macAppSupport, "GravitySSH", "gsshconfig", "vault.gsv")
+	wantMac := filepath.Join(macAppSupport, "1001SSH", "gsshconfig", "vault.gsv")
 	if err != nil || resolvedMac != wantMac {
 		t.Fatalf("expected macOS .app bundle to resolve to %q, got (%q, %v)", wantMac, resolvedMac, err)
 	}
 	if _, statErr := os.Stat(filepath.Join(macBundleExeDir, "gsshconfig")); !os.IsNotExist(statErr) {
-		t.Fatal("must NEVER create gsshconfig inside GravitySSH.app/Contents/MacOS!")
+		t.Fatal("must NEVER create gsshconfig inside 1001SSH.app/Contents/MacOS!")
 	}
 }
 
@@ -880,8 +880,8 @@ func TestV050MinSeenAtCacheEvictionConsistencyAndDeviceCardFields(t *testing.T) 
 		Manifest: envelope.Manifest{
 			EnvelopeVersion: 1,
 			MsgID:           strings.Repeat("5", 32),
-			AppID:           "com.yellowdking.gravityssh",
-			Schema:          "gravityssh.vault.v1",
+			AppID:           "com.yellowdking.ssh1001",
+			Schema:          "ssh1001.vault.v1",
 		},
 	}); err != nil {
 		t.Fatalf("PutCachedManifest failed: %v", err)

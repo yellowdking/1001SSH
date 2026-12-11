@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/1001SSH/core/models"
 )
 
 func (e *Engine) dispatchSFTPRPC(method, payloadJSON string) (any, bool, error) {

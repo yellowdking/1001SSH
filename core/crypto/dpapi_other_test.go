@@ -49,7 +49,7 @@ func (m *memDeviceKeyStore) Store(key []byte) error {
 func TestDeviceKeyProtectorKeyringAndFileFallback(t *testing.T) {
 	// 1. Primary OS keystore (e.g. macOS Keychain / Linux Secret Service) stores random key & round-trips.
 	primary := &memDeviceKeyStore{engine: "Mock OS Keyring + AES-256-GCM"}
-	fallbackPath := filepath.Join(t.TempDir(), "GravitySSH", ".device_key")
+	fallbackPath := filepath.Join(t.TempDir(), "1001SSH", ".device_key")
 	fallback := &fileDeviceKeyStore{pathOverride: fallbackPath}
 
 	p1 := newDeviceKeyProtector([]deviceKeyStore{primary, fallback})
@@ -77,8 +77,8 @@ func TestDeviceKeyProtectorKeyringAndFileFallback(t *testing.T) {
 		loadErr: errDeviceKeyNotFound,
 		saveErr: errors.New("dbus unavailable"),
 	}
-	fileA := filepath.Join(t.TempDir(), "GravitySSH", ".device_key")
-	fileB := filepath.Join(t.TempDir(), "GravitySSH", ".device_key")
+	fileA := filepath.Join(t.TempDir(), "1001SSH", ".device_key")
+	fileB := filepath.Join(t.TempDir(), "1001SSH", ".device_key")
 
 	hpA := newDeviceKeyProtector([]deviceKeyStore{brokenKeyring, &fileDeviceKeyStore{pathOverride: fileA}})
 	hpB := newDeviceKeyProtector([]deviceKeyStore{brokenKeyring, &fileDeviceKeyStore{pathOverride: fileB}})
@@ -97,7 +97,7 @@ func TestDeviceKeyProtectorKeyringAndFileFallback(t *testing.T) {
 		engine:  "macOS Keychain + AES-256-GCM",
 		loadErr: errors.New("macOS keychain lookup failed: user canceled"),
 	}
-	splitBrainFile := filepath.Join(t.TempDir(), "GravitySSH", ".device_key")
+	splitBrainFile := filepath.Join(t.TempDir(), "1001SSH", ".device_key")
 	splitProt := newDeviceKeyProtector([]deviceKeyStore{lockedKeychain, &fileDeviceKeyStore{pathOverride: splitBrainFile}})
 	if _, err := splitProt.Unprotect(ct); err == nil {
 		t.Fatal("expected Unprotect to fail when Keychain is locked")
@@ -113,7 +113,7 @@ func TestDeviceKeyProtectorKeyringAndFileFallback(t *testing.T) {
 	}
 
 	// 2c. Unprotect on completely uninitialized stores (errDeviceKeyNotFound everywhere) MUST NOT create .device_key.
-	uninitFile := filepath.Join(t.TempDir(), "GravitySSH", ".device_key")
+	uninitFile := filepath.Join(t.TempDir(), "1001SSH", ".device_key")
 	uninitProt := newDeviceKeyProtector([]deviceKeyStore{&fileDeviceKeyStore{pathOverride: uninitFile}})
 	if _, err := uninitProt.Unprotect(ctA); err == nil {
 		t.Fatal("expected Unprotect to fail when no device key exists yet")
@@ -142,7 +142,7 @@ func TestDeviceKeyProtectorKeyringAndFileFallback(t *testing.T) {
 	}
 
 	// Concurrent Protect/Unprotect on same file path must be race-free.
-	fileC := filepath.Join(t.TempDir(), "GravitySSH", ".device_key")
+	fileC := filepath.Join(t.TempDir(), "1001SSH", ".device_key")
 	var wg sync.WaitGroup
 	errs := make(chan error, 8)
 	for i := 0; i < 8; i++ {

@@ -6,14 +6,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/1001SSH/core/models"
 )
 
 func TestDesktopV240BuiltinSkinsPersistenceNormalizationAndReleaseWorkflowRetention(t *testing.T) {
 	app, _ := newTestAppWithVault(t)
 
-	if got := app.GetAppVersion(); got != "2.7.0" {
-		t.Fatalf("expected desktop AppVersion=2.7.0, got %q", got)
+	if got := app.GetAppVersion(); got != "2.7.1" {
+		t.Fatalf("expected desktop AppVersion=2.7.1, got %q", got)
 	}
 
 	initial, err := app.GetSettings()

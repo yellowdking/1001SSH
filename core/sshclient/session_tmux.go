@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/schema"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/schema"
 	"golang.org/x/crypto/ssh"
 )
 

@@ -3,12 +3,12 @@ package sshclient
 import (
 	"context"
 	"fmt"
-	"github.com/yellowdking/GravitySSH/core/diag"
+	"github.com/yellowdking/1001SSH/core/diag"
 	"io"
 	"strings"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/1001SSH/core/models"
 	"golang.org/x/crypto/ssh"
 )
 

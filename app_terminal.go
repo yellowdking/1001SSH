@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/internal/ime"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/internal/ime"
 )
 
 func (a *App) ConnectServer(serverID string, cols, rows int) (models.SessionInfo, error) {

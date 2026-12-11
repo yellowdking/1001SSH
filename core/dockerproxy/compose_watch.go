@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/netproxy"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/netproxy"
 )
 
 // SessionExecutor executes a shell command on an established SSH session, optionally streaming stdin.

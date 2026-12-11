@@ -1,6 +1,6 @@
 package engine
 
-import "github.com/yellowdking/GravitySSH/core/models"
+import "github.com/yellowdking/1001SSH/core/models"
 
 func (e *Engine) dispatchSnapshotsRPC(method, payloadJSON string) (any, bool, error) {
 	switch method {

@@ -18,7 +18,7 @@ type VaultSyncState struct {
 	SeenMsgs              map[string]envelope.SeenMsgEntry `json:"seenMsgs,omitempty"`
 }
 
-// SyncBundle is the portable decrypted vault payload exchanged inside gravityssh.vault.v1 part_id=1.
+// SyncBundle is the portable decrypted vault payload exchanged inside ssh1001.vault.v1 part_id=1.
 type SyncBundle struct {
 	SchemaVersion  int               `json:"schemaVersion"`
 	ExportedAt     string            `json:"exportedAt"`

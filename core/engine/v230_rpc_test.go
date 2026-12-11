@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/setip"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/setip"
 )
 
 func TestV230SuggestCommandsLimit8DiversityShortcutsAndServerHosts(t *testing.T) {

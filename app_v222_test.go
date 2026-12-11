@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/testkit"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/testkit"
 )
 
 func TestV222SuggestCommandsForSessionContainerNamesAndDirWait(t *testing.T) {

@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/sshkey"
-	"github.com/yellowdking/GravitySSH/core/vault"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/sshkey"
+	"github.com/yellowdking/1001SSH/core/vault"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -149,25 +149,25 @@ func TestBuildKeyDeployAndHardeningCommands(t *testing.T) {
 	applyScript := buildSSHDApplyScript()
 	for _, want := range []string{
 		"exec </dev/null",
-		"# BEGIN GravitySSH Hardening",
+		"# BEGIN 1001SSH Hardening",
 		"PubkeyAuthentication yes",
 		"PasswordAuthentication no",
 		"KbdInteractiveAuthentication no",
 		"PermitRootLogin prohibit-password",
-		"zz-gravityssh-port.conf",
+		"zz-1001ssh-port.conf",
 		`systemctl stop "$sv"`,
 		`if [ "$np" -eq 0 ] || [ "$km" = "control-group" ]`,
 		`PREV_PORTS=`,
 		`BLK_AUTH=`,
 		`BLK_MAIN=`,
-		`00-gravityssh.conf`,
+		`00-1001ssh.conf`,
 	} {
 		if !strings.Contains(applyScript, want) {
 			t.Fatalf("expected apply script to contain %q", want)
 		}
 	}
-	if !strings.Contains(applyScript, `printf '%s\n' "$BLK_AUTH" > /etc/ssh/sshd_config.d/00-gravityssh.conf`) {
-		t.Fatalf("expected 00-gravityssh.conf drop-in to receive BLK_AUTH (without duplicate Port)")
+	if !strings.Contains(applyScript, `printf '%s\n' "$BLK_AUTH" > /etc/ssh/sshd_config.d/00-1001ssh.conf`) {
+		t.Fatalf("expected 00-1001ssh.conf drop-in to receive BLK_AUTH (without duplicate Port)")
 	}
 }
 
@@ -205,25 +205,25 @@ func TestSSHDApplyScriptPreservesHardenedBlockPortInLinuxShell(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(bakDir, "conf.d"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		origMain := `# BEGIN GravitySSH Hardening
+		origMain := `# BEGIN 1001SSH Hardening
 PubkeyAuthentication yes
 PasswordAuthentication yes
 PermitRootLogin yes
 Port 55822
-# END GravitySSH Hardening
+# END 1001SSH Hardening
 Include /etc/ssh/sshd_config.d/*.conf
 #Port 22
 `
-		origDropin := `# BEGIN GravitySSH Hardening
+		origDropin := `# BEGIN 1001SSH Hardening
 PubkeyAuthentication yes
 PasswordAuthentication no
 Port 55822
-# END GravitySSH Hardening
+# END 1001SSH Hardening
 `
 		if err := os.WriteFile(filepath.Join(etcSSH, "sshd_config"), []byte(origMain), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(confD, "00-gravityssh.conf"), []byte(origDropin), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(confD, "00-1001ssh.conf"), []byte(origDropin), 0o644); err != nil {
 			t.Fatal(err)
 		}
 
@@ -241,29 +241,29 @@ Port 55822
 		if err != nil {
 			t.Fatal(err)
 		}
-		db, err := os.ReadFile(filepath.Join(confD, "00-gravityssh.conf"))
+		db, err := os.ReadFile(filepath.Join(confD, "00-1001ssh.conf"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		return string(mb), string(db)
 	}
 
-	// Case 1: NEW_PORT=0 (unchanged port) preserves single Port 55822 in sshd_config and omits Port from 00-gravityssh.conf
+	// Case 1: NEW_PORT=0 (unchanged port) preserves single Port 55822 in sshd_config and omits Port from 00-1001ssh.conf
 	main0, drop0 := runScenario("0")
 	if strings.Count(main0, "Port 55822") != 1 || strings.Contains(main0, "# [gssh-prev] Port 55822") {
 		t.Fatalf("expected exactly one Port 55822 in sshd_config:\n%s", main0)
 	}
 	if strings.Contains(drop0, "Port ") {
-		t.Fatalf("00-gravityssh.conf must not duplicate Port:\n%s", drop0)
+		t.Fatalf("00-1001ssh.conf must not duplicate Port:\n%s", drop0)
 	}
 
-	// Case 2: NEW_PORT=55999 replaces Port 55822 with single Port 55999 in sshd_config and omits Port from 00-gravityssh.conf
+	// Case 2: NEW_PORT=55999 replaces Port 55822 with single Port 55999 in sshd_config and omits Port from 00-1001ssh.conf
 	main1, drop1 := runScenario("55999")
 	if strings.Contains(main1, "Port 55822") || strings.Count(main1, "Port 55999") != 1 {
 		t.Fatalf("expected Port 55999 only in sshd_config:\n%s", main1)
 	}
 	if strings.Contains(drop1, "Port ") {
-		t.Fatalf("00-gravityssh.conf must not duplicate Port:\n%s", drop1)
+		t.Fatalf("00-1001ssh.conf must not duplicate Port:\n%s", drop1)
 	}
 }
 
@@ -557,16 +557,16 @@ func (n *mockHardeningNode) startListener(t *testing.T, rejectAll bool) (string,
 								if n.deployedCleanKey != "" && !matchesStringSlice(n.authKeys, n.deployedCleanKey) {
 									n.authKeys = append(n.authKeys, n.deployedCleanKey)
 								}
-							case strings.Contains(cmd, "# BEGIN GravitySSH Hardening"):
+							case strings.Contains(cmd, "# BEGIN 1001SSH Hardening"):
 								n.allowPassword = false
 								n.hardened = true
 								if n.failPostVerify && len(n.authKeys) == 0 {
 									n.allowedPubBlob = nil
 								}
-							case strings.Contains(cmd, "rollback_from_bak") && !strings.Contains(cmd, "# BEGIN GravitySSH Hardening"):
+							case strings.Contains(cmd, "rollback_from_bak") && !strings.Contains(cmd, "# BEGIN 1001SSH Hardening"):
 								n.rollbackExecuted = true
 								n.allowPassword = true
-							case strings.Contains(cmd, "rm -rf -- \"/etc/ssh/.gravityssh-bak."):
+							case strings.Contains(cmd, "rm -rf -- \"/etc/ssh/.1001ssh-bak."):
 								n.cleanupExecuted = true
 							}
 							n.mu.Unlock()
@@ -651,7 +651,7 @@ func TestDeploySSHKeyHardeningPortSwitchRollbackKnownHostsAndPasswordWipe(t *tes
 	}
 	node1.mu.Lock()
 	for _, c := range node1.cmds {
-		if strings.Contains(c, "# BEGIN GravitySSH Hardening") {
+		if strings.Contains(c, "# BEGIN 1001SSH Hardening") {
 			t.Fatal("sshd hardening must NOT execute when pre-probe fails")
 		}
 	}

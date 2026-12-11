@@ -19,8 +19,8 @@ import (
 	"time"
 
 	"github.com/pkg/sftp"
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/sshkey"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/sshkey"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -517,7 +517,7 @@ func TestBuildProxySystemUpdateCommandSudoSafeAndMultiDistro(t *testing.T) {
 func TestSessionRemoteProxyLifecycleSSHReverseStdioFallbackAndStreamingDownload(t *testing.T) {
 	// Target HTTP server hosting a GitHub-like install script and a binary file
 	scriptBody := "#!/usr/bin/env bash\necho 'hello from github script via proxy'\n"
-	binBody := bytes.Repeat([]byte("GRAVITYSSH-V250-DATA-"), 4096) // ~86 KiB (multiple 32KB chunks)
+	binBody := bytes.Repeat([]byte("1001SSH-V250-DATA-"), 4096) // ~86 KiB (multiple 32KB chunks)
 
 	originSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

@@ -47,7 +47,6 @@ export const JADE_ICE_TERM_THEME: ITheme = {
   brightWhite: '#0b1518',
 }
 
-export const ANTIGRAVITY_TERM_THEME: ITheme = JADE_ICE_TERM_THEME
 
 export function getTerminalTheme(_themeId?: SkinId | string): ITheme {
   return { ...JADE_ICE_TERM_THEME }

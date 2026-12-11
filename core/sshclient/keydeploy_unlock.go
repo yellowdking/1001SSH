@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/diag"
-	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/1001SSH/core/diag"
+	"github.com/yellowdking/1001SSH/core/models"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -47,21 +47,21 @@ exit "$rc"`
 }
 
 func buildSSHDRestorePasswordScript() string {
-	return "PATH=\"/usr/local/sbin:/usr/sbin:/sbin:$PATH\"; export PATH\numask 077\nTOKEN=\"$1\"; TARGET_USER=\"$2\"; PW_FILE=\"$3\"\nBAK=\"/etc/ssh/.gravityssh-bak.${TOKEN}\"\nif [ -n \"$PW_FILE\" ] && [ -f \"$PW_FILE\" ]; then\n  IFS= read -r NEW_PW < \"$PW_FILE\" || { rm -f -- \"$PW_FILE\" 2>/dev/null || true; exit 48; }\n  rm -f -- \"$PW_FILE\" 2>/dev/null || true\nelse\n  IFS= read -r NEW_PW || exit 48\nfi\nexec </dev/null\n[ -n \"$NEW_PW\" ] || exit 48\n[ -n \"$TARGET_USER\" ] || exit 48\n" + sshdCommonHelpers + `
+	return "PATH=\"/usr/local/sbin:/usr/sbin:/sbin:$PATH\"; export PATH\numask 077\nTOKEN=\"$1\"; TARGET_USER=\"$2\"; PW_FILE=\"$3\"\nBAK=\"/etc/ssh/.1001ssh-bak.${TOKEN}\"\nif [ -n \"$PW_FILE\" ] && [ -f \"$PW_FILE\" ]; then\n  IFS= read -r NEW_PW < \"$PW_FILE\" || { rm -f -- \"$PW_FILE\" 2>/dev/null || true; exit 48; }\n  rm -f -- \"$PW_FILE\" 2>/dev/null || true\nelse\n  IFS= read -r NEW_PW || exit 48\nfi\nexec </dev/null\n[ -n \"$NEW_PW\" ] || exit 48\n[ -n \"$TARGET_USER\" ] || exit 48\n" + sshdCommonHelpers + `
 SSHD_BIN=$(command -v sshd 2>/dev/null || true)
 for p in /usr/sbin/sshd /usr/local/sbin/sshd /sbin/sshd; do [ -z "$SSHD_BIN" ] && [ -x "$p" ] && SSHD_BIN="$p"; done
 [ -n "$SSHD_BIN" ] || exit 41
 [ -f /etc/ssh/sshd_config ] || exit 42
 mkdir -p "$BAK/conf.d" && cp -p /etc/ssh/sshd_config "$BAK/sshd_config" || exit 44
 HAD_GSSH_DROPIN=0
-[ -f /etc/ssh/sshd_config.d/00-gravityssh.conf ] && { HAD_GSSH_DROPIN=1; cp -p /etc/ssh/sshd_config.d/00-gravityssh.conf "$BAK/conf.d/00-gravityssh.conf" || exit 44; }
+[ -f /etc/ssh/sshd_config.d/00-1001ssh.conf ] && { HAD_GSSH_DROPIN=1; cp -p /etc/ssh/sshd_config.d/00-1001ssh.conf "$BAK/conf.d/00-1001ssh.conf" || exit 44; }
 SOCK_UNIT=""; HAD_SOCK_DROPIN=0; ADDED_UFW=0; ADDED_FWD=0; NEW_PORT=0
 if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
   for u in ssh.socket sshd.socket; do
     if systemctl is-active --quiet "$u" 2>/dev/null || systemctl is-enabled --quiet "$u" 2>/dev/null; then SOCK_UNIT="$u"; break; fi
   done
 fi
-[ -n "$SOCK_UNIT" ] && [ -f "/etc/systemd/system/${SOCK_UNIT}.d/zz-gravityssh-port.conf" ] && { HAD_SOCK_DROPIN=1; cp -p "/etc/systemd/system/${SOCK_UNIT}.d/zz-gravityssh-port.conf" "$BAK/zz-gravityssh-port.conf" || exit 44; }
+[ -n "$SOCK_UNIT" ] && [ -f "/etc/systemd/system/${SOCK_UNIT}.d/zz-1001ssh-port.conf" ] && { HAD_SOCK_DROPIN=1; cp -p "/etc/systemd/system/${SOCK_UNIT}.d/zz-1001ssh-port.conf" "$BAK/zz-1001ssh-port.conf" || exit 44; }
 printf 'HAD_GSSH_DROPIN=%s\nSOCK_UNIT=%s\nHAD_SOCK_DROPIN=%s\nADDED_UFW=%s\nADDED_FWD=%s\nNEW_PORT=0\n' "$HAD_GSSH_DROPIN" "$SOCK_UNIT" "$HAD_SOCK_DROPIN" "$ADDED_UFW" "$ADDED_FWD" > "$BAK/meta"
 if command -v chpasswd >/dev/null 2>&1; then
   printf '%s:%s\n' "$TARGET_USER" "$NEW_PW" | chpasswd >/dev/null 2>&1 || { rm -rf -- "$BAK" 2>/dev/null || true; exit 48; }
@@ -83,15 +83,15 @@ PREV_PORTS=$(
   fi
   awk '
     FNR==1{b=0}
-    /^# BEGIN GravitySSH Hardening[ \t\r]*$/{b=1;next}
-    /^# END GravitySSH Hardening[ \t\r]*$/{b=0;next}
+    /^# BEGIN 1001SSH Hardening[ \t\r]*$/{b=1;next}
+    /^# END 1001SSH Hardening[ \t\r]*$/{b=0;next}
     {
       s=$0; sub(/^[ \t]+/,"",s); sub(/[ \t\r]+$/,"",s)
       if(s==""||substr(s,1,1)=="#") next
       split(s,t,/[ \t=#]+/)
       if(tolower(t[1])=="port" && t[2] ~ /^[0-9]+$/){
         p=t[2]
-        if(b==1 || FILENAME ~ /\/00-gravityssh\.conf$/){
+        if(b==1 || FILENAME ~ /\/00-1001ssh\.conf$/){
           if(!(p in seen_in)){seen_in[p]=1; order[++n]=p}
         } else {
           out_port[p]=1
@@ -116,21 +116,21 @@ if [ -n "$PREV_PORTS" ]; then
     BLK_MAIN_BODY=$(printf '%s\nPort %s' "$BLK_MAIN_BODY" "$pp")
   done
 fi
-BLK_AUTH=$(printf '# BEGIN GravitySSH Hardening\n%s\n# END GravitySSH Hardening' "$BLK_AUTH")
-BLK_MAIN=$(printf '# BEGIN GravitySSH Hardening\n%s\n# END GravitySSH Hardening' "$BLK_MAIN_BODY")
+BLK_AUTH=$(printf '# BEGIN 1001SSH Hardening\n%s\n# END 1001SSH Hardening' "$BLK_AUTH")
+BLK_MAIN=$(printf '# BEGIN 1001SSH Hardening\n%s\n# END 1001SSH Hardening' "$BLK_MAIN_BODY")
 filter_cfg() {
-  awk -v ir="$IS_ROOT" 'BEGIN{b=0} /^# BEGIN GravitySSH Hardening[ \t\r]*$/{b=1;next} /^# END GravitySSH Hardening[ \t\r]*$/{b=0;next} b{next} {s=$0; sub(/^[ \t]+/,"",s); split(s,t,/[ \t=]+/); k=tolower(t[1]); if(k=="pubkeyauthentication"||k=="passwordauthentication"||k=="kbdinteractiveauthentication"||k=="challengeresponseauthentication"||(ir=="1"&&k=="permitrootlogin")){print "# [gssh-prev] "$0; next} print $0}' "$1"
+  awk -v ir="$IS_ROOT" 'BEGIN{b=0} /^# BEGIN 1001SSH Hardening[ \t\r]*$/{b=1;next} /^# END 1001SSH Hardening[ \t\r]*$/{b=0;next} b{next} {s=$0; sub(/^[ \t]+/,"",s); split(s,t,/[ \t=]+/); k=tolower(t[1]); if(k=="pubkeyauthentication"||k=="passwordauthentication"||k=="kbdinteractiveauthentication"||k=="challengeresponseauthentication"||(ir=="1"&&k=="permitrootlogin")){print "# [gssh-prev] "$0; next} print $0}' "$1"
 }
 cp -p /etc/ssh/sshd_config "$BAK/sshd_config.new" && { printf '%s\n' "$BLK_MAIN"; filter_cfg /etc/ssh/sshd_config; } > "$BAK/sshd_config.new" && mv -f "$BAK/sshd_config.new" /etc/ssh/sshd_config
 chmod 0644 /etc/ssh/sshd_config 2>/dev/null || true
 if [ -d /etc/ssh/sshd_config.d ]; then
   for cf in /etc/ssh/sshd_config.d/*.conf; do
-    [ -f "$cf" ] && [ "$(basename "$cf")" != "00-gravityssh.conf" ] || continue
+    [ -f "$cf" ] && [ "$(basename "$cf")" != "00-1001ssh.conf" ] || continue
     cp -p "$cf" "$BAK/conf.d/$(basename "$cf")" || { rollback_from_bak; exit 44; }
     cp -p "$cf" "${cf}.gssh.tmp" && filter_cfg "$cf" > "${cf}.gssh.tmp" && mv -f "${cf}.gssh.tmp" "$cf"
   done
   if awk '{s=$0; sub(/^[ \t]+/,"",s); if(tolower(s) ~ /^include[ \t]+.*sshd_config\.d/) ok=1} END{exit !ok}' /etc/ssh/sshd_config; then
-    printf '%s\n' "$BLK_AUTH" > /etc/ssh/sshd_config.d/00-gravityssh.conf && chmod 0644 /etc/ssh/sshd_config.d/00-gravityssh.conf
+    printf '%s\n' "$BLK_AUTH" > /etc/ssh/sshd_config.d/00-1001ssh.conf && chmod 0644 /etc/ssh/sshd_config.d/00-1001ssh.conf
   fi
 fi
 command -v restorecon >/dev/null 2>&1 && restorecon -RF /etc/ssh >/dev/null 2>&1 || true

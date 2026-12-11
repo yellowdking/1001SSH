@@ -92,12 +92,12 @@ d=~/.ssh
 rm -f -- "$d/.authorized_keys.gssh.bak.$1" "$d/.authorized_keys2.gssh.bak.$1" 2>/dev/null || true`
 
 const sshHardeningCleanupScript = `exec </dev/null
-rm -rf -- "/etc/ssh/.gravityssh-bak.$1" 2>/dev/null || true`
+rm -rf -- "/etc/ssh/.1001ssh-bak.$1" 2>/dev/null || true`
 
 const sshHardeningRollbackScript = `exec </dev/null
 umask 077
 PATH="/usr/local/sbin:/usr/sbin:/sbin:${PATH:-/usr/bin:/bin}"; export PATH
-BAK="/etc/ssh/.gravityssh-bak.$1"
+BAK="/etc/ssh/.1001ssh-bak.$1"
 [ -d "$BAK" ] || exit 0
 HAD_GSSH_DROPIN=0; SOCK_UNIT=""; HAD_SOCK_DROPIN=0; ADDED_UFW=0; ADDED_FWD=0; SAVED_PORT=0
 if [ -f "$BAK/meta" ]; then
@@ -125,17 +125,17 @@ if [ -d "$BAK/conf.d" ]; then
     (cp -p -- "$bf" "$rtmp" || cp -- "$bf" "$rtmp") && mv -f -- "$rtmp" "/etc/ssh/sshd_config.d/$bn"
   done
 fi
-if [ "$HAD_GSSH_DROPIN" = "1" ] && [ -f "$BAK/00-gravityssh.conf" ]; then
-  (cp -p -- "$BAK/00-gravityssh.conf" /etc/ssh/sshd_config.d/00-gravityssh.conf || cp -- "$BAK/00-gravityssh.conf" /etc/ssh/sshd_config.d/00-gravityssh.conf)
+if [ "$HAD_GSSH_DROPIN" = "1" ] && [ -f "$BAK/00-1001ssh.conf" ]; then
+  (cp -p -- "$BAK/00-1001ssh.conf" /etc/ssh/sshd_config.d/00-1001ssh.conf || cp -- "$BAK/00-1001ssh.conf" /etc/ssh/sshd_config.d/00-1001ssh.conf)
 else
-  rm -f -- /etc/ssh/sshd_config.d/00-gravityssh.conf 2>/dev/null || true
+  rm -f -- /etc/ssh/sshd_config.d/00-1001ssh.conf 2>/dev/null || true
 fi
 if [ -n "$SOCK_UNIT" ]; then
-  if [ "$HAD_SOCK_DROPIN" = "1" ] && [ -f "$BAK/zz-gravityssh-port.conf" ]; then
+  if [ "$HAD_SOCK_DROPIN" = "1" ] && [ -f "$BAK/zz-1001ssh-port.conf" ]; then
     mkdir -p -- "/etc/systemd/system/${SOCK_UNIT}.d"
-    cp -f -- "$BAK/zz-gravityssh-port.conf" "/etc/systemd/system/${SOCK_UNIT}.d/zz-gravityssh-port.conf"
+    cp -f -- "$BAK/zz-1001ssh-port.conf" "/etc/systemd/system/${SOCK_UNIT}.d/zz-1001ssh-port.conf"
   else
-    rm -f -- "/etc/systemd/system/${SOCK_UNIT}.d/zz-gravityssh-port.conf" 2>/dev/null || true
+    rm -f -- "/etc/systemd/system/${SOCK_UNIT}.d/zz-1001ssh-port.conf" 2>/dev/null || true
   fi
 fi
 if [ "$ADDED_UFW" = "1" ] && [ "${SAVED_PORT:-0}" -gt 0 ] 2>/dev/null; then
@@ -180,14 +180,14 @@ if [ "$NEW_PORT" -gt 0 ] && [ "$NEW_PORT" != "$OLD_PORT" ] && command -v ss >/de
   occ="$(ss -H -tlnp "sport = :$NEW_PORT" 2>/dev/null || true)"
   if [ -n "$occ" ]; then case "$occ" in *sshd*|*systemd*) ;; *) exit 43 ;; esac; fi
 fi
-BAK="/etc/ssh/.gravityssh-bak.${TOKEN}"
+BAK="/etc/ssh/.1001ssh-bak.${TOKEN}"
 rm -rf -- "$BAK" 2>/dev/null || true
 mkdir -p -- "$BAK/conf.d" || exit 1
 (cp -p -- /etc/ssh/sshd_config "$BAK/sshd_config" || cp -- /etc/ssh/sshd_config "$BAK/sshd_config") || exit 1
 HAD_GSSH_DROPIN=0
-if [ -f /etc/ssh/sshd_config.d/00-gravityssh.conf ]; then
+if [ -f /etc/ssh/sshd_config.d/00-1001ssh.conf ]; then
   HAD_GSSH_DROPIN=1
-  (cp -p -- /etc/ssh/sshd_config.d/00-gravityssh.conf "$BAK/00-gravityssh.conf" || cp -- /etc/ssh/sshd_config.d/00-gravityssh.conf "$BAK/00-gravityssh.conf") || exit 1
+  (cp -p -- /etc/ssh/sshd_config.d/00-1001ssh.conf "$BAK/00-1001ssh.conf" || cp -- /etc/ssh/sshd_config.d/00-1001ssh.conf "$BAK/00-1001ssh.conf") || exit 1
 fi
 SOCK_UNIT=""; HAD_SOCK_DROPIN=0
 if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
@@ -195,9 +195,9 @@ if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
     if systemctl is-active --quiet "$u" 2>/dev/null || systemctl is-enabled --quiet "$u" 2>/dev/null; then SOCK_UNIT="$u"; break; fi
   done
 fi
-if [ -n "$SOCK_UNIT" ] && [ -f "/etc/systemd/system/${SOCK_UNIT}.d/zz-gravityssh-port.conf" ]; then
+if [ -n "$SOCK_UNIT" ] && [ -f "/etc/systemd/system/${SOCK_UNIT}.d/zz-1001ssh-port.conf" ]; then
   HAD_SOCK_DROPIN=1
-  cp -f -- "/etc/systemd/system/${SOCK_UNIT}.d/zz-gravityssh-port.conf" "$BAK/zz-gravityssh-port.conf" || exit 1
+  cp -f -- "/etc/systemd/system/${SOCK_UNIT}.d/zz-1001ssh-port.conf" "$BAK/zz-1001ssh-port.conf" || exit 1
 fi
 ADDED_UFW=0; ADDED_FWD=0
 write_meta() {
@@ -222,15 +222,15 @@ if [ "$SET_PORT" != "1" ]; then
     fi
     awk '
       FNR==1{b=0}
-      /^# BEGIN GravitySSH Hardening[ \t\r]*$/{b=1;next}
-      /^# END GravitySSH Hardening[ \t\r]*$/{b=0;next}
+      /^# BEGIN 1001SSH Hardening[ \t\r]*$/{b=1;next}
+      /^# END 1001SSH Hardening[ \t\r]*$/{b=0;next}
       {
         s=$0; sub(/^[ \t]+/,"",s); sub(/[ \t\r]+$/,"",s)
         if(s==""||substr(s,1,1)=="#") next
         split(s,t,/[ \t=#]+/)
         if(tolower(t[1])=="port" && t[2] ~ /^[0-9]+$/){
           p=t[2]
-          if(b==1 || FILENAME ~ /\/00-gravityssh\.conf$/){
+          if(b==1 || FILENAME ~ /\/00-1001ssh\.conf$/){
             if(!(p in seen_in)){seen_in[p]=1; order[++n]=p}
           } else {
             out_port[p]=1
@@ -249,7 +249,7 @@ if [ "$SET_PORT" != "1" ]; then
 fi
 build_block() {
   with_port="$1"
-  echo "# BEGIN GravitySSH Hardening"
+  echo "# BEGIN 1001SSH Hardening"
   echo "PubkeyAuthentication yes"
   echo "PasswordAuthentication no"
   echo "KbdInteractiveAuthentication no"
@@ -264,9 +264,9 @@ build_block() {
       done
     fi
   fi
-  echo "# END GravitySSH Hardening"
+  echo "# END 1001SSH Hardening"
 }
-AWK_PROG='/^# BEGIN GravitySSH Hardening$/{skip=1;next} /^# END GravitySSH Hardening$/{skip=0;next} skip{next} {
+AWK_PROG='/^# BEGIN 1001SSH Hardening$/{skip=1;next} /^# END 1001SSH Hardening$/{skip=0;next} skip{next} {
   line=$0; sub(/^[[:space:]]+/,"",line)
   if(line==""||substr(line,1,1)=="#"){print $0;next}
   split(line,t,/[[:space:]=]+/); kw=tolower(t[1])
@@ -284,7 +284,7 @@ if [ -d /etc/ssh/sshd_config.d ]; then
   for cf in /etc/ssh/sshd_config.d/*.conf; do
     [ -f "$cf" ] || continue
     bn="$(basename "$cf")"
-    [ "$bn" = "00-gravityssh.conf" ] && continue
+    [ "$bn" = "00-1001ssh.conf" ] && continue
     (cp -p -- "$cf" "$BAK/conf.d/$bn" || cp -- "$cf" "$BAK/conf.d/$bn") || { rollback_now; exit 1; }
     ctmp="/etc/ssh/sshd_config.d/.gssh.tmp.${bn}.$$"
     (cp -p -- "$cf" "$ctmp" || cp -- "$cf" "$ctmp") || { rollback_now; exit 1; }
@@ -292,9 +292,9 @@ if [ -d /etc/ssh/sshd_config.d ]; then
     command -v restorecon >/dev/null 2>&1 && restorecon -F "$cf" >/dev/null 2>&1 || true
   done
   if grep -qiE '^[[:space:]]*Include[[:space:]].*sshd_config\.d' /etc/ssh/sshd_config 2>/dev/null; then
-    dtmp="/etc/ssh/sshd_config.d/.00-gravityssh.tmp.$$"
-    build_block 0 > "$dtmp" && chmod 0644 "$dtmp" && mv -f -- "$dtmp" /etc/ssh/sshd_config.d/00-gravityssh.conf || { rm -f -- "$dtmp"; rollback_now; exit 1; }
-    command -v restorecon >/dev/null 2>&1 && restorecon -F /etc/ssh/sshd_config.d/00-gravityssh.conf >/dev/null 2>&1 || true
+    dtmp="/etc/ssh/sshd_config.d/.00-1001ssh.tmp.$$"
+    build_block 0 > "$dtmp" && chmod 0644 "$dtmp" && mv -f -- "$dtmp" /etc/ssh/sshd_config.d/00-1001ssh.conf || { rm -f -- "$dtmp"; rollback_now; exit 1; }
+    command -v restorecon >/dev/null 2>&1 && restorecon -F /etc/ssh/sshd_config.d/00-1001ssh.conf >/dev/null 2>&1 || true
   fi
 fi
 "$SSHD_BIN" -t >/dev/null 2>&1 || { rollback_now; exit 45; }
@@ -332,7 +332,7 @@ if [ -n "$SOCK_UNIT" ]; then
   SVC_UNIT="${SOCK_UNIT%.socket}.service"
   if [ "$NEW_PORT" -gt 0 ]; then
     mkdir -p -- "/etc/systemd/system/${SOCK_UNIT}.d"
-    printf '[Socket]\nListenStream=\nListenStream=%s\n' "$NEW_PORT" > "/etc/systemd/system/${SOCK_UNIT}.d/zz-gravityssh-port.conf" && chmod 0644 "/etc/systemd/system/${SOCK_UNIT}.d/zz-gravityssh-port.conf" || { rollback_now; exit 47; }
+    printf '[Socket]\nListenStream=\nListenStream=%s\n' "$NEW_PORT" > "/etc/systemd/system/${SOCK_UNIT}.d/zz-1001ssh-port.conf" && chmod 0644 "/etc/systemd/system/${SOCK_UNIT}.d/zz-1001ssh-port.conf" || { rollback_now; exit 47; }
     systemctl daemon-reload && { systemctl stop "$SVC_UNIT" 2>/dev/null || true; systemctl restart "$SOCK_UNIT"; } || { rollback_now; exit 47; }
   else
     systemctl daemon-reload && { systemctl reload "$SVC_UNIT" 2>/dev/null || { systemctl stop "$SVC_UNIT" 2>/dev/null || true; systemctl restart "$SOCK_UNIT"; }; } || { rollback_now; exit 47; }

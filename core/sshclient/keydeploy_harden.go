@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/1001SSH/core/models"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -187,11 +187,11 @@ rollback_from_bak() {
   if [ -d "$BAK/conf.d" ]; then
     for bf in "$BAK/conf.d"/*.conf; do [ -f "$bf" ] && cp -pf "$bf" "/etc/ssh/sshd_config.d/$(basename "$bf")"; done
   fi
-  [ "${HAD_GSSH_DROPIN:-0}" != "1" ] && rm -f /etc/ssh/sshd_config.d/00-gravityssh.conf
+  [ "${HAD_GSSH_DROPIN:-0}" != "1" ] && rm -f /etc/ssh/sshd_config.d/00-1001ssh.conf
   if [ -n "${SOCK_UNIT:-}" ]; then
-    sd="/etc/systemd/system/${SOCK_UNIT}.d/zz-gravityssh-port.conf"
-    if [ "${HAD_SOCK_DROPIN:-0}" = "1" ] && [ -f "$BAK/zz-gravityssh-port.conf" ]; then
-      mkdir -p "/etc/systemd/system/${SOCK_UNIT}.d" && cp -pf "$BAK/zz-gravityssh-port.conf" "$sd"
+    sd="/etc/systemd/system/${SOCK_UNIT}.d/zz-1001ssh-port.conf"
+    if [ "${HAD_SOCK_DROPIN:-0}" = "1" ] && [ -f "$BAK/zz-1001ssh-port.conf" ]; then
+      mkdir -p "/etc/systemd/system/${SOCK_UNIT}.d" && cp -pf "$BAK/zz-1001ssh-port.conf" "$sd"
     else rm -f "$sd"; fi
   fi
   [ "${ADDED_UFW:-0}" = "1" ] && [ "${NEW_PORT:-0}" -gt 0 ] && command -v ufw >/dev/null 2>&1 && { ufw delete allow "${NEW_PORT}/tcp" >/dev/null 2>&1 || true; }
@@ -206,7 +206,7 @@ rollback_from_bak() {
 `
 
 func buildSSHDApplyScript() string {
-	return "exec </dev/null\nPATH=\"/usr/local/sbin:/usr/sbin:/sbin:$PATH\"; export PATH\numask 077\nTOKEN=\"$1\"; NEW_PORT=\"$2\"; TARGET_USER=\"$3\"\n[ -z \"$NEW_PORT\" ] && NEW_PORT=0\nBAK=\"/etc/ssh/.gravityssh-bak.${TOKEN}\"\n" + sshdCommonHelpers + `
+	return "exec </dev/null\nPATH=\"/usr/local/sbin:/usr/sbin:/sbin:$PATH\"; export PATH\numask 077\nTOKEN=\"$1\"; NEW_PORT=\"$2\"; TARGET_USER=\"$3\"\n[ -z \"$NEW_PORT\" ] && NEW_PORT=0\nBAK=\"/etc/ssh/.1001ssh-bak.${TOKEN}\"\n" + sshdCommonHelpers + `
 SSHD_BIN=$(command -v sshd 2>/dev/null || true)
 for p in /usr/sbin/sshd /usr/local/sbin/sshd /sbin/sshd; do [ -z "$SSHD_BIN" ] && [ -x "$p" ] && SSHD_BIN="$p"; done
 [ -n "$SSHD_BIN" ] || exit 41
@@ -217,14 +217,14 @@ if [ "$NEW_PORT" -gt 0 ] && command -v ss >/dev/null 2>&1; then
 fi
 mkdir -p "$BAK/conf.d" && cp -p /etc/ssh/sshd_config "$BAK/sshd_config" || exit 44
 HAD_GSSH_DROPIN=0
-[ -f /etc/ssh/sshd_config.d/00-gravityssh.conf ] && { HAD_GSSH_DROPIN=1; cp -p /etc/ssh/sshd_config.d/00-gravityssh.conf "$BAK/conf.d/00-gravityssh.conf" || exit 44; }
+[ -f /etc/ssh/sshd_config.d/00-1001ssh.conf ] && { HAD_GSSH_DROPIN=1; cp -p /etc/ssh/sshd_config.d/00-1001ssh.conf "$BAK/conf.d/00-1001ssh.conf" || exit 44; }
 SOCK_UNIT=""; HAD_SOCK_DROPIN=0; ADDED_UFW=0; ADDED_FWD=0
 if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
   for u in ssh.socket sshd.socket; do
     if systemctl is-active --quiet "$u" 2>/dev/null || systemctl is-enabled --quiet "$u" 2>/dev/null; then SOCK_UNIT="$u"; break; fi
   done
 fi
-[ -n "$SOCK_UNIT" ] && [ -f "/etc/systemd/system/${SOCK_UNIT}.d/zz-gravityssh-port.conf" ] && { HAD_SOCK_DROPIN=1; cp -p "/etc/systemd/system/${SOCK_UNIT}.d/zz-gravityssh-port.conf" "$BAK/zz-gravityssh-port.conf" || exit 44; }
+[ -n "$SOCK_UNIT" ] && [ -f "/etc/systemd/system/${SOCK_UNIT}.d/zz-1001ssh-port.conf" ] && { HAD_SOCK_DROPIN=1; cp -p "/etc/systemd/system/${SOCK_UNIT}.d/zz-1001ssh-port.conf" "$BAK/zz-1001ssh-port.conf" || exit 44; }
 save_meta() { printf 'HAD_GSSH_DROPIN=%s\nSOCK_UNIT=%s\nHAD_SOCK_DROPIN=%s\nADDED_UFW=%s\nADDED_FWD=%s\nNEW_PORT=%s\n' "$HAD_GSSH_DROPIN" "$SOCK_UNIT" "$HAD_SOCK_DROPIN" "$ADDED_UFW" "$ADDED_FWD" "$NEW_PORT" > "$BAK/meta"; }
 save_meta
 [ -d /run ] && mkdir -p /run/sshd && chmod 0755 /run/sshd 2>/dev/null || true
@@ -242,15 +242,15 @@ if [ "$HAS_PORT" != "1" ]; then
     fi
     awk '
       FNR==1{b=0}
-      /^# BEGIN GravitySSH Hardening[ \t\r]*$/{b=1;next}
-      /^# END GravitySSH Hardening[ \t\r]*$/{b=0;next}
+      /^# BEGIN 1001SSH Hardening[ \t\r]*$/{b=1;next}
+      /^# END 1001SSH Hardening[ \t\r]*$/{b=0;next}
       {
         s=$0; sub(/^[ \t]+/,"",s); sub(/[ \t\r]+$/,"",s)
         if(s==""||substr(s,1,1)=="#") next
         split(s,t,/[ \t=#]+/)
         if(tolower(t[1])=="port" && t[2] ~ /^[0-9]+$/){
           p=t[2]
-          if(b==1 || FILENAME ~ /\/00-gravityssh\.conf$/){
+          if(b==1 || FILENAME ~ /\/00-1001ssh\.conf$/){
             if(!(p in seen_in)){seen_in[p]=1; order[++n]=p}
           } else {
             out_port[p]=1
@@ -278,21 +278,21 @@ elif [ -n "$PREV_PORTS" ]; then
     BLK_MAIN_BODY=$(printf '%s\nPort %s' "$BLK_MAIN_BODY" "$pp")
   done
 fi
-BLK_AUTH=$(printf '# BEGIN GravitySSH Hardening\n%s\n# END GravitySSH Hardening' "$BLK_AUTH")
-BLK_MAIN=$(printf '# BEGIN GravitySSH Hardening\n%s\n# END GravitySSH Hardening' "$BLK_MAIN_BODY")
+BLK_AUTH=$(printf '# BEGIN 1001SSH Hardening\n%s\n# END 1001SSH Hardening' "$BLK_AUTH")
+BLK_MAIN=$(printf '# BEGIN 1001SSH Hardening\n%s\n# END 1001SSH Hardening' "$BLK_MAIN_BODY")
 filter_cfg() {
-  awk -v ir="$IS_ROOT" -v hp="$HAS_PORT" 'BEGIN{b=0} /^# BEGIN GravitySSH Hardening[ \t\r]*$/{b=1;next} /^# END GravitySSH Hardening[ \t\r]*$/{b=0;next} b{next} {s=$0; sub(/^[ \t]+/,"",s); split(s,t,/[ \t=]+/); k=tolower(t[1]); if(k=="pubkeyauthentication"||k=="passwordauthentication"||k=="kbdinteractiveauthentication"||k=="challengeresponseauthentication"||(ir=="1"&&k=="permitrootlogin")||(hp=="1"&&k=="port")){print "# [gssh-prev] "$0; next} print $0}' "$1"
+  awk -v ir="$IS_ROOT" -v hp="$HAS_PORT" 'BEGIN{b=0} /^# BEGIN 1001SSH Hardening[ \t\r]*$/{b=1;next} /^# END 1001SSH Hardening[ \t\r]*$/{b=0;next} b{next} {s=$0; sub(/^[ \t]+/,"",s); split(s,t,/[ \t=]+/); k=tolower(t[1]); if(k=="pubkeyauthentication"||k=="passwordauthentication"||k=="kbdinteractiveauthentication"||k=="challengeresponseauthentication"||(ir=="1"&&k=="permitrootlogin")||(hp=="1"&&k=="port")){print "# [gssh-prev] "$0; next} print $0}' "$1"
 }
 cp -p /etc/ssh/sshd_config "$BAK/sshd_config.new" && { printf '%s\n' "$BLK_MAIN"; filter_cfg /etc/ssh/sshd_config; } > "$BAK/sshd_config.new" && mv -f "$BAK/sshd_config.new" /etc/ssh/sshd_config
 chmod 0644 /etc/ssh/sshd_config 2>/dev/null || true
 if [ -d /etc/ssh/sshd_config.d ]; then
   for cf in /etc/ssh/sshd_config.d/*.conf; do
-    [ -f "$cf" ] && [ "$(basename "$cf")" != "00-gravityssh.conf" ] || continue
+    [ -f "$cf" ] && [ "$(basename "$cf")" != "00-1001ssh.conf" ] || continue
     cp -p "$cf" "$BAK/conf.d/$(basename "$cf")" || { rollback_from_bak; exit 44; }
     cp -p "$cf" "${cf}.gssh.tmp" && filter_cfg "$cf" > "${cf}.gssh.tmp" && mv -f "${cf}.gssh.tmp" "$cf"
   done
   if awk '{s=$0; sub(/^[ \t]+/,"",s); if(tolower(s) ~ /^include[ \t]+.*sshd_config\.d/) ok=1} END{exit !ok}' /etc/ssh/sshd_config; then
-    printf '%s\n' "$BLK_AUTH" > /etc/ssh/sshd_config.d/00-gravityssh.conf && chmod 0644 /etc/ssh/sshd_config.d/00-gravityssh.conf
+    printf '%s\n' "$BLK_AUTH" > /etc/ssh/sshd_config.d/00-1001ssh.conf && chmod 0644 /etc/ssh/sshd_config.d/00-1001ssh.conf
   fi
 fi
 command -v restorecon >/dev/null 2>&1 && restorecon -RF /etc/ssh >/dev/null 2>&1 || true
@@ -321,8 +321,8 @@ if [ "$NEW_PORT" -gt 0 ]; then
   save_meta
   if [ -n "$SOCK_UNIT" ]; then
     mkdir -p "/etc/systemd/system/${SOCK_UNIT}.d"
-    printf '[Socket]\nListenStream=\nListenStream=%s\n' "$NEW_PORT" > "/etc/systemd/system/${SOCK_UNIT}.d/zz-gravityssh-port.conf"
-    chmod 0644 "/etc/systemd/system/${SOCK_UNIT}.d/zz-gravityssh-port.conf"
+    printf '[Socket]\nListenStream=\nListenStream=%s\n' "$NEW_PORT" > "/etc/systemd/system/${SOCK_UNIT}.d/zz-1001ssh-port.conf"
+    chmod 0644 "/etc/systemd/system/${SOCK_UNIT}.d/zz-1001ssh-port.conf"
   fi
 fi
 restart_or_reload_sshd "$SOCK_UNIT" "$NEW_PORT" || { rollback_from_bak; exit 47; }
@@ -330,9 +330,9 @@ restart_or_reload_sshd "$SOCK_UNIT" "$NEW_PORT" || { rollback_from_bak; exit 47;
 }
 
 func buildSSHDRollbackScript() string {
-	return "exec </dev/null\nPATH=\"/usr/local/sbin:/usr/sbin:/sbin:$PATH\"; export PATH\nTOKEN=\"$1\"; NEW_PORT=\"$2\"\nBAK=\"/etc/ssh/.gravityssh-bak.${TOKEN}\"\n" + sshdCommonHelpers + "rollback_from_bak\n"
+	return "exec </dev/null\nPATH=\"/usr/local/sbin:/usr/sbin:/sbin:$PATH\"; export PATH\nTOKEN=\"$1\"; NEW_PORT=\"$2\"\nBAK=\"/etc/ssh/.1001ssh-bak.${TOKEN}\"\n" + sshdCommonHelpers + "rollback_from_bak\n"
 }
 
 func buildSSHDCleanupScript() string {
-	return "exec </dev/null\nrm -rf -- \"/etc/ssh/.gravityssh-bak.$1\" 2>/dev/null || true\n"
+	return "exec </dev/null\nrm -rf -- \"/etc/ssh/.1001ssh-bak.$1\" 2>/dev/null || true\n"
 }

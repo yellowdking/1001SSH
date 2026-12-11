@@ -13,13 +13,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/netproxy"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/netproxy"
 )
 
 const (
-	latestReleaseAPI         = "https://api.github.com/repos/yellowdking/GravitySSH/releases/latest"
-	trustedReleasePathPrefix = "/yellowdking/GravitySSH/releases/"
+	latestReleaseAPI         = "https://api.github.com/repos/yellowdking/1001SSH/releases/latest"
+	trustedReleasePathPrefix = "/yellowdking/1001SSH/releases/"
 	maxReleaseResponseSize   = 4 << 20 // 4 MiB
 )
 
@@ -61,15 +61,15 @@ type ghRelease struct {
 func defaultRepoSlugForGOOS(goos string) string {
 	switch goos {
 	case "ios":
-		return "yellowdking/GravitySSH-iOS"
+		return "yellowdking/1001SSH-iOS"
 	case "android":
-		return "yellowdking/GravitySSH-Android"
+		return "yellowdking/1001SSH-Android"
 	default:
 		return ""
 	}
 }
 
-// CheckLatestRelease queries GitHub Releases API to see if a newer GravitySSH version exists.
+// CheckLatestRelease queries GitHub Releases API to see if a newer 1001SSH version exists.
 func CheckLatestRelease(ctx context.Context, currentVersion string) (models.UpdateCheckResult, error) {
 	return CheckLatestReleaseWithProxy(ctx, currentVersion, models.ProxyConfig{Type: models.ProxyNone})
 }

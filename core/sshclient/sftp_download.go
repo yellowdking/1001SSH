@@ -12,7 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/pkg/sftp"
-	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/1001SSH/core/models"
 )
 
 // Chmod updates POSIX permissions on remotePath via SFTP and invalidates its parent directory cache.

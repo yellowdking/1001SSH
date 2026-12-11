@@ -1,13 +1,13 @@
-module github.com/yellowdking/GravitySSH
+module github.com/yellowdking/1001SSH
 
 go 1.26.0
 
-replace github.com/yellowdking/GravitySSH/core => ./core
+replace github.com/yellowdking/1001SSH/core => ./core
 
 require (
 	github.com/google/uuid v1.6.0
 	github.com/wailsapp/wails/v2 v2.17.1
-	github.com/yellowdking/GravitySSH/core v0.0.0
+	github.com/yellowdking/1001SSH/core v0.0.0
 )
 
 require (

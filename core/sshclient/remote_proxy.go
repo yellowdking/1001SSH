@@ -19,8 +19,8 @@ import (
 	"time"
 
 	"github.com/pkg/sftp"
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/netproxy"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/netproxy"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -887,7 +887,7 @@ func sanitizeScriptArgs(raw string) (string, error) {
 // ProxyDownloadToServer downloads req.URL on the client (through getProxyCfg() or direct client network)
 // and streams it directly to destPath on the remote server via SFTP (with SSH stdin fallback if SFTP is unavailable).
 // When req.ExecuteInTerminal is true, it marks the file 0755, ensures the session reverse proxy is running so
-// nested curl/wget/git/apt-get calls inside the script also route through GravitySSH, and launches it in the terminal PTY.
+// nested curl/wget/git/apt-get calls inside the script also route through 1001SSH, and launches it in the terminal PTY.
 func (m *Manager) ProxyDownloadToServer(
 	ctx context.Context,
 	sessionID string,
@@ -963,7 +963,7 @@ func (m *Manager) ProxyDownloadToServer(
 	if err != nil {
 		return emitError(fmt.Errorf("构造下载请求失败: %w", err))
 	}
-	httpReq.Header.Set("User-Agent", "1001SSH/2.7.0")
+	httpReq.Header.Set("User-Agent", "1001SSH/2.7.1")
 
 	resp, err := httpClient.Do(httpReq)
 	if err != nil {

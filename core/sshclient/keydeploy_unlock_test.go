@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/sshkey"
-	"github.com/yellowdking/GravitySSH/core/vault"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/sshkey"
+	"github.com/yellowdking/1001SSH/core/vault"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -149,7 +149,7 @@ func (n *mockUnlockNode) handleSession(ch ssh.Channel, reqs <-chan *ssh.Request)
 		case strings.Contains(cmd, "authorized_keys.gssh.rm"):
 			n.removedKeySeen = true
 			n.allowedPubBlob = nil
-		case strings.Contains(cmd, ".gravityssh-bak"):
+		case strings.Contains(cmd, ".1001ssh-bak"):
 			n.cleanupSeen = true
 		}
 		n.mu.Unlock()
@@ -347,21 +347,21 @@ func TestSSHDRestorePasswordScriptPreservesPortInLinuxShell(t *testing.T) {
 	}
 
 	origSshdConfig := strings.Join([]string{
-		"# BEGIN GravitySSH Hardening",
+		"# BEGIN 1001SSH Hardening",
 		"PubkeyAuthentication yes",
 		"PasswordAuthentication no",
 		"KbdInteractiveAuthentication no",
 		"ChallengeResponseAuthentication no",
 		"PermitRootLogin prohibit-password",
 		"Port 55822",
-		"# END GravitySSH Hardening",
+		"# END 1001SSH Hardening",
 		"Include /etc/ssh/sshd_config.d/*.conf",
 		"",
 	}, "\n")
 	if err := os.WriteFile(filepath.Join(sshDir, "sshd_config"), []byte(origSshdConfig), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(confDDir, "00-gravityssh.conf"), []byte("# BEGIN GravitySSH Hardening\nPasswordAuthentication no\n# END GravitySSH Hardening\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(confDDir, "00-1001ssh.conf"), []byte("# BEGIN 1001SSH Hardening\nPasswordAuthentication no\n# END 1001SSH Hardening\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(confDDir, "50-cloud-init.conf"), []byte("PasswordAuthentication no\n"), 0o644); err != nil {
@@ -409,12 +409,12 @@ func TestSSHDRestorePasswordScriptPreservesPortInLinuxShell(t *testing.T) {
 		!strings.Contains(string(gotMain), "PermitRootLogin yes") {
 		t.Fatalf("unexpected sshd_config:\n%s", string(gotMain))
 	}
-	gotDropIn, err := os.ReadFile(filepath.Join(confDDir, "00-gravityssh.conf"))
+	gotDropIn, err := os.ReadFile(filepath.Join(confDDir, "00-1001ssh.conf"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(gotDropIn), "Port ") || !strings.Contains(string(gotDropIn), "PasswordAuthentication yes") {
-		t.Fatalf("expected 00-gravityssh.conf without Port and with PasswordAuthentication yes, got:\n%s", string(gotDropIn))
+		t.Fatalf("expected 00-1001ssh.conf without Port and with PasswordAuthentication yes, got:\n%s", string(gotDropIn))
 	}
 	gotCloud, err := os.ReadFile(filepath.Join(confDDir, "50-cloud-init.conf"))
 	if err != nil {

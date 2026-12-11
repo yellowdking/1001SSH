@@ -1,8 +1,8 @@
 package vault
 
 import (
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/schema"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/schema"
 )
 
 func (s *Store) GetSettings() models.AppSettings {

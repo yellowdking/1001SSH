@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/1001SSH/core/models"
 )
 
 func startHTTPConnectProxy(t *testing.T, wantUser, wantPass string) (*httptest.Server, *atomic.Int64) {

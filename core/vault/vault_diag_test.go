@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/yellowdking/GravitySSH/core/diag"
+	"github.com/yellowdking/1001SSH/core/diag"
 )
 
 func TestVaultLifecycleDiagEventsAndCodes(t *testing.T) {

@@ -7,9 +7,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/autocomplete"
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/sshclient"
+	"github.com/yellowdking/1001SSH/core/autocomplete"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/sshclient"
 )
 
 func (e *Engine) dispatchToolsRPC(method, payloadJSON string) (any, bool, error) {

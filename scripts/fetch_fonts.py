@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Optional helper to deterministically fetch and verify Smiley Sans (v2.0.1, SIL OFL 1.1) WOFF2.
 
-Note: GravitySSH's default Windows UI uses native system fonts (Segoe UI Variable / Microsoft YaHei)
+Note: 1001SSH's default Windows UI uses native system fonts (Segoe UI Variable / Microsoft YaHei)
 and does not require running this script during normal development or release builds.
 """
 import hashlib
@@ -89,7 +89,7 @@ def fetch_font(fonts_dir: str) -> None:
         print(f"Smiley Sans already present and verified: {font_path}")
         return
 
-    with tempfile.TemporaryDirectory(prefix="gravityssh-fonts-") as tmpdir:
+    with tempfile.TemporaryDirectory(prefix="1001ssh-fonts-") as tmpdir:
         zip_path = os.path.join(tmpdir, f"smiley-sans-{SMILEY_SANS_VERSION}.zip")
         print(f"Downloading Smiley Sans {SMILEY_SANS_VERSION}...")
         download(ZIP_URL, zip_path)
@@ -117,7 +117,7 @@ def fetch_license(fonts_dir: str) -> None:
     if is_valid(lic_path, LICENSE_SHA256):
         return
 
-    with tempfile.TemporaryDirectory(prefix="gravityssh-ofl-") as tmpdir:
+    with tempfile.TemporaryDirectory(prefix="1001ssh-ofl-") as tmpdir:
         tmp_lic = os.path.join(tmpdir, LICENSE_FILENAME)
         download(LICENSE_URL, tmp_lic)
         got_hash = sha256_file(tmp_lic)

@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/sshkey"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/sshkey"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -293,7 +293,7 @@ func TestTOFUHostKeyAlgorithmsOpenSSHCompat(t *testing.T) {
 	}
 	res1.Close()
 
-	// 2. Pre-populate known_hosts with ECDSA only (existing GravitySSH users).
+	// 2. Pre-populate known_hosts with ECDSA only (existing 1001SSH users).
 	ecLine := hostToken + " " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(ecSigner.PublicKey()))) + "\n"
 	if err := os.WriteFile(khPath, []byte(ecLine), 0o600); err != nil {
 		t.Fatal(err)

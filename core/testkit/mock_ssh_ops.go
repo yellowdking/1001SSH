@@ -165,10 +165,10 @@ func (s *MockSSHServer) acceptRemoteForward(sc *ssh.ServerConn, ln net.Listener,
 
 const (
 	mockSSOutput = `tcp   LISTEN 0      4096         0.0.0.0:22         0.0.0.0:*    users:(("sshd",pid=812,fd=3))
-tcp   LISTEN 0      511        127.0.0.1:8080       0.0.0.0:*    users:(("gravity-api",pid=2345,fd=9))
+tcp   LISTEN 0      511        127.0.0.1:8080       0.0.0.0:*    users:(("1001ssh-api",pid=2345,fd=9))
 udp   UNCONN 0      0          127.0.0.1:53         0.0.0.0:*    users:(("coredns",pid=512,fd=7))
 `
-	mockPSOutput = ` 2345 root      18.5  4.2 gravity-api
+	mockPSOutput = ` 2345 root      18.5  4.2 1001ssh-api
   812 root       0.4  0.8 sshd
   512 coredns    0.2  1.1 coredns
 `

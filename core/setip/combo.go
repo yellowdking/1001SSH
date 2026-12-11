@@ -10,7 +10,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/1001SSH/core/models"
 )
 
 // ParseCIDRsFromBytes parses IPv4 and IPv6 CIDRs (or bare IP addresses converted to /32 or /128)

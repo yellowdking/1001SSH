@@ -173,7 +173,7 @@ func newAESGCM(key []byte) (cipher.AEAD, error) {
 }
 
 func deriveDataKeyV1(masterKey, salt []byte) ([]byte, error) {
-	r := hkdf.New(sha256.New, masterKey, salt, []byte("GravitySSH-Vault-AES256GCM-DataKey-v1"))
+	r := hkdf.New(sha256.New, masterKey, salt, []byte("1001SSH-Vault-AES256GCM-DataKey-v1"))
 	key := make([]byte, 32)
 	if _, err := io.ReadFull(r, key); err != nil {
 		return nil, err

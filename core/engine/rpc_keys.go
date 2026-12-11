@@ -3,7 +3,7 @@ package engine
 import (
 	"errors"
 
-	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/1001SSH/core/models"
 )
 
 func (e *Engine) dispatchKeysRPC(method, payloadJSON string) (any, bool, error) {

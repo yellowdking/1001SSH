@@ -320,9 +320,9 @@ func xorKeyMaterial(masterKey, pwKey []byte) []byte {
 }
 
 func deriveDataKeyV2(keyMaterial, salt []byte, mode byte) ([]byte, error) {
-	info := []byte("GravitySSH-Vault-AES256GCM-DataKey-v2")
+	info := []byte("1001SSH-Vault-AES256GCM-DataKey-v2")
 	if mode == ModePasswordDPAPI {
-		info = []byte("GravitySSH-Vault-AES256GCM-DataKey-v2-PW")
+		info = []byte("1001SSH-Vault-AES256GCM-DataKey-v2-PW")
 	}
 	r := hkdf.New(sha256.New, keyMaterial, salt, info)
 	key := make([]byte, 32)

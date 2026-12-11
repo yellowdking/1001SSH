@@ -5,9 +5,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/diag"
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/vault"
+	"github.com/yellowdking/1001SSH/core/diag"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/vault"
 )
 
 func (a *App) GetVaultLockState() (models.VaultLockState, error) {

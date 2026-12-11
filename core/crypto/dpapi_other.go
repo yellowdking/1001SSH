@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	keyringServiceName = "GravitySSH"
+	keyringServiceName = "1001SSH"
 	keyringAccountName = "vault-device-key-v1"
 	deviceKeySize      = 32
 	keyringCmdTimeout  = 3 * time.Second
@@ -41,7 +41,7 @@ type deviceKeyStore interface {
 
 // deviceKeyProtector wraps vault master keys with a 256-bit CSPRNG device key
 // stored in the OS Keychain (macOS), Secret Service (Linux desktop), or a
-// per-user 0600 CSPRNG key file under os.UserConfigDir()/GravitySSH/.device_key.
+// per-user 0600 CSPRNG key file under os.UserConfigDir()/1001SSH/.device_key.
 type deviceKeyProtector struct {
 	mu       sync.Mutex
 	backends []deviceKeyStore
@@ -337,7 +337,7 @@ func (l *linuxSecretServiceStore) Store(key []byte) error {
 	hexBytes := []byte(hex.EncodeToString(key))
 	defer clear(hexBytes)
 
-	cmd := exec.CommandContext(ctx, l.binPath, "store", "--label=GravitySSH Vault Device Key", "service", keyringServiceName, "account", keyringAccountName)
+	cmd := exec.CommandContext(ctx, l.binPath, "store", "--label=1001SSH Vault Device Key", "service", keyringServiceName, "account", keyringAccountName)
 	cmd.Stdin = bytes.NewReader(hexBytes)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -348,7 +348,7 @@ func (l *linuxSecretServiceStore) Store(key []byte) error {
 }
 
 // fileDeviceKeyStore stores a per-user 0600 CSPRNG key under
-// os.UserConfigDir()/GravitySSH/.device_key for headless environments.
+// os.UserConfigDir()/1001SSH/.device_key for headless environments.
 type fileDeviceKeyStore struct {
 	pathOverride string
 }

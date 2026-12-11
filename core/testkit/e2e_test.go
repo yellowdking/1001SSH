@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/diag"
-	"github.com/yellowdking/GravitySSH/core/engine"
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/schema"
-	"github.com/yellowdking/GravitySSH/core/testkit"
+	"github.com/yellowdking/1001SSH/core/diag"
+	"github.com/yellowdking/1001SSH/core/engine"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/schema"
+	"github.com/yellowdking/1001SSH/core/testkit"
 )
 
 type rpcResp struct {
@@ -144,13 +144,13 @@ func TestEngineEndToEnd(t *testing.T) {
 		t.Fatalf("session: %+v", sess)
 	}
 	waitTerminal(t, eng, "mock$")
-	if eng.WriteInput(sess.SessionID, []byte("echo gravity-ok\r")) != 0 {
+	if eng.WriteInput(sess.SessionID, []byte("echo 1001ssh-ok\r")) != 0 {
 		t.Fatal("WriteInput failed")
 	}
-	waitTerminal(t, eng, "gravity-ok")
+	waitTerminal(t, eng, "1001ssh-ok")
 
 	// SFTP over the mock's disk-backed root.
-	retryCall(t, eng, "sftpWriteTextFile", map[string]any{"sessionId": sess.SessionID, "remotePath": "/hello.txt", "content": "你好 gravity"})
+	retryCall(t, eng, "sftpWriteTextFile", map[string]any{"sessionId": sess.SessionID, "remotePath": "/hello.txt", "content": "你好 1001ssh"})
 	var listing models.SFTPListResult
 	mustCall(t, eng, "sftpList", map[string]any{"sessionId": sess.SessionID, "remotePath": "/"}, &listing)
 	found := false
@@ -166,10 +166,10 @@ func TestEngineEndToEnd(t *testing.T) {
 		Content string `json:"content"`
 	}
 	mustCall(t, eng, "sftpReadTextFile", map[string]any{"sessionId": sess.SessionID, "remotePath": "/hello.txt"}, &rd)
-	if rd.Content != "你好 gravity" {
+	if rd.Content != "你好 1001ssh" {
 		t.Fatalf("read back %q", rd.Content)
 	}
-	if b, err := os.ReadFile(filepath.Join(target.Root, "hello.txt")); err != nil || string(b) != "你好 gravity" {
+	if b, err := os.ReadFile(filepath.Join(target.Root, "hello.txt")); err != nil || string(b) != "你好 1001ssh" {
 		t.Fatalf("on-disk: %q %v", b, err)
 	}
 	mustCall(t, eng, "disconnectSession", map[string]any{"sessionId": sess.SessionID}, nil)

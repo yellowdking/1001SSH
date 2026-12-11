@@ -1,7 +1,7 @@
 package main
 
 import (
-	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/1001SSH/core/models"
 )
 
 func (a *App) OpsInspect(sessionID, section string) (models.OpsSnapshot, error) {

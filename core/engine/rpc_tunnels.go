@@ -1,8 +1,8 @@
 package engine
 
 import (
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/schema"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/schema"
 )
 
 func (e *Engine) dispatchTunnelsRPC(method, payloadJSON string) (any, bool, error) {

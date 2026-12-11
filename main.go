@@ -14,11 +14,11 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/mac"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 
-	"github.com/yellowdking/GravitySSH/internal/dpi"
+	"github.com/yellowdking/1001SSH/internal/dpi"
 )
 
 // AppVersion can be overridden at build time via -ldflags "-X main.AppVersion=..."
-var AppVersion = "2.7.0"
+var AppVersion = "2.7.1"
 
 //go:embed all:frontend/dist
 var assets embed.FS
@@ -28,7 +28,7 @@ func resolveWebviewUserDataPath() string {
 	if err != nil || cfgDir == "" {
 		return ""
 	}
-	dir := filepath.Join(cfgDir, "GravitySSH")
+	dir := filepath.Join(cfgDir, "1001SSH")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return ""
 	}

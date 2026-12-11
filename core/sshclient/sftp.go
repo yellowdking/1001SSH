@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/yellowdking/GravitySSH/core/diag"
+	"github.com/yellowdking/1001SSH/core/diag"
 	"io"
 	"net"
 	"os"
@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/pkg/sftp"
-	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/1001SSH/core/models"
 )
 
 func isSFTPConnError(err error) bool {

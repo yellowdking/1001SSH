@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/1001SSH/core/models"
 )
 
 func testTempDir(t *testing.T) string {
@@ -60,7 +60,7 @@ func callRPC[T any](t *testing.T, eng *Engine, method, payload string) T {
 }
 
 func TestCoreEngineVaultLifecycleLockUnlockResetAndBiometricLock(t *testing.T) {
-	dataDir := filepath.Join(testTempDir(t), "Library", "Application Support", "GravitySSH")
+	dataDir := filepath.Join(testTempDir(t), "Library", "Application Support", "1001SSH")
 	tempDir := filepath.Join(testTempDir(t), "tmp")
 	eng := NewEngine()
 	t.Cleanup(eng.teardownExisting)
@@ -75,8 +75,8 @@ func TestCoreEngineVaultLifecycleLockUnlockResetAndBiometricLock(t *testing.T) {
 	if err := json.Unmarshal([]byte(initRaw), &initResp); err != nil || !initResp.OK {
 		t.Fatalf("Init failed: %s (err=%v)", initRaw, err)
 	}
-	if gotVer := eng.getAppVersion(); gotVer != "2.7.0" {
-		t.Fatalf("expected default getAppVersion() == 2.7.0, got %q", gotVer)
+	if gotVer := eng.getAppVersion(); gotVer != "2.7.1" {
+		t.Fatalf("expected default getAppVersion() == 2.7.1, got %q", gotVer)
 	}
 	if initResp.Data.Locked || initResp.Data.HasPassword {
 		t.Fatalf("expected fresh vault unlocked without password, got %+v", initResp.Data)

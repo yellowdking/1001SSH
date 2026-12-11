@@ -16,8 +16,8 @@ const configDirName = "gsshconfig"
 //	<exeDir>/gsshconfig/vault.gsv
 //
 // If that file does not exist yet, it automatically migrates from legacy locations
-// (<exeDir>/config/vault.gsv or %APPDATA%/GravitySSH/vault.gsv). If <exeDir>/gsshconfig
-// is not writable, it falls back cleanly to %APPDATA%/GravitySSH/gsshconfig/vault.gsv.
+// (<exeDir>/config/vault.gsv or %APPDATA%/1001SSH/vault.gsv). If <exeDir>/gsshconfig
+// is not writable, it falls back cleanly to %APPDATA%/1001SSH/gsshconfig/vault.gsv.
 func DefaultVaultPath() (string, error) {
 	exePath, exeErr := os.Executable()
 	exeDir := ""
@@ -54,8 +54,8 @@ func resolveDefaultVaultPathForOS(goos, exeDir, userConfigDir string) (string, e
 	}
 	if userConfigDir != "" {
 		legacyCandidates = append(legacyCandidates,
-			filepath.Join(userConfigDir, "GravitySSH", "config", "vault.gsv"),
-			filepath.Join(userConfigDir, "GravitySSH", "vault.gsv"),
+			filepath.Join(userConfigDir, "1001SSH", "config", "vault.gsv"),
+			filepath.Join(userConfigDir, "1001SSH", "vault.gsv"),
 		)
 	}
 
@@ -74,7 +74,7 @@ func resolveDefaultVaultPathForOS(goos, exeDir, userConfigDir string) (string, e
 		return "", fmt.Errorf("portable config dir is not writable and user config dir is unavailable")
 	}
 
-	fallbackDir := filepath.Join(userConfigDir, "GravitySSH", configDirName)
+	fallbackDir := filepath.Join(userConfigDir, "1001SSH", configDirName)
 	fallbackPath := filepath.Join(fallbackDir, "vault.gsv")
 	if err := os.MkdirAll(fallbackDir, 0o700); err != nil {
 		return "", fmt.Errorf("create fallback config dir: %w", err)

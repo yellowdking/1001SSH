@@ -16,10 +16,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/diag"
-	"github.com/yellowdking/GravitySSH/core/engine"
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/testkit"
+	"github.com/yellowdking/1001SSH/core/diag"
+	"github.com/yellowdking/1001SSH/core/engine"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/testkit"
 	"golang.org/x/net/proxy"
 )
 
@@ -86,7 +86,7 @@ func TestV220TunnelsLocalRemoteDynamicAndAutoStart(t *testing.T) {
 	mockSSH := testkit.NewMockSSHServer(t, testkit.MockSSHOptions{Password: "tun-pw-1"})
 
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = fmt.Fprintf(w, "gravity-tunnel-ok:%s", r.URL.Path)
+		_, _ = fmt.Fprintf(w, "1001ssh-tunnel-ok:%s", r.URL.Path)
 	}))
 	t.Cleanup(backend.Close)
 	u, _ := url.Parse(backend.URL)
@@ -122,7 +122,7 @@ func TestV220TunnelsLocalRemoteDynamicAndAutoStart(t *testing.T) {
 	}
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	if string(body) != "gravity-tunnel-ok:/local-hit" {
+	if string(body) != "1001ssh-tunnel-ok:/local-hit" {
 		t.Fatalf("unexpected local tunnel body: %q", string(body))
 	}
 
@@ -145,11 +145,11 @@ func TestV220TunnelsLocalRemoteDynamicAndAutoStart(t *testing.T) {
 	}
 	sBody, _ := io.ReadAll(sResp.Body)
 	_ = sResp.Body.Close()
-	if string(sBody) != "gravity-tunnel-ok:/socks-ip" {
+	if string(sBody) != "1001ssh-tunnel-ok:/socks-ip" {
 		t.Fatalf("unexpected socks5 body: %q", string(sBody))
 	}
 	domRaw, err := socks5DomainHTTPGet(fmt.Sprintf("127.0.0.1:%d", socksPort), "localhost", bPort, "/socks-domain")
-	if err != nil || !strings.Contains(domRaw, "gravity-tunnel-ok:/socks-domain") {
+	if err != nil || !strings.Contains(domRaw, "1001ssh-tunnel-ok:/socks-domain") {
 		t.Fatalf("socks5 domain-ATYP GET failed: err=%v resp=%q", err, domRaw)
 	}
 
@@ -168,7 +168,7 @@ func TestV220TunnelsLocalRemoteDynamicAndAutoStart(t *testing.T) {
 	}
 	rBody, _ := io.ReadAll(rResp.Body)
 	_ = rResp.Body.Close()
-	if string(rBody) != "gravity-tunnel-ok:/remote-hit" {
+	if string(rBody) != "1001ssh-tunnel-ok:/remote-hit" {
 		t.Fatalf("unexpected remote tunnel body: %q", string(rBody))
 	}
 
@@ -406,7 +406,7 @@ func TestV220CrossServerSFTPStreamingAndVaultTimeMachineSnapshots(t *testing.T) 
 		t.Fatal(err)
 	}
 	cfgBytes := []byte("env: production\nport: 8443\n")
-	binBytes := bytes.Repeat([]byte("GRAVITY-STREAM-64K-"), 8192) // ~155 KiB
+	binBytes := bytes.Repeat([]byte("1001SSH-STREAM-64K-"), 8192) // ~155 KiB
 	if err := os.WriteFile(filepath.Join(mock1.Root, "release", "app.yaml"), cfgBytes, 0o644); err != nil {
 		t.Fatal(err)
 	}

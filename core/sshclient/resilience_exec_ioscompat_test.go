@@ -3,8 +3,8 @@ package sshclient
 import (
 	"archive/tar"
 	"bytes"
-	"github.com/yellowdking/GravitySSH/core/models"
-	"github.com/yellowdking/GravitySSH/core/sshkey"
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/sshkey"
 	"golang.org/x/crypto/ssh"
 	"net"
 	"strings"

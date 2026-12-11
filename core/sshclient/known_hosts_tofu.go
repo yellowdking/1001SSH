@@ -7,7 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"github.com/yellowdking/GravitySSH/core/diag"
+	"github.com/yellowdking/1001SSH/core/diag"
 	"net"
 	"os"
 	"slices"

@@ -1,4 +1,4 @@
-module github.com/yellowdking/GravitySSH/core
+module github.com/yellowdking/1001SSH/core
 
 go 1.26.0
 

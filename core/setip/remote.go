@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/1001SSH/core/models"
 )
 
 // SessionExecutor executes a shell command on an established SSH session, optionally streaming stdin.

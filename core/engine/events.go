@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yellowdking/GravitySSH/core/models"
+	"github.com/yellowdking/1001SSH/core/models"
 )
 
 const (
@@ -17,7 +17,7 @@ const (
 )
 
 // CoreEventEnvelope represents a single event element inside the JSON array
-// returned by GravityCoreWaitEvents.
+// returned by Ssh1001CoreWaitEvents.
 type CoreEventEnvelope struct {
 	Type            string                             `json:"type"`
 	SessionID       string                             `json:"sessionId,omitempty"`

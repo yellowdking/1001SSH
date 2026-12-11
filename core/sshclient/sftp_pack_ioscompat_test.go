@@ -14,7 +14,7 @@ import (
 func TestUnpackTarStreamAndPathTraversalGuardIOS(t *testing.T) {
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
-	content := []byte("hello gravityssh")
+	content := []byte("hello 1001ssh")
 	_ = tw.WriteHeader(&tar.Header{Name: "proj/", Typeflag: tar.TypeDir, Mode: 0o755})
 	_ = tw.WriteHeader(&tar.Header{Name: "proj/app.conf", Typeflag: tar.TypeReg, Size: int64(len(content)), Mode: 0o644})
 	_, _ = tw.Write(content)
@@ -26,7 +26,7 @@ func TestUnpackTarStreamAndPathTraversalGuardIOS(t *testing.T) {
 		t.Fatalf("unpackTarStream failed: n=%d err=%v", n, err)
 	}
 	got, err := os.ReadFile(filepath.Join(dest, "proj", "app.conf"))
-	if err != nil || string(got) != "hello gravityssh" {
+	if err != nil || string(got) != "hello 1001ssh" {
 		t.Fatalf("unpacked content mismatch: %q err=%v", got, err)
 	}
 
