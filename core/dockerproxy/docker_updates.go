@@ -94,27 +94,39 @@ printf '__DK_INFO__\t%s\n' "$_info"
 _ps=$(_dk ps -a --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}' || true)
 if [ -n "$_ps" ]; then
   printf '%s\n' "$_ps" | sed 's/^/__DK_PS__\t/'
-  _cids=$(printf '%s\n' "$_ps" | cut -f1)
-  _meta=$(_dk inspect --format '{{.Id}}\t{{.Config.Image}}\t{{.Image}}\t{{index .Config.Labels "com.docker.compose.project.working_dir"}}\t{{index .Config.Labels "com.docker.compose.service"}}' $_cids || true)
+  _meta=$(printf '%s\n' "$_ps" | cut -f1 | while IFS= read -r _cid; do
+    [ -n "$_cid" ] && _dk inspect --format '{{.Id}}\t{{.Config.Image}}\t{{.Image}}\t{{with .Config.Labels}}{{index . "com.docker.compose.project.working_dir"}}{{end}}\t{{with .Config.Labels}}{{index . "com.docker.compose.service"}}{{end}}' "$_cid"
+  done || true)
   if [ -n "$_meta" ]; then
     printf '%s\n' "$_meta" | sed 's/^/__DK_META__\t/'
-    _imgids=$(printf '%s\n' "$_meta" | cut -f3 | grep -v '^$' | sort -u)
-    if [ -n "$_imgids" ]; then
-      _imgs=$(_dk image inspect --format '{{.Id}}\t{{.Created}}\t{{json .RepoDigests}}' $_imgids || true)
-      [ -n "$_imgs" ] && printf '%s\n' "$_imgs" | sed 's/^/__DK_IMG__\t/'
+    _imgs=$(printf '%s\n' "$_meta" | cut -f3 | grep -v '^$' | sort -u | while IFS= read -r _iid; do
+      [ -n "$_iid" ] && _dk image inspect --format '{{.Id}}\t{{.Created}}\t{{json .RepoDigests}}' "$_iid"
+    done || true)
+    if [ -n "$_imgs" ]; then
+      printf '%s\n' "$_imgs" | sed 's/^/__DK_IMG__\t/'
     fi
-    _refs=$(printf '%s\n' "$_meta" | cut -f2 | grep -v '^$' | grep -v '^sha256:' | sort -u)
+    _refs=$(printf '%s\n' "$_meta" | cut -f2 | grep -v '^$' | grep -v '^sha256:' | sort -u || true)
     if [ -n "$_refs" ]; then
-      for _ref in $_refs; do
+      printf '%s\n' "$_refs" | while IFS= read -r _ref; do
+        [ -z "$_ref" ] && continue
         _tval=$(_dk image inspect --format '{{.Id}}\t{{.Created}}' "$_ref" || true)
-        [ -n "$_tval" ] && printf '__DK_TAG__\t%s\t%s\n' "$_ref" "$_tval"
+        if [ -n "$_tval" ]; then
+          printf '__DK_TAG__\t%s\t%s\n' "$_ref" "$_tval"
+        fi
       done
     fi
   fi
-fi`
+fi
+exit 0`
 
-	raw, err := exec.ExecOnSession(ctx, sessionID, cmd, nil, 15*time.Second)
+	raw, err := exec.ExecOnSession(ctx, sessionID, cmd, nil, 25*time.Second)
 	if err != nil {
+		if strings.Contains(string(raw), "__DK_AVAIL=") {
+			return parseServerDockerStateOutput(string(raw)), nil
+		}
+		if msg := strings.TrimSpace(string(raw)); msg != "" {
+			return st, errors.New(msg)
+		}
 		return st, err
 	}
 	return parseServerDockerStateOutput(string(raw)), nil

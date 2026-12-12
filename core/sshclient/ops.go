@@ -90,24 +90,30 @@ if command -v docker >/dev/null 2>&1 && _dout=$(docker ps -a --no-trunc --format
   echo '__DOCKER_AVAILABLE=1__'
   if [ -n "$_dout" ]; then
     printf '%s\n' "$_dout"
-    _cids=$(printf '%s\n' "$_dout" | cut -f1)
-    _meta=$(_dk inspect --format '{{.Id}}\t{{.Config.Image}}\t{{.Image}}\t{{index .Config.Labels "com.docker.compose.project.working_dir"}}\t{{index .Config.Labels "com.docker.compose.service"}}' $_cids || true)
+    _meta=$(printf '%s\n' "$_dout" | cut -f1 | while IFS= read -r _cid; do
+      [ -n "$_cid" ] && _dk inspect --format '{{.Id}}\t{{.Config.Image}}\t{{.Image}}\t{{with .Config.Labels}}{{index . "com.docker.compose.project.working_dir"}}{{end}}\t{{with .Config.Labels}}{{index . "com.docker.compose.service"}}{{end}}' "$_cid"
+    done || true)
     if [ -n "$_meta" ]; then
       printf '%s\n' "$_meta" | sed 's/^/__DOCKER_META__\t/'
-      _imgids=$(printf '%s\n' "$_meta" | cut -f3 | grep -v '^$' | sort -u)
-      if [ -n "$_imgids" ]; then
-        _imgs=$(_dk image inspect --format '{{.Id}}\t{{.Created}}\t{{json .RepoDigests}}' $_imgids || true)
-        [ -n "$_imgs" ] && printf '%s\n' "$_imgs" | sed 's/^/__DOCKER_IMG__\t/'
+      _imgs=$(printf '%s\n' "$_meta" | cut -f3 | grep -v '^$' | sort -u | while IFS= read -r _iid; do
+        [ -n "$_iid" ] && _dk image inspect --format '{{.Id}}\t{{.Created}}\t{{json .RepoDigests}}' "$_iid"
+      done || true)
+      if [ -n "$_imgs" ]; then
+        printf '%s\n' "$_imgs" | sed 's/^/__DOCKER_IMG__\t/'
       fi
-      _imgrefs=$(printf '%s\n' "$_meta" | cut -f2 | grep -v '^$' | grep -v '^sha256:' | sort -u)
+      _imgrefs=$(printf '%s\n' "$_meta" | cut -f2 | grep -v '^$' | grep -v '^sha256:' | sort -u || true)
       if [ -n "$_imgrefs" ]; then
-        for _ref in $_imgrefs; do
+        printf '%s\n' "$_imgrefs" | while IFS= read -r _ref; do
+          [ -z "$_ref" ] && continue
           _tid=$(_dk image inspect --format '{{.Id}}\t{{.Created}}' "$_ref" || true)
-          [ -n "$_tid" ] && printf '__DOCKER_TAG__\t%s\t%s\n' "$_ref" "$_tid"
+          if [ -n "$_tid" ]; then
+            printf '__DOCKER_TAG__\t%s\t%s\n' "$_ref" "$_tid"
+          fi
         done
       fi
     fi
   fi
+  true
 else
   echo '__DOCKER_AVAILABLE=0__'
 fi`,

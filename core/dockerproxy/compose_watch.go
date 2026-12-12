@@ -415,15 +415,23 @@ func inspectComposeRunningContainers(
 	cmd := fmt.Sprintf(`_dk() { if docker "$@" 2>/dev/null; then return 0; fi; if command -v sudo >/dev/null 2>&1; then sudo -n docker "$@" 2>/dev/null && return 0; fi; return 1; }
 DIR=%s
 _cids=$(_dk ps -aq --filter "label=com.docker.compose.project.working_dir=$DIR" || true)
-[ -z "$_cids" ] && exit 0
-_meta=$(_dk inspect --format '{{index .Config.Labels "com.docker.compose.service"}}\t{{.Image}}\t{{.Config.Image}}' $_cids || true)
-[ -z "$_meta" ] && exit 0
+if [ -z "$_cids" ]; then
+  exit 0
+fi
+_meta=$(printf '%%s\n' "$_cids" | while IFS= read -r _cid; do
+  [ -n "$_cid" ] && _dk inspect --format '{{with .Config.Labels}}{{index . "com.docker.compose.service"}}{{end}}\t{{.Image}}\t{{.Config.Image}}' "$_cid"
+done || true)
+if [ -z "$_meta" ]; then
+  exit 0
+fi
 printf '%%s\n' "$_meta" | sed 's/^/__GSSH_CRUN__\t/'
-_iids=$(printf '%%s\n' "$_meta" | cut -f2 | grep -v '^$' | sort -u)
-if [ -n "$_iids" ]; then
-  _imgs=$(_dk image inspect --format '{{.Id}}\t{{.Created}}' $_iids || true)
-  [ -n "$_imgs" ] && printf '%%s\n' "$_imgs" | sed 's/^/__GSSH_CIMG__\t/'
-fi`, shellQuote(cleanDir))
+_imgs=$(printf '%%s\n' "$_meta" | cut -f2 | grep -v '^$' | sort -u | while IFS= read -r _iid; do
+  [ -n "$_iid" ] && _dk image inspect --format '{{.Id}}\t{{.Created}}' "$_iid"
+done || true)
+if [ -n "$_imgs" ]; then
+  printf '%%s\n' "$_imgs" | sed 's/^/__GSSH_CIMG__\t/'
+fi
+exit 0`, shellQuote(cleanDir))
 
 	raw, err := exec.ExecOnSession(ctx, sessionID, cmd, nil, 10*time.Second)
 	if err != nil {

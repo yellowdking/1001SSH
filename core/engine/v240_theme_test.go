@@ -18,8 +18,8 @@ func TestV240ThemeSettingsPersistenceAndNormalization(t *testing.T) {
 	if raw := eng.InitSimple(dataDir, tempDir, "Windows", "", keyHex, ""); !strings.Contains(raw, `"ok":true`) {
 		t.Fatalf("Init failed: %s", raw)
 	}
-	if gotVer := eng.getAppVersion(); gotVer != "2.7.2" {
-		t.Fatalf("expected defaultAppVersion 2.7.2, got %q", gotVer)
+	if gotVer := eng.getAppVersion(); gotVer != "2.7.3" {
+		t.Fatalf("expected defaultAppVersion 2.7.3, got %q", gotVer)
 	}
 
 	// Default theme on fresh vault must be "jade_ice"

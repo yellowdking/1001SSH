@@ -325,7 +325,7 @@ func probeOnce(ctx context.Context, client *http.Client, targetURL string) (int6
 	if err != nil {
 		return 0, 0, err
 	}
-	req.Header.Set("User-Agent", "1001SSH/2.7.2")
+	req.Header.Set("User-Agent", "1001SSH/2.7.3")
 	req.Header.Set("Range", "bytes=0-127")
 
 	start := time.Now()

@@ -3,6 +3,7 @@ package dockerproxy
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 type mockDockerStateSSH struct {
 	mu       sync.Mutex
 	stateRaw string
+	stateErr error
 	commands []string
 }
 
@@ -25,7 +27,7 @@ func (m *mockDockerStateSSH) ExecOnSession(ctx context.Context, sessionID, cmd s
 	defer m.mu.Unlock()
 	m.commands = append(m.commands, cmd)
 	if strings.Contains(cmd, "__DK_AVAIL=") {
-		return []byte(m.stateRaw), nil
+		return []byte(m.stateRaw), m.stateErr
 	}
 	return []byte("OK\n"), nil
 }
@@ -130,5 +132,34 @@ func TestFetchImageCreatedCheckServerUpdatesAndRecreateSiblings(t *testing.T) {
 	}
 	if !foundComposeUp {
 		t.Fatalf("expected targeted compose up for /opt/npm-a, commands: %v", recMock.commands)
+	}
+}
+
+func TestInspectServerDockerStateScriptSafetyAndPartialExit(t *testing.T) {
+	partialSSH := &mockDockerStateSSH{
+		stateRaw: strings.Join([]string{
+			"__DK_AVAIL=1__",
+			"__DK_INFO__\tlinux|x86_64|",
+			"__DK_PS__\taaa111222333\tnpm\tnginx:alpine\trunning",
+		}, "\n"),
+		stateErr: errors.New("Process exited with status 1"),
+	}
+	st, err := inspectServerDockerState(context.Background(), partialSSH, "s1")
+	if err != nil {
+		t.Fatalf("expected valid __DK_AVAIL= output to parse cleanly despite non-zero exit, got err=%v", err)
+	}
+	if !st.available || len(st.containers) != 1 || st.containers[0].name != "npm" {
+		t.Fatalf("unexpected parsed state: %+v", st)
+	}
+	script := partialSSH.commands[0]
+	for _, want := range []string{
+		"while IFS= read -r",
+		"{{with .Config.Labels}}",
+		"if [ -n \"$_tval\" ]; then",
+		"\nexit 0",
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("expected inspect script to contain %q, got:\n%s", want, script)
+		}
 	}
 }

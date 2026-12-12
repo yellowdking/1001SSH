@@ -963,7 +963,7 @@ func (m *Manager) ProxyDownloadToServer(
 	if err != nil {
 		return emitError(fmt.Errorf("构造下载请求失败: %w", err))
 	}
-	httpReq.Header.Set("User-Agent", "1001SSH/2.7.2")
+	httpReq.Header.Set("User-Agent", "1001SSH/2.7.3")
 
 	resp, err := httpClient.Do(httpReq)
 	if err != nil {
