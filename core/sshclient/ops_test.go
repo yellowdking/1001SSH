@@ -1,8 +1,11 @@
 package sshclient
 
 import (
+	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
+	"text/template"
 )
 
 func TestOpsParsersTableDrivenCrossDistro(t *testing.T) {
@@ -159,6 +162,79 @@ func TestOpsParsersTableDrivenCrossDistro(t *testing.T) {
 			t.Fatalf("unexpected container metadata: %+v", c)
 		}
 	})
+
+	t.Run("docker_pipe_delimited_and_repotags_repodigests_fallback", func(t *testing.T) {
+		raw := strings.Join([]string{
+			"__DOCKER_AVAILABLE=1__",
+			"1111222233334444\tnpm\tsha256:6b906b29aee05da90feb85cd2bb1e4473df2d6b4498fd8a23111111111111111\trunning\tUp 1 hour\t80/tcp",
+			"__DOCKER_META__|1111222233334444|sha256:6b906b29aee05da90feb85cd2bb1e4473df2d6b4498fd8a23111111111111111|sha256:6b906b29aee05da90feb85cd2bb1e4473df2d6b4498fd8a23111111111111111|/opt/npm|npm",
+			`__DOCKER_IMG__|sha256:6b906b29aee05da90feb85cd2bb1e4473df2d6b4498fd8a23111111111111111|2026-12-10T01:02:03Z|["jc21/nginx-proxy-manager@sha256:abc123"]|["jc21/nginx-proxy-manager:latest"]`,
+			"__DOCKER_TAG__|jc21/nginx-proxy-manager:latest|sha256:6b906b29aee05da90feb85cd2bb1e4473df2d6b4498fd8a23111111111111111|2026-12-10T01:02:03Z",
+		}, "\n")
+		containers, avail := parseDockerLines(raw)
+		if !avail || len(containers) != 1 {
+			t.Fatalf("expected 1 container, got avail=%v len=%d", avail, len(containers))
+		}
+		if containers[0].Image != "jc21/nginx-proxy-manager:latest" {
+			t.Fatalf("expected RepoTags fallback, got %q", containers[0].Image)
+		}
+		if containers[0].ImageCreated != "2026-12-10T01:02:03Z" || containers[0].ComposeDir != "/opt/npm" || !containers[0].ImageStale {
+			t.Fatalf("unexpected container: %+v", containers[0])
+		}
+
+		// Verify RepoDigests fallback when both Config.Image and RepoTags are empty
+		rawDigestOnly := strings.Join([]string{
+			"__DOCKER_AVAILABLE=1__",
+			"2222333344445555\tapp\tsha256:deadbeef1111\trunning\tUp 5m\t80/tcp",
+			"__DOCKER_META__|2222333344445555|sha256:deadbeef1111|sha256:deadbeef1111||",
+			`__DOCKER_IMG__|sha256:deadbeef1111|2026-12-01T00:00:00Z|["ghcr.io/example/app@sha256:fedcba"]|[]`,
+		}, "\n")
+		digContainers, _ := parseDockerLines(rawDigestOnly)
+		if len(digContainers) != 1 || digContainers[0].Image != "ghcr.io/example/app" {
+			t.Fatalf("expected RepoDigests repo fallback, got %+v", digContainers)
+		}
+	})
+}
+
+func TestDockerInspectGoTemplateNilLabelsAndMissingKeySafety(t *testing.T) {
+	tmplStr := `{{.Id}}|{{.Config.Image}}|{{.Image}}|{{with .Config.Labels}}{{with (index . "com.docker.compose.project.working_dir")}}{{.}}{{end}}{{end}}|{{with .Config.Labels}}{{with (index . "com.docker.compose.service")}}{{.}}{{end}}{{end}}`
+	tmpl, err := template.New("inspect").Funcs(template.FuncMap{
+		"json": func(v any) string {
+			b, _ := json.Marshal(v)
+			return string(b)
+		},
+	}).Parse(tmplStr)
+	if err != nil {
+		t.Fatalf("parse inspect template failed: %v", err)
+	}
+
+	type cfgStruct struct {
+		Image  string
+		Labels map[string]string
+	}
+	type containerStruct struct {
+		Id     string
+		Image  string
+		Config cfgStruct
+	}
+
+	inputs := []any{
+		containerStruct{Id: "c1", Image: "sha256:aaa", Config: cfgStruct{Image: "nginx:latest", Labels: nil}},
+		containerStruct{Id: "c2", Image: "sha256:bbb", Config: cfgStruct{Image: "redis:7", Labels: map[string]string{"other": "1"}}},
+		map[string]any{"Id": "c3", "Image": "sha256:ccc", "Config": map[string]any{"Image": "busybox:latest", "Labels": nil}},
+		map[string]any{"Id": "c4", "Image": "sha256:ddd", "Config": map[string]any{"Image": "alpine:3", "Labels": map[string]any{"com.docker.compose.service": "web"}}},
+	}
+
+	for _, in := range inputs {
+		var buf bytes.Buffer
+		if err := tmpl.Execute(&buf, in); err != nil {
+			t.Fatalf("execute failed for %#v: %v", in, err)
+		}
+		out := buf.String()
+		if strings.Contains(out, "<no value>") {
+			t.Fatalf("unexpected <no value> in output %q", out)
+		}
+	}
 }
 
 func TestBuildOpsInspectCommandCrossDistroFallbacks(t *testing.T) {

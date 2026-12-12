@@ -300,7 +300,7 @@ func fetchBytes(ctx context.Context, client *http.Client, targetURL string) ([]b
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "1001SSH/2.7.3")
+	req.Header.Set("User-Agent", "1001SSH/2.7.4")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -358,7 +358,7 @@ func resolveReleaseBaseAndVersion(ctx context.Context, client *http.Client, sour
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, latestURL, nil)
 	if err == nil {
-		req.Header.Set("User-Agent", "1001SSH/2.7.3")
+		req.Header.Set("User-Agent", "1001SSH/2.7.4")
 		if resp, rErr := probeClient.Do(req); rErr == nil {
 			loc := resp.Header.Get("Location")
 			_ = resp.Body.Close()

@@ -419,17 +419,24 @@ if [ -z "$_cids" ]; then
   exit 0
 fi
 _meta=$(printf '%%s\n' "$_cids" | while IFS= read -r _cid; do
-  [ -n "$_cid" ] && _dk inspect --format '{{with .Config.Labels}}{{index . "com.docker.compose.service"}}{{end}}\t{{.Image}}\t{{.Config.Image}}' "$_cid"
-done || true)
+  [ -z "$_cid" ] && continue
+  _dk inspect --format '{{with .Config.Labels}}{{with (index . "com.docker.compose.service")}}{{.}}{{end}}{{end}}|{{.Image}}|{{.Config.Image}}' "$_cid" || true
+done)
 if [ -z "$_meta" ]; then
   exit 0
 fi
-printf '%%s\n' "$_meta" | sed 's/^/__GSSH_CRUN__\t/'
-_imgs=$(printf '%%s\n' "$_meta" | cut -f2 | grep -v '^$' | sort -u | while IFS= read -r _iid; do
-  [ -n "$_iid" ] && _dk image inspect --format '{{.Id}}\t{{.Created}}' "$_iid"
-done || true)
-if [ -n "$_imgs" ]; then
-  printf '%%s\n' "$_imgs" | sed 's/^/__GSSH_CIMG__\t/'
+printf '%%s\n' "$_meta" | while IFS= read -r _mline; do
+  [ -n "$_mline" ] && printf '__GSSH_CRUN__|%%s\n' "$_mline"
+done
+_iids=$(printf '%%s\n' "$_meta" | cut -d'|' -f2 | grep -v '^$' | sort -u || true)
+if [ -n "$_iids" ]; then
+  printf '%%s\n' "$_iids" | while IFS= read -r _iid; do
+    [ -z "$_iid" ] && continue
+    _ival=$(_dk image inspect --format '{{.Id}}|{{.Created}}' "$_iid" || true)
+    if [ -n "$_ival" ]; then
+      printf '__GSSH_CIMG__|%%s\n' "$_ival"
+    fi
+  done
 fi
 exit 0`, shellQuote(cleanDir))
 
@@ -445,16 +452,14 @@ exit 0`, shellQuote(cleanDir))
 	var rows []crunRow
 	for _, line := range strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n") {
 		t := strings.TrimRight(line, "\r")
-		if strings.HasPrefix(t, "__GSSH_CIMG__\t") {
-			parts := strings.Split(t, "\t")
-			if len(parts) >= 3 {
-				imgCreated[strings.TrimSpace(parts[1])] = strings.TrimSpace(parts[2])
+		if fields, ok := splitStateFields(t, "__GSSH_CIMG__"); ok {
+			if len(fields) >= 2 {
+				imgCreated[cleanStateField(fields[0])] = cleanStateField(fields[1])
 			}
-		} else if strings.HasPrefix(t, "__GSSH_CRUN__\t") {
-			parts := strings.Split(t, "\t")
-			if len(parts) >= 3 {
-				svc := strings.TrimSpace(parts[1])
-				iid := strings.TrimSpace(parts[2])
+		} else if fields, ok := splitStateFields(t, "__GSSH_CRUN__"); ok {
+			if len(fields) >= 2 {
+				svc := cleanStateField(fields[0])
+				iid := cleanStateField(fields[1])
 				if svc != "" && iid != "" {
 					rows = append(rows, crunRow{svc: svc, iid: iid})
 				}

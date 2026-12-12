@@ -91,23 +91,30 @@ if command -v docker >/dev/null 2>&1 && _dout=$(docker ps -a --no-trunc --format
   if [ -n "$_dout" ]; then
     printf '%s\n' "$_dout"
     _meta=$(printf '%s\n' "$_dout" | cut -f1 | while IFS= read -r _cid; do
-      [ -n "$_cid" ] && _dk inspect --format '{{.Id}}\t{{.Config.Image}}\t{{.Image}}\t{{with .Config.Labels}}{{index . "com.docker.compose.project.working_dir"}}{{end}}\t{{with .Config.Labels}}{{index . "com.docker.compose.service"}}{{end}}' "$_cid"
-    done || true)
+      [ -z "$_cid" ] && continue
+      _dk inspect --format '{{.Id}}|{{.Config.Image}}|{{.Image}}|{{with .Config.Labels}}{{with (index . "com.docker.compose.project.working_dir")}}{{.}}{{end}}{{end}}|{{with .Config.Labels}}{{with (index . "com.docker.compose.service")}}{{.}}{{end}}{{end}}' "$_cid" || true
+    done)
     if [ -n "$_meta" ]; then
-      printf '%s\n' "$_meta" | sed 's/^/__DOCKER_META__\t/'
-      _imgs=$(printf '%s\n' "$_meta" | cut -f3 | grep -v '^$' | sort -u | while IFS= read -r _iid; do
-        [ -n "$_iid" ] && _dk image inspect --format '{{.Id}}\t{{.Created}}\t{{json .RepoDigests}}' "$_iid"
-      done || true)
-      if [ -n "$_imgs" ]; then
-        printf '%s\n' "$_imgs" | sed 's/^/__DOCKER_IMG__\t/'
+      printf '%s\n' "$_meta" | while IFS= read -r _mline; do
+        [ -n "$_mline" ] && printf '__DOCKER_META__|%s\n' "$_mline"
+      done
+      _imgids=$(printf '%s\n' "$_meta" | cut -d'|' -f3 | grep -v '^$' | sort -u || true)
+      if [ -n "$_imgids" ]; then
+        printf '%s\n' "$_imgids" | while IFS= read -r _iid; do
+          [ -z "$_iid" ] && continue
+          _ival=$(_dk image inspect --format '{{.Id}}|{{.Created}}|{{json .RepoDigests}}|{{json .RepoTags}}' "$_iid" || true)
+          if [ -n "$_ival" ]; then
+            printf '__DOCKER_IMG__|%s\n' "$_ival"
+          fi
+        done
       fi
-      _imgrefs=$(printf '%s\n' "$_meta" | cut -f2 | grep -v '^$' | grep -v '^sha256:' | sort -u || true)
+      _imgrefs=$(printf '%s\n' "$_meta" | cut -d'|' -f2 | grep -v '^$' | grep -v '^sha256:' | sort -u || true)
       if [ -n "$_imgrefs" ]; then
         printf '%s\n' "$_imgrefs" | while IFS= read -r _ref; do
           [ -z "$_ref" ] && continue
-          _tid=$(_dk image inspect --format '{{.Id}}\t{{.Created}}' "$_ref" || true)
+          _tid=$(_dk image inspect --format '{{.Id}}|{{.Created}}' "$_ref" || true)
           if [ -n "$_tid" ]; then
-            printf '__DOCKER_TAG__\t%s\t%s\n' "$_ref" "$_tid"
+            printf '__DOCKER_TAG__|%s|%s\n' "$_ref" "$_tid"
           fi
         done
       fi
@@ -414,6 +421,40 @@ func isRawDockerImageRef(img string) bool {
 	return false
 }
 
+func cleanInspectField(s string) string {
+	v := strings.TrimSpace(s)
+	if v == "<no value>" || v == "null" {
+		return ""
+	}
+	return v
+}
+
+func splitTaggedFields(line, prefix string) ([]string, bool) {
+	if strings.HasPrefix(line, prefix+"|") {
+		return strings.Split(strings.TrimPrefix(line, prefix+"|"), "|"), true
+	}
+	if strings.HasPrefix(line, prefix+"\t") {
+		return strings.Split(strings.TrimPrefix(line, prefix+"\t"), "\t"), true
+	}
+	return nil, false
+}
+
+func fallbackImageFromTagsOrDigests(repoTags, repoDigests []string) string {
+	for _, tag := range repoTags {
+		t := strings.TrimSpace(tag)
+		if t != "" && !strings.Contains(t, "<none>") && !isRawDockerImageRef(t) {
+			return t
+		}
+	}
+	for _, dig := range repoDigests {
+		d := strings.TrimSpace(dig)
+		if repo, _, ok := strings.Cut(d, "@sha256:"); ok && repo != "" && !strings.Contains(repo, "<none>") {
+			return repo
+		}
+	}
+	return ""
+}
+
 func parseDockerLines(raw string) ([]models.DockerContainerItem, bool) {
 	type containerMeta struct {
 		configImage    string
@@ -424,6 +465,7 @@ func parseDockerLines(raw string) ([]models.DockerContainerItem, bool) {
 	type imgMeta struct {
 		created     string
 		repoDigests []string
+		repoTags    []string
 	}
 	type tagMeta struct {
 		imageID string
@@ -452,24 +494,23 @@ func parseDockerLines(raw string) ([]models.DockerContainerItem, bool) {
 			explicitUnavailable = true
 			continue
 		}
-		if strings.HasPrefix(t, "__DOCKER_META__\t") {
-			parts := strings.Split(t, "\t")
-			if len(parts) >= 4 {
-				cid := strings.TrimSpace(parts[1])
+		if fields, ok := splitTaggedFields(t, "__DOCKER_META__"); ok {
+			if len(fields) >= 3 {
+				cid := cleanInspectField(fields[0])
 				if len(cid) > 12 {
 					cid = cid[:12]
 				}
 				var cDir, cSvc string
-				if len(parts) >= 5 {
-					cDir = strings.TrimSpace(parts[4])
+				if len(fields) >= 4 {
+					cDir = cleanInspectField(fields[3])
 				}
-				if len(parts) >= 6 {
-					cSvc = strings.TrimSpace(parts[5])
+				if len(fields) >= 5 {
+					cSvc = cleanInspectField(fields[4])
 				}
 				if cid != "" {
 					metaByID[cid] = containerMeta{
-						configImage:    strings.TrimSpace(parts[2]),
-						imageID:        strings.TrimSpace(parts[3]),
+						configImage:    cleanInspectField(fields[1]),
+						imageID:        cleanInspectField(fields[2]),
 						composeDir:     cDir,
 						composeService: cSvc,
 					}
@@ -477,27 +518,33 @@ func parseDockerLines(raw string) ([]models.DockerContainerItem, bool) {
 			}
 			continue
 		}
-		if strings.HasPrefix(t, "__DOCKER_IMG__\t") {
-			parts := strings.Split(t, "\t")
-			if len(parts) >= 3 {
-				imgID := strings.TrimSpace(parts[1])
-				created := strings.TrimSpace(parts[2])
+		if fields, ok := splitTaggedFields(t, "__DOCKER_IMG__"); ok {
+			if len(fields) >= 2 {
+				imgID := cleanInspectField(fields[0])
+				created := cleanInspectField(fields[1])
 				var digests []string
-				if len(parts) >= 4 && strings.TrimSpace(parts[3]) != "" && strings.TrimSpace(parts[3]) != "null" {
-					_ = json.Unmarshal([]byte(strings.TrimSpace(parts[3])), &digests)
+				if len(fields) >= 3 {
+					if dRaw := cleanInspectField(fields[2]); dRaw != "" {
+						_ = json.Unmarshal([]byte(dRaw), &digests)
+					}
+				}
+				var tags []string
+				if len(fields) >= 4 {
+					if tRaw := cleanInspectField(fields[3]); tRaw != "" {
+						_ = json.Unmarshal([]byte(tRaw), &tags)
+					}
 				}
 				if imgID != "" {
-					imgByID[imgID] = imgMeta{created: created, repoDigests: digests}
+					imgByID[imgID] = imgMeta{created: created, repoDigests: digests, repoTags: tags}
 				}
 			}
 			continue
 		}
-		if strings.HasPrefix(t, "__DOCKER_TAG__\t") {
-			parts := strings.Split(t, "\t")
-			if len(parts) >= 4 {
-				ref := strings.TrimSpace(parts[1])
-				tid := strings.TrimSpace(parts[2])
-				created := strings.TrimSpace(parts[3])
+		if fields, ok := splitTaggedFields(t, "__DOCKER_TAG__"); ok {
+			if len(fields) >= 3 {
+				ref := cleanInspectField(fields[0])
+				tid := cleanInspectField(fields[1])
+				created := cleanInspectField(fields[2])
 				if ref != "" && tid != "" {
 					tagByRef[ref] = tagMeta{imageID: tid, created: created}
 				}
@@ -540,7 +587,7 @@ func parseDockerLines(raw string) ([]models.DockerContainerItem, bool) {
 			out[i].ImageID = m.imageID
 			out[i].ComposeDir = m.composeDir
 			out[i].ComposeService = m.composeService
-			if m.configImage != "" && (psWasRaw || out[i].Image == "") {
+			if m.configImage != "" && !isRawDockerImageRef(m.configImage) && (psWasRaw || out[i].Image == "") {
 				out[i].Image = m.configImage
 			}
 			if psWasRaw {
@@ -550,6 +597,11 @@ func parseDockerLines(raw string) ([]models.DockerContainerItem, bool) {
 		if im, ok := imgByID[out[i].ImageID]; ok {
 			out[i].ImageCreated = im.created
 			out[i].RepoDigests = im.repoDigests
+			if isRawDockerImageRef(out[i].Image) || out[i].Image == "" {
+				if fb := fallbackImageFromTagsOrDigests(im.repoTags, im.repoDigests); fb != "" {
+					out[i].Image = fb
+				}
+			}
 		}
 		if tm, ok := tagByRef[out[i].Image]; ok && out[i].ImageID != "" && tm.imageID != "" && tm.imageID != out[i].ImageID {
 			out[i].ImageStale = true

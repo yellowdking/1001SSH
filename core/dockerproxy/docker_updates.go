@@ -90,28 +90,37 @@ if [ -z "$_info" ]; then
   exit 0
 fi
 echo '__DK_AVAIL=1__'
-printf '__DK_INFO__\t%s\n' "$_info"
-_ps=$(_dk ps -a --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}' || true)
+printf '__DK_INFO__|%s\n' "$_info"
+_ps=$(_dk ps -a --no-trunc --format '{{.ID}}|{{.Names}}|{{.Image}}|{{.State}}' || true)
 if [ -n "$_ps" ]; then
-  printf '%s\n' "$_ps" | sed 's/^/__DK_PS__\t/'
-  _meta=$(printf '%s\n' "$_ps" | cut -f1 | while IFS= read -r _cid; do
-    [ -n "$_cid" ] && _dk inspect --format '{{.Id}}\t{{.Config.Image}}\t{{.Image}}\t{{with .Config.Labels}}{{index . "com.docker.compose.project.working_dir"}}{{end}}\t{{with .Config.Labels}}{{index . "com.docker.compose.service"}}{{end}}' "$_cid"
-  done || true)
+  printf '%s\n' "$_ps" | while IFS= read -r _pline; do
+    [ -n "$_pline" ] && printf '__DK_PS__|%s\n' "$_pline"
+  done
+  _meta=$(printf '%s\n' "$_ps" | cut -d'|' -f1 | while IFS= read -r _cid; do
+    [ -z "$_cid" ] && continue
+    _dk inspect --format '{{.Id}}|{{.Config.Image}}|{{.Image}}|{{with .Config.Labels}}{{with (index . "com.docker.compose.project.working_dir")}}{{.}}{{end}}{{end}}|{{with .Config.Labels}}{{with (index . "com.docker.compose.service")}}{{.}}{{end}}{{end}}' "$_cid" || true
+  done)
   if [ -n "$_meta" ]; then
-    printf '%s\n' "$_meta" | sed 's/^/__DK_META__\t/'
-    _imgs=$(printf '%s\n' "$_meta" | cut -f3 | grep -v '^$' | sort -u | while IFS= read -r _iid; do
-      [ -n "$_iid" ] && _dk image inspect --format '{{.Id}}\t{{.Created}}\t{{json .RepoDigests}}' "$_iid"
-    done || true)
-    if [ -n "$_imgs" ]; then
-      printf '%s\n' "$_imgs" | sed 's/^/__DK_IMG__\t/'
+    printf '%s\n' "$_meta" | while IFS= read -r _mline; do
+      [ -n "$_mline" ] && printf '__DK_META__|%s\n' "$_mline"
+    done
+    _imgids=$(printf '%s\n' "$_meta" | cut -d'|' -f3 | grep -v '^$' | sort -u || true)
+    if [ -n "$_imgids" ]; then
+      printf '%s\n' "$_imgids" | while IFS= read -r _iid; do
+        [ -z "$_iid" ] && continue
+        _ival=$(_dk image inspect --format '{{.Id}}|{{.Created}}|{{json .RepoDigests}}|{{json .RepoTags}}' "$_iid" || true)
+        if [ -n "$_ival" ]; then
+          printf '__DK_IMG__|%s\n' "$_ival"
+        fi
+      done
     fi
-    _refs=$(printf '%s\n' "$_meta" | cut -f2 | grep -v '^$' | grep -v '^sha256:' | sort -u || true)
+    _refs=$(printf '%s\n' "$_meta" | cut -d'|' -f2 | grep -v '^$' | grep -v '^sha256:' | sort -u || true)
     if [ -n "$_refs" ]; then
       printf '%s\n' "$_refs" | while IFS= read -r _ref; do
         [ -z "$_ref" ] && continue
-        _tval=$(_dk image inspect --format '{{.Id}}\t{{.Created}}' "$_ref" || true)
+        _tval=$(_dk image inspect --format '{{.Id}}|{{.Created}}' "$_ref" || true)
         if [ -n "$_tval" ]; then
-          printf '__DK_TAG__\t%s\t%s\n' "$_ref" "$_tval"
+          printf '__DK_TAG__|%s|%s\n' "$_ref" "$_tval"
         fi
       done
     fi
@@ -130,6 +139,40 @@ exit 0`
 		return st, err
 	}
 	return parseServerDockerStateOutput(string(raw)), nil
+}
+
+func cleanStateField(s string) string {
+	v := strings.TrimSpace(s)
+	if v == "<no value>" || v == "null" {
+		return ""
+	}
+	return v
+}
+
+func splitStateFields(line, prefix string) ([]string, bool) {
+	if strings.HasPrefix(line, prefix+"|") {
+		return strings.Split(strings.TrimPrefix(line, prefix+"|"), "|"), true
+	}
+	if strings.HasPrefix(line, prefix+"\t") {
+		return strings.Split(strings.TrimPrefix(line, prefix+"\t"), "\t"), true
+	}
+	return nil, false
+}
+
+func fallbackStateImage(repoTags, repoDigests []string) string {
+	for _, tag := range repoTags {
+		t := strings.TrimSpace(tag)
+		if t != "" && !strings.Contains(t, "<none>") && !isRawImageRef(t) {
+			return t
+		}
+	}
+	for _, dig := range repoDigests {
+		d := strings.TrimSpace(dig)
+		if repo, _, ok := strings.Cut(d, "@sha256:"); ok && repo != "" && !strings.Contains(repo, "<none>") {
+			return repo
+		}
+	}
+	return ""
 }
 
 func parseServerDockerStateOutput(raw string) serverDockerState {
@@ -153,6 +196,7 @@ func parseServerDockerStateOutput(raw string) serverDockerState {
 	type imgRow struct {
 		created     string
 		repoDigests []string
+		repoTags    []string
 	}
 
 	var psRows []psRow
@@ -173,47 +217,47 @@ func parseServerDockerStateOutput(raw string) serverDockerState {
 			st.available = false
 			return st
 		}
-		if strings.HasPrefix(t, "__DK_INFO__\t") {
+		if fields, ok := splitStateFields(t, "__DK_INFO__"); ok {
 			st.available = true
-			st.osName, st.arch, st.variant = parseDockerInfoLine(strings.TrimPrefix(t, "__DK_INFO__\t"))
+			if len(fields) >= 1 {
+				st.osName, st.arch, st.variant = parseDockerInfoLine(strings.Join(fields, "|"))
+			}
 			continue
 		}
-		if strings.HasPrefix(t, "__DK_PS__\t") {
-			parts := strings.Split(t, "\t")
-			if len(parts) >= 5 {
-				cid := strings.TrimSpace(parts[1])
+		if fields, ok := splitStateFields(t, "__DK_PS__"); ok {
+			if len(fields) >= 4 {
+				cid := cleanStateField(fields[0])
 				if len(cid) > 12 {
 					cid = cid[:12]
 				}
 				if cid != "" {
 					psRows = append(psRows, psRow{
 						id:      cid,
-						name:    strings.TrimSpace(parts[2]),
-						image:   strings.TrimSpace(parts[3]),
-						running: strings.EqualFold(strings.TrimSpace(parts[4]), "running"),
+						name:    cleanStateField(fields[1]),
+						image:   cleanStateField(fields[2]),
+						running: strings.EqualFold(cleanStateField(fields[3]), "running"),
 					})
 				}
 			}
 			continue
 		}
-		if strings.HasPrefix(t, "__DK_META__\t") {
-			parts := strings.Split(t, "\t")
-			if len(parts) >= 4 {
-				cid := strings.TrimSpace(parts[1])
+		if fields, ok := splitStateFields(t, "__DK_META__"); ok {
+			if len(fields) >= 3 {
+				cid := cleanStateField(fields[0])
 				if len(cid) > 12 {
 					cid = cid[:12]
 				}
 				var cDir, cSvc string
-				if len(parts) >= 5 {
-					cDir = strings.TrimSpace(parts[4])
+				if len(fields) >= 4 {
+					cDir = cleanStateField(fields[3])
 				}
-				if len(parts) >= 6 {
-					cSvc = strings.TrimSpace(parts[5])
+				if len(fields) >= 5 {
+					cSvc = cleanStateField(fields[4])
 				}
 				if cid != "" {
 					metaByID[cid] = metaRow{
-						configImage:    strings.TrimSpace(parts[2]),
-						imageID:        strings.TrimSpace(parts[3]),
+						configImage:    cleanStateField(fields[1]),
+						imageID:        cleanStateField(fields[2]),
 						composeDir:     cDir,
 						composeService: cSvc,
 					}
@@ -221,27 +265,33 @@ func parseServerDockerStateOutput(raw string) serverDockerState {
 			}
 			continue
 		}
-		if strings.HasPrefix(t, "__DK_IMG__\t") {
-			parts := strings.Split(t, "\t")
-			if len(parts) >= 3 {
-				imgID := strings.TrimSpace(parts[1])
-				created := strings.TrimSpace(parts[2])
+		if fields, ok := splitStateFields(t, "__DK_IMG__"); ok {
+			if len(fields) >= 2 {
+				imgID := cleanStateField(fields[0])
+				created := cleanStateField(fields[1])
 				var digests []string
-				if len(parts) >= 4 && strings.TrimSpace(parts[3]) != "" && strings.TrimSpace(parts[3]) != "null" {
-					_ = json.Unmarshal([]byte(strings.TrimSpace(parts[3])), &digests)
+				if len(fields) >= 3 {
+					if dRaw := cleanStateField(fields[2]); dRaw != "" {
+						_ = json.Unmarshal([]byte(dRaw), &digests)
+					}
+				}
+				var tags []string
+				if len(fields) >= 4 {
+					if tRaw := cleanStateField(fields[3]); tRaw != "" {
+						_ = json.Unmarshal([]byte(tRaw), &tags)
+					}
 				}
 				if imgID != "" {
-					imgByID[imgID] = imgRow{created: created, repoDigests: digests}
+					imgByID[imgID] = imgRow{created: created, repoDigests: digests, repoTags: tags}
 				}
 			}
 			continue
 		}
-		if strings.HasPrefix(t, "__DK_TAG__\t") {
-			parts := strings.Split(t, "\t")
-			if len(parts) >= 4 {
-				ref := strings.TrimSpace(parts[1])
-				tid := strings.TrimSpace(parts[2])
-				created := strings.TrimSpace(parts[3])
+		if fields, ok := splitStateFields(t, "__DK_TAG__"); ok {
+			if len(fields) >= 3 {
+				ref := cleanStateField(fields[0])
+				tid := cleanStateField(fields[1])
+				created := cleanStateField(fields[2])
 				if ref != "" && tid != "" {
 					ts := localTagState{imageID: tid, created: created}
 					st.tagsByRef[ref] = ts
@@ -259,7 +309,7 @@ func parseServerDockerStateOutput(raw string) serverDockerState {
 			running:     pr.running,
 		}
 		if m, ok := metaByID[pr.id]; ok {
-			if m.configImage != "" && (isRawImageRef(c.configImage) || c.configImage == "") {
+			if m.configImage != "" && !isRawImageRef(m.configImage) && (isRawImageRef(c.configImage) || c.configImage == "") {
 				c.configImage = m.configImage
 			}
 			c.imageID = m.imageID
@@ -269,6 +319,11 @@ func parseServerDockerStateOutput(raw string) serverDockerState {
 		if im, ok := imgByID[c.imageID]; ok {
 			c.imageCreated = im.created
 			c.repoDigests = im.repoDigests
+			if isRawImageRef(c.configImage) || c.configImage == "" {
+				if fb := fallbackStateImage(im.repoTags, im.repoDigests); fb != "" {
+					c.configImage = fb
+				}
+			}
 		}
 		st.containers = append(st.containers, c)
 	}
@@ -399,6 +454,8 @@ func CheckServerDockerUpdates(
 					item.HasUpdate = true
 				}
 			}
+		} else if isRawImageRef(c.configImage) || strings.TrimSpace(c.configImage) == "" {
+			item.CheckError = "无镜像标签"
 		}
 		if localTagNewer {
 			item.HasUpdate = true

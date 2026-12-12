@@ -155,11 +155,30 @@ func TestInspectServerDockerStateScriptSafetyAndPartialExit(t *testing.T) {
 	for _, want := range []string{
 		"while IFS= read -r",
 		"{{with .Config.Labels}}",
+		"printf '__DK_META__|%s\\n'",
+		"printf '__DK_IMG__|%s\\n'",
 		"if [ -n \"$_tval\" ]; then",
 		"\nexit 0",
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("expected inspect script to contain %q, got:\n%s", want, script)
 		}
+	}
+
+	// Verify pipe-delimited RepoTags/RepoDigests fallback and CheckError on unresolved raw sha256 image
+	pipeRaw := strings.Join([]string{
+		"__DK_AVAIL=1__",
+		"__DK_INFO__|linux|x86_64|",
+		"__DK_PS__|aaa111222333|solo-raw|sha256:999999999999|running",
+		"__DK_META__|aaa111222333|sha256:999999999999|sha256:999999999999||",
+		`__DK_IMG__|sha256:999999999999|2026-11-01T00:00:00Z|[]|[]`,
+	}, "\n")
+	rawSSH := &mockDockerStateSSH{stateRaw: pipeRaw}
+	sum, err := CheckServerDockerUpdates(context.Background(), rawSSH, "s1", "srv1", models.ProxyConfig{Type: models.ProxyNone})
+	if err != nil {
+		t.Fatalf("CheckServerDockerUpdates failed: %v", err)
+	}
+	if sum.TotalChecked != 1 || sum.Items[0].CheckError == "" || sum.Items[0].HasUpdate {
+		t.Fatalf("expected CheckError for unresolvable raw sha256 image, got %+v", sum.Items[0])
 	}
 }
