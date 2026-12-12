@@ -1,6 +1,6 @@
 import type {
   AppSettings, BatchExecRequest, BatchExecResult, BuiltinTemplate, CommandRecord, CommandShortcut,
-  CompletionItem, ComposeUpdatePrompt, DiagnosticSummary, DockerAction, HostMetrics, KeyDeployResult,
+  CompletionItem, ComposeUpdatePrompt, DiagnosticSummary, DockerAction, DockerUpdateSummary, HostMetrics, KeyDeployResult,
   OpsSection, OpsSnapshot, PresetLoadResult, ProxyConfig, ProxyDownloadRequest, ProxyDownloadResult,
   ProxyTestResult, RemoteProxyStatus, ServerLatencyResult,
   ServerSaveRequest, ServerView, SessionInfo, SetipComboPreset, SetipInspectResult,
@@ -137,6 +137,8 @@ export const api = {
     callGo<void>('ComposeRunUpdate', sessionId, dir, mode, images),
   dockerProxyPullImage: (sessionId: string, image: string) =>
     callGo<void>('DockerProxyPullImage', sessionId, image),
+  checkDockerContainersUpdates: (sessionId: string) =>
+    callGo<DockerUpdateSummary>('CheckDockerContainersUpdates', sessionId),
   sessionProxyGetStatus: (sessionId: string) =>
     callGo<RemoteProxyStatus>('SessionProxyGetStatus', sessionId),
   sessionProxySetEnabled: (sessionId: string, enabled: boolean, injectEnv = true) =>

@@ -14,6 +14,7 @@ import {
   type CompletionBadgeCategory,
 } from './autocomplete'
 import { formatComposePromptSummary, formatSetipSyncPromptLabel } from './useSessionPrompts'
+import { formatDockerDate, formatDockerImageName } from '../ops/dockerFormat'
 
 interface Props {
   suggestions: CompletionItem[]
@@ -213,6 +214,10 @@ export const AutocompletePopup: React.FC<Props> = ({
   // 3) Compose Folder Update Bar right in the Smart Autocomplete slot when idle inside compose folder
   if (composePrompt && composePrompt.images.length > 0) {
     const { primaryImage, extraCount } = formatComposePromptSummary(composePrompt)
+    const firstImg = composePrompt.images[0]
+    const localDate = formatDockerDate(firstImg?.localCreated)
+    const remoteDate = formatDockerDate(firstImg?.remoteCreated)
+    const dateRange = localDate && remoteDate ? `${localDate} → ${remoteDate}` : remoteDate ? `最新 ${remoteDate}` : ''
     return (
       <div
         data-testid="compose-update-bar"
@@ -221,8 +226,11 @@ export const AutocompletePopup: React.FC<Props> = ({
         <span className="text-cyan-300 font-medium shrink-0">检测到新版本</span>
         <span className="text-ag-subtle">·</span>
         <span className="font-mono text-ag-text truncate max-w-[200px]" title={primaryImage}>
-          {primaryImage}
+          {formatDockerImageName(primaryImage)}
         </span>
+        {dateRange && (
+          <span className="text-[11px] font-mono text-ag-subtle shrink-0">{dateRange}</span>
+        )}
         {extraCount > 0 && (
           <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 text-[10px] font-mono shrink-0">
             +{extraCount}

@@ -6,6 +6,7 @@ import { ModalShell } from '../../shared/ModalShell'
 import { useActionDialogs } from '../../shared/hooks/useActionDialogs'
 import { SetipPanel } from './SetipPanel'
 import { ProxyAccelPanel } from './ProxyAccelPanel'
+import { formatDockerImageName, formatDockerVersionDiff } from './dockerFormat'
 import { formatPortProcess, isContainerRunning, useOpsSlice, type OpsTab } from './useOpsSlice'
 
 interface Props {
@@ -25,11 +26,15 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, initialTab = 'p
     busyKey,
     logModal,
     logsLoading,
+    dockerUpdates,
+    checkingUpdates,
     closeLogs,
     refresh,
+    checkDockerUpdates,
     killProcess,
     runDockerAction,
     runDockerProxyPull,
+    runUpdateAllDockerImages,
     openLogs,
     refreshLogs,
     copyLogs,
@@ -105,6 +110,18 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, initialTab = 'p
         (c.ports || '').toLowerCase().includes(q)
     )
   }, [snapshot.containers, q])
+
+  const updateByContainerId = useMemo(() => {
+    const map = new Map<string, (NonNullable<typeof dockerUpdates>['items'])[number]>()
+    for (const item of dockerUpdates?.items || []) {
+      if (item.containerId) map.set(item.containerId, item)
+    }
+    return map
+  }, [dockerUpdates])
+
+  const outdatedContainerCount = useMemo(() => {
+    return (dockerUpdates?.items || []).filter((it) => it.hasUpdate || it.localTagNewer).length
+  }, [dockerUpdates])
 
   const tabs: { id: OpsTab; label: string; count?: number }[] = [
     { id: 'ports', label: '端口', count: snapshot.ports.length },
@@ -324,30 +341,123 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, initialTab = 'p
                     </button>
                   </div>
 
+                  {/* Docker Image Update Summary Bar */}
+                  <div className="rounded-xl bg-ag-input/80 border border-ag-border px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {checkingUpdates ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-300 shrink-0" />
+                          <span className="text-ag-muted truncate">正在检查镜像版本...</span>
+                        </>
+                      ) : dockerUpdates && dockerUpdates.totalChecked > 0 ? (
+                        outdatedContainerCount > 0 ? (
+                          <>
+                            <span className="w-2 h-2 rounded-full bg-amber-400 shrink-0" />
+                            <span className="text-ag-text font-medium truncate">
+                              发现 {outdatedContainerCount} 个容器可更新
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
+                            <span className="text-ag-text font-medium truncate">
+                              全部镜像已是最新（{dockerUpdates.totalChecked} 个容器）
+                            </span>
+                          </>
+                        )
+                      ) : (
+                        <span className="text-ag-subtle truncate">镜像版本检查</span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {outdatedContainerCount > 0 && (
+                        <button
+                          type="button"
+                          disabled={Boolean(busyKey) || checkingUpdates}
+                          onClick={() => void runUpdateAllDockerImages()}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-xs font-medium transition disabled:opacity-45"
+                        >
+                          {busyKey === 'pull:all' ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Download className="w-3 h-3" />
+                          )}
+                          更新全部
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={checkingUpdates || Boolean(busyKey)}
+                        onClick={() => void checkDockerUpdates(true)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-ag-elevated hover:bg-ag-hover border border-ag-border text-ag-text text-xs transition disabled:opacity-45"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${checkingUpdates ? 'animate-spin' : ''}`} />
+                        {dockerUpdates ? '重新检查' : '检查更新'}
+                      </button>
+                    </div>
+                  </div>
+
                   {filteredContainers.length === 0 ? (
                     <div className="py-10 text-center text-xs text-ag-subtle">暂无容器</div>
                   ) : (
                     <div className="space-y-2">
                       {filteredContainers.map((c) => {
                         const running = isContainerRunning(c)
-                        const isPulling = busyKey === `pull:${c.id}`
+                        const isPulling = busyKey === `pull:${c.id}` || busyKey === 'pull:all'
                         const isBusy = busyKey === `docker:${c.id}` || isPulling
+                        const upd = updateByContainerId.get(c.id)
+                        const displayImage = formatDockerImageName(c.image)
+                        const diff = formatDockerVersionDiff({
+                          imageStale: c.imageStale,
+                          localCreated: upd?.localCreated || c.imageCreated,
+                          remoteCreated: upd?.remoteCreated,
+                          hasUpdate: upd?.hasUpdate,
+                          localTagNewer: upd?.localTagNewer,
+                          checkError: upd?.checkError,
+                          checked: Boolean(upd),
+                        })
+                        const badgeCls =
+                          diff.tone === 'amber'
+                            ? 'bg-amber-500/15 border-amber-500/35 text-amber-300'
+                            : diff.tone === 'cyan'
+                              ? 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300'
+                              : diff.tone === 'emerald'
+                                ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                                : 'bg-ag-elevated border-ag-border text-ag-subtle'
                         return (
                           <div
                             key={c.id}
                             className="rounded-xl bg-ag-input border border-ag-border px-3.5 py-2.5 flex items-center justify-between gap-3"
                           >
                             <div className="min-w-0 flex-1 space-y-1">
-                              <div className="flex items-center gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
                                 <span
                                   className={`w-2 h-2 rounded-full shrink-0 ${
                                     running ? 'bg-emerald-400' : 'bg-ag-subtle'
                                   }`}
                                 />
-                                <span className="text-xs font-semibold text-ag-text truncate">{c.name}</span>
-                                <span className="text-[11px] font-mono text-ag-muted truncate">{c.image}</span>
+                                <span
+                                  className="text-xs font-semibold text-ag-text shrink-0 max-w-[160px] truncate"
+                                  title={c.name}
+                                >
+                                  {c.name}
+                                </span>
+                                <span
+                                  className="text-[11px] font-mono text-ag-muted min-w-0 truncate"
+                                  title={c.image}
+                                >
+                                  {displayImage}
+                                </span>
+                                {diff.label && (
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded border text-[10px] font-medium shrink-0 ${badgeCls}`}
+                                  >
+                                    {diff.label}
+                                  </span>
+                                )}
                               </div>
                               <div className="flex items-center gap-3 text-[11px] text-ag-subtle font-mono truncate">
+                                {diff.detail && <span className="shrink-0">{diff.detail}</span>}
                                 <span>状态: {c.status || c.state}</span>
                                 {c.ports && <span className="truncate">端口: {c.ports}</span>}
                               </div>

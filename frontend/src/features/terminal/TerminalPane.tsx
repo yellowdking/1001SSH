@@ -10,6 +10,7 @@ import { copyToClipboard, errMsg, readFromClipboard } from '../../shared/utils/e
 import { TerminalToolbar } from './TerminalToolbar'
 import { TerminalSearchBar } from './TerminalSearchBar'
 import { AutocompletePopup } from './AutocompletePopup'
+import { DockerUpdatePopup } from './DockerUpdatePopup'
 import { MonitorBar } from './MonitorBar'
 
 const PasteGuardModal = lazy(() => import('./PasteGuardModal').then((m) => ({ default: m.PasteGuardModal })))
@@ -29,6 +30,7 @@ interface TerminalPaneProps {
   onReconnect: (serverId: string) => void
   onOpenTunnels?: (serverId: string) => void
   onOpenOps?: () => void
+  onOpenDockerOps?: () => void
   onOpenSetip?: () => void
   onToast?: (msg: string, type?: 'info' | 'error') => void
   getBroadcastSessionIds?: () => string[]
@@ -42,7 +44,7 @@ interface PendingPaste {
 
 export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
   session, tmuxAutoAttach = false, active, settings, showSftp, rightDrawer, broadcastCount = 0, runningTunnelCount = 0,
-  onToggleSftp, onToggleRightDrawer, onToggleAutocomplete, onReconnect, onOpenTunnels, onOpenOps, onOpenSetip, onToast, getBroadcastSessionIds, onRegisterTerminal,
+  onToggleSftp, onToggleRightDrawer, onToggleAutocomplete, onReconnect, onOpenTunnels, onOpenOps, onOpenDockerOps, onOpenSetip, onToast, getBroadcastSessionIds, onRegisterTerminal,
 }) => {
   const inputLineRef = useRef('')
   const focusTermRef = useRef<() => void>(() => {})
@@ -295,6 +297,14 @@ export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
           setipSyncing={prompts.setipSyncing}
           onSyncSetipLists={() => void prompts.syncAndPushSetipLists()}
           onDismissSetipPrompt={prompts.dismissSetipPrompt}
+        />
+        <DockerUpdatePopup
+          summary={prompts.dockerUpdate}
+          updatingImage={prompts.dockerUpdatingImage}
+          offsetTop={Boolean(prompts.activeComposePrompt || prompts.setipPrompt)}
+          onUpdateImage={(img) => void prompts.updateDockerImage(img)}
+          onOpenContainers={onOpenDockerOps}
+          onDismiss={prompts.dismissDockerUpdate}
         />
       </div>
       <MonitorBar sessionId={session.sessionId} status={session.status} active={active} enabled={settings.monitorBarEnabled} onOpenOps={onOpenOps} />

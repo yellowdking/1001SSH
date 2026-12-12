@@ -18,8 +18,8 @@ func TestV221EngineLockDiagWipeVaultSecurityInfoSessionCWDAndCancelTransfer(t *t
 	if raw := eng.InitSimple(dataDir, tempDir, "", "", keyHex, ""); !strings.Contains(raw, `"ok":true`) {
 		t.Fatalf("Init failed: %s", raw)
 	}
-	if gotVer := eng.getAppVersion(); gotVer != "2.7.1" {
-		t.Fatalf("expected defaultAppVersion 2.7.1, got %q", gotVer)
+	if gotVer := eng.getAppVersion(); gotVer != "2.7.2" {
+		t.Fatalf("expected defaultAppVersion 2.7.2, got %q", gotVer)
 	}
 
 	// Create 1 server + 1 tunnel -> verify getVaultSecurityInfo & getSyncOverview report accurate counts

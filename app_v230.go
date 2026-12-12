@@ -93,6 +93,24 @@ func (a *App) onSessionConnectedHook(sessionID, serverID string) {
 	if err != nil {
 		return
 	}
+	go func() {
+		checkCtx, cancel := context.WithTimeout(bgCtx, 25*time.Second)
+		defer cancel()
+		summary, sErr := dockerproxy.CheckServerDockerUpdates(
+			checkCtx,
+			sshMgr,
+			sessionID,
+			serverID,
+			store.GetSettings().EffectiveAppProxy(),
+		)
+		a.mu.RLock()
+		closing := a.closing
+		a.mu.RUnlock()
+		if sErr == nil && checkCtx.Err() == nil && !closing && !store.IsLocked() && summary.DockerAvailable && summary.TotalChecked > 0 {
+			a.emitEvent("docker:update-summary", summary)
+		}
+	}()
+
 	cfg, ok := store.GetSetipConfig(serverID)
 	if !ok || cfg.Mode != models.SetipModeLocal {
 		return
@@ -560,13 +578,34 @@ func (a *App) ComposeRunUpdate(sessionID, dir, mode string, images []string) err
 	return nil
 }
 
+func (a *App) CheckDockerContainersUpdates(sessionID string) (models.DockerUpdateSummary, error) {
+	store, sshMgr, _, err := a.unlockedDeps()
+	if err != nil {
+		return models.DockerUpdateSummary{}, err
+	}
+	sid := strings.TrimSpace(sessionID)
+	srvID := ""
+	if sid != "" {
+		srvID = sshMgr.GetSessionServerID(sid)
+	}
+	checkCtx, cancel := context.WithTimeout(a.bgContext(), 25*time.Second)
+	defer cancel()
+	return dockerproxy.CheckServerDockerUpdates(
+		checkCtx,
+		sshMgr,
+		sid,
+		srvID,
+		store.GetSettings().EffectiveAppProxy(),
+	)
+}
+
 func (a *App) DockerProxyPullImage(sessionID, image string) error {
 	store, sshMgr, _, err := a.unlockedDeps()
 	if err != nil {
 		return err
 	}
 	sid := strings.TrimSpace(sessionID)
-	err = dockerproxy.PullAndLoadImageViaProxy(
+	res, err := dockerproxy.UpdateImageAndContainersViaProxy(
 		a.bgContext(),
 		sshMgr,
 		sid,
@@ -597,13 +636,17 @@ func (a *App) DockerProxyPullImage(sessionID, image string) error {
 		})
 		return err
 	}
+	doneMsg := res.Message
+	if strings.TrimSpace(doneMsg) == "" {
+		doneMsg = "镜像已导入"
+	}
 	a.emitEvent("compose:update-progress", models.ComposeUpdateProgressEvent{
 		SessionID: sid,
 		Dir:       "",
 		Mode:      "proxy",
 		Stage:     "done",
 		Percent:   100,
-		Message:   "镜像已导入",
+		Message:   doneMsg,
 		Done:      true,
 	})
 	return nil

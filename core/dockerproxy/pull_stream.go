@@ -520,6 +520,10 @@ func RunComposeUpdate(
 	qDir := shellQuote(cleanDir)
 
 	if mode == "direct" {
+		targetImages := deduplicateStrings(images)
+		if len(targetImages) == 0 {
+			targetImages, _ = discoverComposeImagesInDir(ctx, exec, sessionID, cleanDir)
+		}
 		emit("pull", 15, "正在拉取更新...", false, "")
 		directCmd := fmt.Sprintf(
 			`cd %s && if docker compose version >/dev/null 2>&1; then docker compose pull && docker compose up -d; elif command -v docker-compose >/dev/null 2>&1; then docker-compose pull && docker-compose up -d; elif command -v sudo >/dev/null 2>&1; then if sudo -n docker compose version >/dev/null 2>&1; then sudo -n sh -c 'cd %s && docker compose pull && docker compose up -d'; else sudo -n sh -c 'cd %s && docker-compose pull && docker-compose up -d'; fi; else echo "未检测到 docker compose" >&2; exit 1; fi`,
@@ -532,6 +536,13 @@ func RunComposeUpdate(
 			}
 			emit("error", 0, "更新失败", true, errMsg)
 			return fmt.Errorf("更新失败: %s", errMsg)
+		}
+		if len(targetImages) > 0 {
+			emit("restart", 96, "同步更新同镜像容器...", false, "")
+			if _, _, recErr := RecreateContainersForImages(ctx, exec, sessionID, targetImages, cleanDir); recErr != nil {
+				emit("error", 0, "同步容器失败", true, recErr.Error())
+				return recErr
+			}
 		}
 		emit("done", 100, "更新完成", true, "")
 		return nil
@@ -604,6 +615,12 @@ func RunComposeUpdate(
 		}
 		emit("error", 0, "重启容器失败", true, errMsg)
 		return fmt.Errorf("重启容器失败: %s", errMsg)
+	}
+
+	emit("restart", 97, "同步更新同镜像容器...", false, "")
+	if _, _, recErr := RecreateContainersForImages(ctx, exec, sessionID, targetImages, cleanDir); recErr != nil {
+		emit("error", 0, "同步容器失败", true, recErr.Error())
+		return recErr
 	}
 
 	emit("done", 100, "更新完成", true, "")

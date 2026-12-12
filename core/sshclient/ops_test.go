@@ -138,6 +138,27 @@ func TestOpsParsersTableDrivenCrossDistro(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("docker_meta_sha256_restore_and_stale", func(t *testing.T) {
+		raw := strings.Join([]string{
+			"__DOCKER_AVAILABLE=1__",
+			"abcdef0123456789abcdef0123456789\tnpm\tsha256:6b906b29aee05da90feb85cd2bb1e4473df2d6b4498fd8a23111111111111111\trunning\tUp 8 minutes\t0.0.0.0:80->80/tcp",
+			"__DOCKER_META__\tabcdef0123456789abcdef0123456789\tjc21/nginx-proxy-manager:latest\tsha256:6b906b29aee05da90feb85cd2bb1e4473df2d6b4498fd8a23111111111111111\t/opt/npm\tapp",
+			`__DOCKER_IMG__	sha256:6b906b29aee05da90feb85cd2bb1e4473df2d6b4498fd8a23111111111111111	2026-10-15T08:00:00Z	["jc21/nginx-proxy-manager@sha256:old123"]`,
+			"__DOCKER_TAG__\tjc21/nginx-proxy-manager:latest\tsha256:new999\t2026-12-10T12:00:00Z",
+		}, "\n")
+		containers, avail := parseDockerLines(raw)
+		if !avail || len(containers) != 1 {
+			t.Fatalf("expected 1 container with avail=true, got avail=%v len=%d", avail, len(containers))
+		}
+		c := containers[0]
+		if c.Image != "jc21/nginx-proxy-manager:latest" {
+			t.Fatalf("expected Config.Image restored from sha256, got %q", c.Image)
+		}
+		if c.ImageCreated != "2026-10-15T08:00:00Z" || c.ComposeDir != "/opt/npm" || c.ComposeService != "app" || !c.ImageStale {
+			t.Fatalf("unexpected container metadata: %+v", c)
+		}
+	})
 }
 
 func TestBuildOpsInspectCommandCrossDistroFallbacks(t *testing.T) {

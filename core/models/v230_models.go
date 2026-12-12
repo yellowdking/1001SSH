@@ -138,11 +138,13 @@ type SetipSyncPromptEvent struct {
 // Compose Folder Update Watcher & Proxy Docker Update Models
 
 type ComposeImageUpdateItem struct {
-	Service      string `json:"service"`
-	Image        string `json:"image"`
-	LocalDigest  string `json:"localDigest,omitempty"`
-	RemoteDigest string `json:"remoteDigest,omitempty"`
-	HasUpdate    bool   `json:"hasUpdate"`
+	Service       string `json:"service"`
+	Image         string `json:"image"`
+	LocalDigest   string `json:"localDigest,omitempty"`
+	RemoteDigest  string `json:"remoteDigest,omitempty"`
+	LocalCreated  string `json:"localCreated,omitempty"`
+	RemoteCreated string `json:"remoteCreated,omitempty"`
+	HasUpdate     bool   `json:"hasUpdate"`
 }
 
 type ComposeUpdatePrompt struct {

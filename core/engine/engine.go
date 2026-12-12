@@ -27,7 +27,7 @@ import (
 
 const (
 	iosMemoryLimitBytes = 256 << 20 // 256 MiB
-	defaultAppVersion   = "2.7.1"
+	defaultAppVersion   = "2.7.2"
 	composeCheckTTL     = 3 * time.Minute
 )
 
@@ -484,6 +484,21 @@ func (e *Engine) onSessionConnectedHook(sessionID, serverID string) {
 	if err != nil {
 		return
 	}
+	go func() {
+		checkCtx, cancel := context.WithTimeout(bgCtx, 25*time.Second)
+		defer cancel()
+		summary, sErr := dockerproxy.CheckServerDockerUpdates(
+			checkCtx,
+			sshMgr,
+			sessionID,
+			serverID,
+			store.GetSettings().EffectiveAppProxy(),
+		)
+		if sErr == nil && checkCtx.Err() == nil && !store.IsLocked() && summary.DockerAvailable && summary.TotalChecked > 0 {
+			e.events.push("docker:update-summary", summary)
+		}
+	}()
+
 	cfg, ok := store.GetSetipConfig(serverID)
 	if !ok || cfg.Mode != models.SetipModeLocal {
 		return

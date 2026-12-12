@@ -34,6 +34,7 @@ type CoreEventEnvelope struct {
 	SetipPrompt     *models.SetipSyncPromptEvent       `json:"setipPrompt,omitempty"`
 	ComposePrompt   *models.ComposeUpdatePrompt        `json:"composePrompt,omitempty"`
 	ComposeProgress *models.ComposeUpdateProgressEvent `json:"composeProgress,omitempty"`
+	DockerUpdate    *models.DockerUpdateSummary        `json:"dockerUpdate,omitempty"`
 	RemoteProxy     *models.RemoteProxyStatus          `json:"remoteProxy,omitempty"`
 	ProxyDownload   *models.ProxyDownloadProgressEvent `json:"proxyDownload,omitempty"`
 	Data            any                                `json:"data,omitempty"`
@@ -202,6 +203,25 @@ func (q *eventQueue) push(eventType string, payload any) {
 			env.Dir = cp.Dir
 			env.Path = cp.Dir
 			env.ComposeProgress = &cp
+			env.Data = cp
+		}
+	case models.DockerUpdateSummary:
+		cp := v
+		env.SessionID = cp.SessionID
+		if cp.ServerID != "" {
+			srvID := cp.ServerID
+			env.ServerID = &srvID
+		}
+		env.DockerUpdate = &cp
+	case *models.DockerUpdateSummary:
+		if v != nil {
+			cp := *v
+			env.SessionID = cp.SessionID
+			if cp.ServerID != "" {
+				srvID := cp.ServerID
+				env.ServerID = &srvID
+			}
+			env.DockerUpdate = &cp
 			env.Data = cp
 		}
 	case models.RemoteProxyStatus:

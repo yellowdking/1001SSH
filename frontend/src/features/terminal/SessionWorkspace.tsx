@@ -63,6 +63,7 @@ export const SessionWorkspace: React.FC<SessionWorkspaceProps> = React.memo(({
 
   const handleToggleSftp = useCallback(() => onToggleSftp(session.sessionId), [onToggleSftp, session.sessionId])
   const handleOpenOps = useCallback(() => onOpenOps(session.sessionId, 'ports'), [onOpenOps, session.sessionId])
+  const handleOpenDockerOps = useCallback(() => onOpenOps(session.sessionId, 'containers'), [onOpenOps, session.sessionId])
   const handleOpenSetip = useCallback(() => onOpenOps(session.sessionId, 'setip'), [onOpenOps, session.sessionId])
   const handleCdInTerminal = useCallback(
     (d: string) => {
@@ -95,6 +96,7 @@ export const SessionWorkspace: React.FC<SessionWorkspaceProps> = React.memo(({
         onReconnect={onReconnect}
         onOpenTunnels={onOpenTunnels}
         onOpenOps={handleOpenOps}
+        onOpenDockerOps={handleOpenDockerOps}
         onOpenSetip={handleOpenSetip}
         onToast={onToast}
         getBroadcastSessionIds={getBroadcastSessionIds}

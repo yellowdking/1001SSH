@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   ComposeUpdateProgressEvent,
   ComposeUpdatePrompt,
+  DockerUpdateSummary,
   SetipSyncPromptEvent,
 } from '../../types'
 import { api } from '../../wailsApi'
@@ -90,6 +91,7 @@ export function useSessionPrompts({
 
   const mountedRef = useRef(true)
   const clearProgressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const lastPullMessageRef = useRef('')
   const toastRef = useRef(onToast)
   toastRef.current = onToast
 
@@ -174,6 +176,8 @@ export function useSessionPrompts({
       if (ev.done) {
         if (ev.error) {
           toastRef.current?.(ev.error, 'error')
+        } else if (ev.message) {
+          lastPullMessageRef.current = ev.message
         }
         setComposeProgress(ev)
         clearProgressTimerRef.current = setTimeout(() => {
@@ -205,6 +209,46 @@ export function useSessionPrompts({
       unsubSetip()
     }
   }, [sessionId, homeDir])
+
+  const [dockerUpdate, setDockerUpdate] = useState<DockerUpdateSummary | null>(null)
+  const [dockerUpdatingImage, setDockerUpdatingImage] = useState('')
+  const dockerDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    setDockerUpdate(null)
+    setDockerUpdatingImage('')
+    if (dockerDismissTimerRef.current) {
+      clearTimeout(dockerDismissTimerRef.current)
+      dockerDismissTimerRef.current = null
+    }
+    if (!sessionId) return
+
+    const unsubDocker = api.onEvent<DockerUpdateSummary>('docker:update-summary', (ev) => {
+      if (!ev || ev.sessionId !== sessionId) return
+      if (dockerDismissTimerRef.current) {
+        clearTimeout(dockerDismissTimerRef.current)
+        dockerDismissTimerRef.current = null
+      }
+      setDockerUpdate(ev)
+      const outdated = (ev.items || []).some((it) => it.hasUpdate || it.localTagNewer)
+      if (ev.updatableCount === 0 && !outdated) {
+        dockerDismissTimerRef.current = setTimeout(() => {
+          dockerDismissTimerRef.current = null
+          if (mountedRef.current) {
+            setDockerUpdate(null)
+          }
+        }, 6000)
+      }
+    })
+
+    return () => {
+      unsubDocker()
+      if (dockerDismissTimerRef.current) {
+        clearTimeout(dockerDismissTimerRef.current)
+        dockerDismissTimerRef.current = null
+      }
+    }
+  }, [sessionId])
 
   const activeComposePrompt = useMemo(
     () => (shouldShowComposePrompt(composePrompt, sessionId, currentCwd, dismissedDirs) ? composePrompt : null),
@@ -275,15 +319,61 @@ export function useSessionPrompts({
     }
   }, [sessionId, serverId, setipSyncing])
 
+  const dismissDockerUpdate = useCallback(() => {
+    if (dockerDismissTimerRef.current) {
+      clearTimeout(dockerDismissTimerRef.current)
+      dockerDismissTimerRef.current = null
+    }
+    setDockerUpdate(null)
+  }, [])
+
+  const updateDockerImage = useCallback(
+    async (image: string) => {
+      const cleanImg = image.trim()
+      if (!sessionId || !cleanImg || dockerUpdatingImage) return
+      setDockerUpdatingImage(cleanImg)
+      lastPullMessageRef.current = ''
+      try {
+        await api.dockerProxyPullImage(sessionId, cleanImg)
+        const nextSummary = await api.checkDockerContainersUpdates(sessionId)
+        if (mountedRef.current) {
+          setDockerUpdate(nextSummary)
+          toastRef.current?.(lastPullMessageRef.current || '镜像已更新')
+          const outdated = (nextSummary?.items || []).some((it) => it.hasUpdate || it.localTagNewer)
+          if (nextSummary && nextSummary.dockerAvailable && nextSummary.totalChecked > 0 && nextSummary.updatableCount === 0 && !outdated) {
+            if (dockerDismissTimerRef.current) clearTimeout(dockerDismissTimerRef.current)
+            dockerDismissTimerRef.current = setTimeout(() => {
+              dockerDismissTimerRef.current = null
+              if (mountedRef.current) setDockerUpdate(null)
+            }, 6000)
+          }
+        }
+      } catch (err) {
+        if (mountedRef.current) {
+          toastRef.current?.(errMsg(err), 'error')
+        }
+      } finally {
+        if (mountedRef.current) {
+          setDockerUpdatingImage('')
+        }
+      }
+    },
+    [sessionId, dockerUpdatingImage]
+  )
+
   return {
     currentCwd,
     activeComposePrompt,
     composeProgress,
     setipPrompt,
     setipSyncing,
+    dockerUpdate,
+    dockerUpdatingImage,
     dismissComposePrompt,
     runComposeUpdate,
     dismissSetipPrompt,
     syncAndPushSetipLists,
+    dismissDockerUpdate,
+    updateDockerImage,
   }
 }

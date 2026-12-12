@@ -2,6 +2,7 @@ package sshclient
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -84,7 +85,32 @@ func buildOpsInspectCommand(section string) (string, error) {
 	if sec == "all" || sec == "docker" {
 		parts = append(parts,
 			fmt.Sprintf("echo '%s'", opsSectionDockMark),
-			"if command -v docker >/dev/null 2>&1 && _dout=$(docker ps -a --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Ports}}' 2>/dev/null); then echo '__DOCKER_AVAILABLE=1__'; [ -n \"$_dout\" ] && printf '%s\\n' \"$_dout\"; else echo '__DOCKER_AVAILABLE=0__'; fi",
+			`_dk() { if docker "$@" 2>/dev/null; then return 0; fi; if command -v sudo >/dev/null 2>&1; then sudo -n docker "$@" 2>/dev/null && return 0; fi; return 1; }
+if command -v docker >/dev/null 2>&1 && _dout=$(docker ps -a --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Ports}}' 2>/dev/null || (command -v sudo >/dev/null 2>&1 && sudo -n docker ps -a --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Ports}}' 2>/dev/null)); then
+  echo '__DOCKER_AVAILABLE=1__'
+  if [ -n "$_dout" ]; then
+    printf '%s\n' "$_dout"
+    _cids=$(printf '%s\n' "$_dout" | cut -f1)
+    _meta=$(_dk inspect --format '{{.Id}}\t{{.Config.Image}}\t{{.Image}}\t{{index .Config.Labels "com.docker.compose.project.working_dir"}}\t{{index .Config.Labels "com.docker.compose.service"}}' $_cids || true)
+    if [ -n "$_meta" ]; then
+      printf '%s\n' "$_meta" | sed 's/^/__DOCKER_META__\t/'
+      _imgids=$(printf '%s\n' "$_meta" | cut -f3 | grep -v '^$' | sort -u)
+      if [ -n "$_imgids" ]; then
+        _imgs=$(_dk image inspect --format '{{.Id}}\t{{.Created}}\t{{json .RepoDigests}}' $_imgids || true)
+        [ -n "$_imgs" ] && printf '%s\n' "$_imgs" | sed 's/^/__DOCKER_IMG__\t/'
+      fi
+      _imgrefs=$(printf '%s\n' "$_meta" | cut -f2 | grep -v '^$' | grep -v '^sha256:' | sort -u)
+      if [ -n "$_imgrefs" ]; then
+        for _ref in $_imgrefs; do
+          _tid=$(_dk image inspect --format '{{.Id}}\t{{.Created}}' "$_ref" || true)
+          [ -n "$_tid" ] && printf '__DOCKER_TAG__\t%s\t%s\n' "$_ref" "$_tid"
+        done
+      fi
+    fi
+  fi
+else
+  echo '__DOCKER_AVAILABLE=0__'
+fi`,
 		)
 	}
 	return strings.Join(parts, "\n"), nil
@@ -362,24 +388,117 @@ func parseProcessLines(raw string) []models.ProcessItem {
 	return out
 }
 
+func isRawDockerImageRef(img string) bool {
+	s := strings.TrimSpace(img)
+	if s == "" {
+		return false
+	}
+	if strings.HasPrefix(s, "sha256:") {
+		return true
+	}
+	if len(s) >= 12 && len(s) <= 64 && !strings.ContainsAny(s, ":/") {
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
 func parseDockerLines(raw string) ([]models.DockerContainerItem, bool) {
+	type containerMeta struct {
+		configImage    string
+		imageID        string
+		composeDir     string
+		composeService string
+	}
+	type imgMeta struct {
+		created     string
+		repoDigests []string
+	}
+	type tagMeta struct {
+		imageID string
+		created string
+	}
+
 	out := make([]models.DockerContainerItem, 0)
+	metaByID := make(map[string]containerMeta)
+	imgByID := make(map[string]imgMeta)
+	tagByRef := make(map[string]tagMeta)
 	available := false
 	explicitUnavailable := false
+
 	for _, line := range strings.Split(raw, "\n") {
 		t := strings.TrimRight(line, "\r")
-		if strings.TrimSpace(t) == "" {
+		trimmed := strings.TrimSpace(t)
+		if trimmed == "" {
 			continue
 		}
-		if strings.TrimSpace(t) == "__DOCKER_AVAILABLE=1__" {
+		if trimmed == "__DOCKER_AVAILABLE=1__" {
 			available = true
 			continue
 		}
-		if strings.TrimSpace(t) == "__DOCKER_AVAILABLE=0__" {
+		if trimmed == "__DOCKER_AVAILABLE=0__" {
 			available = false
 			explicitUnavailable = true
 			continue
 		}
+		if strings.HasPrefix(t, "__DOCKER_META__\t") {
+			parts := strings.Split(t, "\t")
+			if len(parts) >= 4 {
+				cid := strings.TrimSpace(parts[1])
+				if len(cid) > 12 {
+					cid = cid[:12]
+				}
+				var cDir, cSvc string
+				if len(parts) >= 5 {
+					cDir = strings.TrimSpace(parts[4])
+				}
+				if len(parts) >= 6 {
+					cSvc = strings.TrimSpace(parts[5])
+				}
+				if cid != "" {
+					metaByID[cid] = containerMeta{
+						configImage:    strings.TrimSpace(parts[2]),
+						imageID:        strings.TrimSpace(parts[3]),
+						composeDir:     cDir,
+						composeService: cSvc,
+					}
+				}
+			}
+			continue
+		}
+		if strings.HasPrefix(t, "__DOCKER_IMG__\t") {
+			parts := strings.Split(t, "\t")
+			if len(parts) >= 3 {
+				imgID := strings.TrimSpace(parts[1])
+				created := strings.TrimSpace(parts[2])
+				var digests []string
+				if len(parts) >= 4 && strings.TrimSpace(parts[3]) != "" && strings.TrimSpace(parts[3]) != "null" {
+					_ = json.Unmarshal([]byte(strings.TrimSpace(parts[3])), &digests)
+				}
+				if imgID != "" {
+					imgByID[imgID] = imgMeta{created: created, repoDigests: digests}
+				}
+			}
+			continue
+		}
+		if strings.HasPrefix(t, "__DOCKER_TAG__\t") {
+			parts := strings.Split(t, "\t")
+			if len(parts) >= 4 {
+				ref := strings.TrimSpace(parts[1])
+				tid := strings.TrimSpace(parts[2])
+				created := strings.TrimSpace(parts[3])
+				if ref != "" && tid != "" {
+					tagByRef[ref] = tagMeta{imageID: tid, created: created}
+				}
+			}
+			continue
+		}
+
 		parts := strings.Split(t, "\t")
 		if len(parts) < 5 {
 			continue
@@ -406,6 +525,29 @@ func parseDockerLines(raw string) ([]models.DockerContainerItem, bool) {
 			Status: strings.TrimSpace(parts[4]),
 			Ports:  ports,
 		})
+	}
+
+	for i := range out {
+		rawPsImage := out[i].Image
+		psWasRaw := isRawDockerImageRef(rawPsImage)
+		if m, ok := metaByID[out[i].ID]; ok {
+			out[i].ImageID = m.imageID
+			out[i].ComposeDir = m.composeDir
+			out[i].ComposeService = m.composeService
+			if m.configImage != "" && (psWasRaw || out[i].Image == "") {
+				out[i].Image = m.configImage
+			}
+			if psWasRaw {
+				out[i].ImageStale = true
+			}
+		}
+		if im, ok := imgByID[out[i].ImageID]; ok {
+			out[i].ImageCreated = im.created
+			out[i].RepoDigests = im.repoDigests
+		}
+		if tm, ok := tagByRef[out[i].Image]; ok && out[i].ImageID != "" && tm.imageID != "" && tm.imageID != out[i].ImageID {
+			out[i].ImageStale = true
+		}
 	}
 	return out, available
 }

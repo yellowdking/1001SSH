@@ -362,6 +362,45 @@ export interface DockerContainerItem {
   state: string
   status: string
   ports: string
+  imageId?: string
+  imageCreated?: string
+  repoDigests?: string[]
+  composeDir?: string
+  composeService?: string
+  imageStale?: boolean
+}
+
+export interface DockerContainerUpdateStatus {
+  containerId: string
+  containerName: string
+  image: string
+  composeDir?: string
+  composeService?: string
+  localImageId?: string
+  localCreated?: string
+  remoteDigest?: string
+  remoteCreated?: string
+  hasUpdate: boolean
+  localTagNewer?: boolean
+  checkError?: string
+}
+
+export interface DockerUpdateSummary {
+  sessionId: string
+  serverId: string
+  dockerAvailable: boolean
+  totalChecked: number
+  updatableCount: number
+  checkedAt: string
+  items: DockerContainerUpdateStatus[]
+}
+
+export interface DockerProxyUpdateResult {
+  image: string
+  recreatedCount: number
+  standaloneSkipped?: string[]
+  skippedPull?: boolean
+  message: string
 }
 
 export interface OpsSnapshot {
@@ -585,6 +624,8 @@ export interface ComposeImageUpdateItem {
   image: string
   localDigest?: string
   remoteDigest?: string
+  localCreated?: string
+  remoteCreated?: string
   hasUpdate: boolean
 }
 

@@ -125,7 +125,7 @@ func (rc *RegistryClient) doRegistryGET(ctx context.Context, registry, repo, tar
 		if err != nil {
 			return nil, err
 		}
-		req.Header.Set("User-Agent", "1001SSH/2.7.1")
+		req.Header.Set("User-Agent", "1001SSH/2.7.2")
 		if accept != "" {
 			req.Header.Set("Accept", accept)
 		}
@@ -186,7 +186,7 @@ func (rc *RegistryClient) exchangeBearerToken(ctx context.Context, wwwAuth, repo
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("User-Agent", "1001SSH/2.7.1")
+	req.Header.Set("User-Agent", "1001SSH/2.7.2")
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := rc.HTTPClient.Do(req)
@@ -396,6 +396,51 @@ func (rc *RegistryClient) ResolveImage(
 		ConfigSize:     platParsed.Config.Size,
 		Layers:         platParsed.Layers,
 	}, nil
+}
+
+// FetchImageCreated downloads the OCI image config blob (bounded to 1 MiB) and
+// extracts its build timestamp ("created" or last non-empty history[].created).
+func (rc *RegistryClient) FetchImageCreated(ctx context.Context, resolved *ResolvedImage) (string, error) {
+	if resolved == nil || resolved.ConfigDigest == "" {
+		return "", nil
+	}
+	scheme := resolved.Scheme
+	if scheme == "" {
+		scheme = rc.schemeFor(resolved.Registry)
+	}
+	cfgURL := fmt.Sprintf("%s://%s/v2/%s/blobs/%s", scheme, resolved.Registry, resolved.Repo, resolved.ConfigDigest)
+	resp, err := rc.doRegistryGET(ctx, resolved.Registry, resolved.Repo, cfgURL, "application/vnd.oci.image.config.v1+json, application/json")
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return "", fmt.Errorf("获取镜像配置失败: HTTP %d", resp.StatusCode)
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return "", err
+	}
+	var cfg struct {
+		Created string `json:"created"`
+		History []struct {
+			Created string `json:"created"`
+		} `json:"history"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return "", err
+	}
+	if c := strings.TrimSpace(cfg.Created); c != "" {
+		return c, nil
+	}
+	for i := len(cfg.History) - 1; i >= 0; i-- {
+		if c := strings.TrimSpace(cfg.History[i].Created); c != "" {
+			return c, nil
+		}
+	}
+	return "", nil
 }
 
 func (rc *RegistryClient) fetchManifestBytes(ctx context.Context, registry, repo, manifestURL string) ([]byte, string, string, error) {

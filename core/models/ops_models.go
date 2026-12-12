@@ -17,12 +17,51 @@ type ProcessItem struct {
 }
 
 type DockerContainerItem struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Image  string `json:"image"`
-	State  string `json:"state"`
-	Status string `json:"status"`
-	Ports  string `json:"ports"`
+	ID             string   `json:"id"`
+	Name           string   `json:"name"`
+	Image          string   `json:"image"`
+	State          string   `json:"state"`
+	Status         string   `json:"status"`
+	Ports          string   `json:"ports"`
+	ImageID        string   `json:"imageId,omitempty"`
+	ImageCreated   string   `json:"imageCreated,omitempty"`
+	RepoDigests    []string `json:"repoDigests,omitempty"`
+	ComposeDir     string   `json:"composeDir,omitempty"`
+	ComposeService string   `json:"composeService,omitempty"`
+	ImageStale     bool     `json:"imageStale,omitempty"`
+}
+
+type DockerContainerUpdateStatus struct {
+	ContainerID    string `json:"containerId"`
+	ContainerName  string `json:"containerName"`
+	Image          string `json:"image"`
+	ComposeDir     string `json:"composeDir,omitempty"`
+	ComposeService string `json:"composeService,omitempty"`
+	LocalImageID   string `json:"localImageId,omitempty"`
+	LocalCreated   string `json:"localCreated,omitempty"`
+	RemoteDigest   string `json:"remoteDigest,omitempty"`
+	RemoteCreated  string `json:"remoteCreated,omitempty"`
+	HasUpdate      bool   `json:"hasUpdate"`
+	LocalTagNewer  bool   `json:"localTagNewer,omitempty"`
+	CheckError     string `json:"checkError,omitempty"`
+}
+
+type DockerUpdateSummary struct {
+	SessionID       string                        `json:"sessionId"`
+	ServerID        string                        `json:"serverId"`
+	DockerAvailable bool                          `json:"dockerAvailable"`
+	TotalChecked    int                           `json:"totalChecked"`
+	UpdatableCount  int                           `json:"updatableCount"`
+	CheckedAt       string                        `json:"checkedAt"`
+	Items           []DockerContainerUpdateStatus `json:"items"`
+}
+
+type DockerProxyUpdateResult struct {
+	Image             string   `json:"image"`
+	RecreatedCount    int      `json:"recreatedCount"`
+	StandaloneSkipped []string `json:"standaloneSkipped,omitempty"`
+	SkippedPull       bool     `json:"skippedPull,omitempty"`
+	Message           string   `json:"message"`
 }
 
 type OpsSnapshot struct {

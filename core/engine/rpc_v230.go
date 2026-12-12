@@ -423,6 +423,33 @@ func (e *Engine) dispatchV230RPC(method, payloadJSON string) (any, bool, error) 
 		})
 		return true, true, nil
 
+	case "checkDockerUpdates":
+		store, sshMgr, err := e.unlockedDeps()
+		if err != nil {
+			return nil, true, err
+		}
+		var req struct {
+			SessionID string `json:"sessionId"`
+		}
+		if err := decodePayload(payloadJSON, &req); err != nil {
+			return nil, true, err
+		}
+		sid := strings.TrimSpace(req.SessionID)
+		srvID := ""
+		if sid != "" {
+			srvID = sshMgr.GetSessionServerID(sid)
+		}
+		checkCtx, cancel := context.WithTimeout(e.bgContext(), 25*time.Second)
+		defer cancel()
+		summary, err := dockerproxy.CheckServerDockerUpdates(
+			checkCtx,
+			sshMgr,
+			sid,
+			srvID,
+			store.GetSettings().EffectiveAppProxy(),
+		)
+		return summary, true, err
+
 	case "dockerProxyPullImage":
 		store, sshMgr, err := e.unlockedDeps()
 		if err != nil {
@@ -436,7 +463,7 @@ func (e *Engine) dispatchV230RPC(method, payloadJSON string) (any, bool, error) 
 			return nil, true, err
 		}
 		sid := strings.TrimSpace(req.SessionID)
-		err = dockerproxy.PullAndLoadImageViaProxy(
+		res, err := dockerproxy.UpdateImageAndContainersViaProxy(
 			e.bgContext(),
 			sshMgr,
 			sid,
@@ -467,13 +494,17 @@ func (e *Engine) dispatchV230RPC(method, payloadJSON string) (any, bool, error) 
 			})
 			return nil, true, err
 		}
+		doneMsg := res.Message
+		if strings.TrimSpace(doneMsg) == "" {
+			doneMsg = "镜像已导入"
+		}
 		e.events.push("compose:update-progress", models.ComposeUpdateProgressEvent{
 			SessionID: sid,
 			Dir:       "",
 			Mode:      "proxy",
 			Stage:     "done",
 			Percent:   100,
-			Message:   "镜像已导入",
+			Message:   doneMsg,
 			Done:      true,
 		})
 		return true, true, nil

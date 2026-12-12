@@ -47,6 +47,7 @@ func findComposeFileInEntries(entries []models.SFTPFileEntry) string {
 type localDockerImageInspect struct {
 	exists      bool
 	imageID     string
+	created     string
 	repoDigests []string
 }
 
@@ -198,27 +199,54 @@ func CheckComposeDirUpdates(
 		resolvedCache[img] = rem
 	}
 
+	runningBySvc := inspectComposeRunningContainers(ctx, exec, sessionID, cleanDir)
+
 	var updatable []models.ComposeImageUpdateItem
 	for _, si := range svcImages {
 		loc := localMap[si.Image]
 		rem := resolvedCache[si.Image]
-		if !loc.exists || rem == nil {
+		if !loc.exists {
 			continue
 		}
-		matched, localDigest := localMatchesRemote(loc, rem)
+		var remoteDigest, remoteCreated string
+		matched := true
+		if rem != nil {
+			remoteDigest = rem.IndexDigest
+			if remoteDigest == "" {
+				remoteDigest = rem.PlatformDigest
+			}
+			remoteCreated, _ = regClient.FetchImageCreated(ctx, rem)
+			matched, _ = localMatchesRemote(loc, rem)
+		}
+
+		localCreated := loc.created
+		staleContainer := false
+		if rc, ok := runningBySvc[si.Service]; ok && rc.imageID != "" && loc.imageID != "" && rc.imageID != loc.imageID {
+			staleContainer = true
+			matched = false
+			if rc.created != "" {
+				localCreated = rc.created
+			}
+			if remoteCreated == "" {
+				remoteCreated = loc.created
+			}
+		}
+
+		if rem == nil && !staleContainer {
+			continue
+		}
 		if matched {
 			continue
 		}
-		remoteDigest := rem.IndexDigest
-		if remoteDigest == "" {
-			remoteDigest = rem.PlatformDigest
-		}
+		_, localDigest := localMatchesRemote(loc, rem)
 		updatable = append(updatable, models.ComposeImageUpdateItem{
-			Service:      si.Service,
-			Image:        si.Image,
-			LocalDigest:  localDigest,
-			RemoteDigest: remoteDigest,
-			HasUpdate:    true,
+			Service:       si.Service,
+			Image:         si.Image,
+			LocalDigest:   localDigest,
+			RemoteDigest:  remoteDigest,
+			LocalCreated:  localCreated,
+			RemoteCreated: remoteCreated,
+			HasUpdate:     true,
 		})
 	}
 
@@ -308,7 +336,7 @@ func inspectRemoteImagesBatch(
 		qRaw := shellQuote(img)
 		qCanon := shellQuote(canonicalTag)
 		sb.WriteString(fmt.Sprintf(
-			`OUT="$(run_dk image inspect --format '{{.Id}}|{{json .RepoDigests}}' %s || run_dk image inspect --format '{{.Id}}|{{json .RepoDigests}}' %s || true)"`+"\n",
+			`OUT="$(run_dk image inspect --format '{{.Id}}|{{.Created}}|{{json .RepoDigests}}' %s || run_dk image inspect --format '{{.Id}}|{{.Created}}|{{json .RepoDigests}}' %s || true)"`+"\n",
 			qRaw, qCanon,
 		))
 		sb.WriteString(fmt.Sprintf(`printf '__GSSH_IMG_%d__|%%s\n' "$OUT"`+"\n", i))
@@ -337,22 +365,101 @@ func inspectRemoteImagesBatch(
 		if payload == "" {
 			continue
 		}
-		idPart, digestsJSON, hasSep := strings.Cut(payload, "|")
+		idPart, rest, hasSep := strings.Cut(payload, "|")
 		idPart = strings.TrimSpace(idPart)
 		if idPart == "" {
 			continue
 		}
+		var created string
 		var repoDigests []string
-		if hasSep && strings.TrimSpace(digestsJSON) != "" {
-			_ = json.Unmarshal([]byte(strings.TrimSpace(digestsJSON)), &repoDigests)
+		if hasSep {
+			restTrim := strings.TrimSpace(rest)
+			if strings.HasPrefix(restTrim, "[") || restTrim == "null" {
+				// 2-part legacy/mock format: id|[digests]
+				if restTrim != "null" {
+					_ = json.Unmarshal([]byte(restTrim), &repoDigests)
+				}
+			} else if cPart, dPart, hasThird := strings.Cut(restTrim, "|"); hasThird {
+				created = strings.TrimSpace(cPart)
+				dTrim := strings.TrimSpace(dPart)
+				if dTrim != "" && dTrim != "null" {
+					_ = json.Unmarshal([]byte(dTrim), &repoDigests)
+				}
+			}
 		}
 		out[images[idx]] = localDockerImageInspect{
 			exists:      true,
 			imageID:     idPart,
+			created:     created,
 			repoDigests: repoDigests,
 		}
 	}
 	return out, nil
+}
+
+type composeRunningContainer struct {
+	imageID string
+	created string
+}
+
+func inspectComposeRunningContainers(
+	ctx context.Context,
+	exec SessionExecutor,
+	sessionID string,
+	cleanDir string,
+) map[string]composeRunningContainer {
+	bySvc := make(map[string]composeRunningContainer)
+	if exec == nil || strings.TrimSpace(cleanDir) == "" {
+		return bySvc
+	}
+	cmd := fmt.Sprintf(`_dk() { if docker "$@" 2>/dev/null; then return 0; fi; if command -v sudo >/dev/null 2>&1; then sudo -n docker "$@" 2>/dev/null && return 0; fi; return 1; }
+DIR=%s
+_cids=$(_dk ps -aq --filter "label=com.docker.compose.project.working_dir=$DIR" || true)
+[ -z "$_cids" ] && exit 0
+_meta=$(_dk inspect --format '{{index .Config.Labels "com.docker.compose.service"}}\t{{.Image}}\t{{.Config.Image}}' $_cids || true)
+[ -z "$_meta" ] && exit 0
+printf '%%s\n' "$_meta" | sed 's/^/__GSSH_CRUN__\t/'
+_iids=$(printf '%%s\n' "$_meta" | cut -f2 | grep -v '^$' | sort -u)
+if [ -n "$_iids" ]; then
+  _imgs=$(_dk image inspect --format '{{.Id}}\t{{.Created}}' $_iids || true)
+  [ -n "$_imgs" ] && printf '%%s\n' "$_imgs" | sed 's/^/__GSSH_CIMG__\t/'
+fi`, shellQuote(cleanDir))
+
+	raw, err := exec.ExecOnSession(ctx, sessionID, cmd, nil, 10*time.Second)
+	if err != nil {
+		return bySvc
+	}
+	imgCreated := make(map[string]string)
+	type crunRow struct {
+		svc string
+		iid string
+	}
+	var rows []crunRow
+	for _, line := range strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n") {
+		t := strings.TrimRight(line, "\r")
+		if strings.HasPrefix(t, "__GSSH_CIMG__\t") {
+			parts := strings.Split(t, "\t")
+			if len(parts) >= 3 {
+				imgCreated[strings.TrimSpace(parts[1])] = strings.TrimSpace(parts[2])
+			}
+		} else if strings.HasPrefix(t, "__GSSH_CRUN__\t") {
+			parts := strings.Split(t, "\t")
+			if len(parts) >= 3 {
+				svc := strings.TrimSpace(parts[1])
+				iid := strings.TrimSpace(parts[2])
+				if svc != "" && iid != "" {
+					rows = append(rows, crunRow{svc: svc, iid: iid})
+				}
+			}
+		}
+	}
+	for _, r := range rows {
+		bySvc[r.svc] = composeRunningContainer{
+			imageID: r.iid,
+			created: imgCreated[r.iid],
+		}
+	}
+	return bySvc
 }
 
 func extractSection(text, startMarker, endMarker string) string {

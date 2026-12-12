@@ -568,10 +568,16 @@ func TestComposeWatchDigestDetectionAndProxyStreamedDockerLoad(t *testing.T) {
 		t.Fatal("1/layer.tar decompressed bytes mismatch")
 	}
 
-	// Verify final command recreated containers with --pull never / --no-build!
-	lastCmd := sshMock.commands[len(sshMock.commands)-1]
-	if !strings.Contains(lastCmd, "up -d --pull never") {
-		t.Fatalf("expected compose up -d --pull never after docker load, got: %s", lastCmd)
+	// Verify compose command recreated containers with --pull never / --no-build!
+	foundComposeUp := false
+	for _, cmd := range sshMock.commands {
+		if strings.Contains(cmd, "up -d --pull never") {
+			foundComposeUp = true
+			break
+		}
+	}
+	if !foundComposeUp {
+		t.Fatalf("expected compose up -d --pull never after docker load, got commands: %v", sshMock.commands)
 	}
 
 	// 4. Also verify "direct" mode!
