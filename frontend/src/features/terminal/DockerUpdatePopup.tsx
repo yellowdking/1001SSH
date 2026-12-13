@@ -6,7 +6,7 @@ interface DockerUpdatePopupProps {
   summary: DockerUpdateSummary | null
   updatingImage?: string
   offsetTop?: boolean
-  onUpdateImage?: (image: string, mode: 'direct' | 'proxy') => void
+  onUpdateImage?: (image: string, mode: 'direct' | 'proxy', composeDir?: string) => void
   onOpenContainers?: () => void
   onDismiss?: () => void
 }
@@ -104,7 +104,10 @@ export function DockerUpdatePopup({
             localTagNewer: it.localTagNewer,
             checked: true,
           })
-          const isUpdating = updatingImage === it.image
+          const isUpdating =
+            updatingImage === it.image ||
+            (Boolean(it.composeDir) && updatingImage === `compose:${it.composeDir}`)
+          const canUpdate = Boolean(it.image || it.composeDir)
           return (
             <div
               key={it.containerId || `${it.containerName}-${it.image}`}
@@ -129,8 +132,8 @@ export function DockerUpdatePopup({
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
-                  disabled={Boolean(updatingImage) || !it.image}
-                  onClick={() => onUpdateImage?.(it.image, 'direct')}
+                  disabled={Boolean(updatingImage) || !canUpdate}
+                  onClick={() => onUpdateImage?.(it.image, 'direct', it.composeDir || '')}
                   className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md bg-ag-elevated hover:bg-ag-hover border border-ag-border text-ag-text text-[11px] font-medium shrink-0 transition disabled:opacity-45"
                 >
                   {isUpdating ? (
@@ -142,8 +145,8 @@ export function DockerUpdatePopup({
                 </button>
                 <button
                   type="button"
-                  disabled={Boolean(updatingImage) || !it.image}
-                  onClick={() => onUpdateImage?.(it.image, 'proxy')}
+                  disabled={Boolean(updatingImage) || !canUpdate}
+                  onClick={() => onUpdateImage?.(it.image, 'proxy', it.composeDir || '')}
                   className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 text-[11px] font-medium shrink-0 transition disabled:opacity-45"
                 >
                   {isUpdating ? (

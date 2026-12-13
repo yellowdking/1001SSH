@@ -40,6 +40,7 @@ export interface OpsDeps {
   dockerLogs: (sessionId: string, containerId: string, tail?: number) => Promise<string>
   dockerProxyPullImage?: (sessionId: string, image: string) => Promise<void>
   dockerDirectPullImage?: (sessionId: string, image: string) => Promise<void>
+  composeRunUpdate?: (sessionId: string, dir: string, mode: 'direct' | 'proxy', images?: string[]) => Promise<void>
   checkDockerUpdates?: (sessionId: string) => Promise<DockerUpdateSummary>
 }
 
@@ -83,6 +84,17 @@ export function createOpsActions(deps: OpsDeps) {
       }
       return inspect(sessionId, 'all')
     },
+    composeUpdateAndRefresh: async (
+      sessionId: string,
+      dir: string,
+      mode: 'direct' | 'proxy',
+      images: string[] = []
+    ): Promise<OpsSnapshot> => {
+      if (deps.composeRunUpdate) {
+        await deps.composeRunUpdate(sessionId, dir, mode, images)
+      }
+      return inspect(sessionId, 'all')
+    },
   }
 }
 
@@ -93,6 +105,7 @@ const defaultDeps: OpsDeps = {
   dockerLogs: (sid, cid, tail = 120) => api.opsDockerLogs(sid, cid, tail),
   dockerProxyPullImage: (sid, image) => api.dockerProxyPullImage(sid, image),
   dockerDirectPullImage: (sid, image) => api.dockerDirectPullImage(sid, image),
+  composeRunUpdate: (sid, dir, mode, images = []) => api.composeRunUpdate(sid, dir, mode, images),
   checkDockerUpdates: (sid) => api.checkDockerContainersUpdates(sid),
 }
 
@@ -233,15 +246,18 @@ export function useOpsSlice(
   )
 
   const runPullWithMode = useCallback(
-    async (mode: 'direct' | 'proxy', image: string, keySuffix?: string) => {
+    async (mode: 'direct' | 'proxy', image: string, keySuffix?: string, composeDir?: string) => {
       const cleanImg = image.trim()
-      if (!sessionId || !cleanImg) return
+      const cleanDir = (composeDir || '').trim()
+      if (!sessionId || (!cleanImg && !cleanDir)) return
       const prefix = mode === 'direct' ? 'direct' : 'pull'
-      setBusyKey(keySuffix ? `${prefix}:${keySuffix}` : `${prefix}:${cleanImg}`)
+      const fallbackSuffix = cleanDir ? `compose:${cleanDir}` : cleanImg
+      setBusyKey(keySuffix ? `${prefix}:${keySuffix}` : `${prefix}:${fallbackSuffix}`)
       lastPullDoneMsgRef.current = ''
       try {
-        const snap =
-          mode === 'direct'
+        const snap = cleanDir
+          ? await actionsRef.current.composeUpdateAndRefresh(sessionId, cleanDir, mode, [])
+          : mode === 'direct'
             ? await actionsRef.current.directPullImageAndRefresh(sessionId, cleanImg)
             : await actionsRef.current.proxyPullImageAndRefresh(sessionId, cleanImg)
         if (mountedRef.current) {
@@ -259,33 +275,49 @@ export function useOpsSlice(
   )
 
   const runDockerProxyPull = useCallback(
-    (image: string, keySuffix?: string) => runPullWithMode('proxy', image, keySuffix),
+    (image: string, keySuffix?: string, composeDir?: string) =>
+      runPullWithMode('proxy', image, keySuffix, composeDir),
     [runPullWithMode]
   )
 
   const runDockerDirectPull = useCallback(
-    (image: string, keySuffix?: string) => runPullWithMode('direct', image, keySuffix),
+    (image: string, keySuffix?: string, composeDir?: string) =>
+      runPullWithMode('direct', image, keySuffix, composeDir),
     [runPullWithMode]
   )
 
   const runUpdateAllDockerImages = useCallback(
     async (mode: 'direct' | 'proxy' = 'proxy') => {
       if (!sessionId || !dockerUpdates?.items?.length) return
-      const uniqueImages: string[] = []
-      const seen = new Set<string>()
+      const composeDirs: string[] = []
+      const seenDirs = new Set<string>()
+      const standaloneImages: string[] = []
+      const seenImages = new Set<string>()
       for (const item of dockerUpdates.items) {
         if (!item.hasUpdate && !item.localTagNewer) continue
+        const dir = (item.composeDir || '').trim()
+        if (dir) {
+          if (!seenDirs.has(dir)) {
+            seenDirs.add(dir)
+            composeDirs.push(dir)
+          }
+          continue
+        }
         const img = (item.image || '').trim()
-        if (!img || seen.has(img)) continue
-        seen.add(img)
-        uniqueImages.push(img)
+        if (!img || seenImages.has(img)) continue
+        seenImages.add(img)
+        standaloneImages.push(img)
       }
-      if (uniqueImages.length === 0) return
+      const totalTargets = composeDirs.length + standaloneImages.length
+      if (totalTargets === 0) return
 
       setBusyKey(mode === 'direct' ? 'direct:all' : 'pull:all')
       try {
         let latestSnap: OpsSnapshot | null = null
-        for (const img of uniqueImages) {
+        for (const dir of composeDirs) {
+          latestSnap = await actionsRef.current.composeUpdateAndRefresh(sessionId, dir, mode, [])
+        }
+        for (const img of standaloneImages) {
           latestSnap =
             mode === 'direct'
               ? await actionsRef.current.directPullImageAndRefresh(sessionId, img)
@@ -293,7 +325,7 @@ export function useOpsSlice(
         }
         if (mountedRef.current) {
           if (latestSnap) setSnapshot(latestSnap)
-          onToast(`已更新 ${uniqueImages.length} 个镜像`)
+          onToast(composeDirs.length > 0 && standaloneImages.length === 0 ? '更新完成' : `已更新 ${totalTargets} 项`)
           void checkDockerUpdates(true, true)
         }
       } catch (err) {

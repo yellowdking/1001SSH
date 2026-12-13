@@ -667,7 +667,7 @@ func buildContainerUpdateMessage(recreated int, skipped []string, fallbackMsg st
 	case recreated > 0 && len(skipped) > 0:
 		return fmt.Sprintf("已更新 %d 个容器（%s 需手动重建）", recreated, strings.Join(skipped, "、"))
 	case recreated > 0:
-		return fmt.Sprintf("已更新 %d 个同镜像容器", recreated)
+		return fmt.Sprintf("已更新 %d 个容器", recreated)
 	case len(skipped) > 0:
 		return fmt.Sprintf("镜像已就绪（%s 为非 Compose 容器，需手动重建）", strings.Join(skipped, "、"))
 	default:

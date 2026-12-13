@@ -522,12 +522,14 @@ func RunComposeUpdate(
 	if mode == "direct" {
 		targetImages := deduplicateStrings(images)
 		if len(targetImages) == 0 {
-			targetImages, _ = discoverComposeImagesInDir(ctx, exec, sessionID, cleanDir)
+			targetImages, _ = discoverComposeProjectImages(ctx, exec, sessionID, cleanDir)
 		}
 		emit("pull", 15, "正在拉取更新...", false, "")
+		sudoDirectV2 := shellQuote(fmt.Sprintf("cd %s && (docker compose pull --ignore-buildable || docker compose pull) && docker compose up -d", qDir))
+		sudoDirectV1 := shellQuote(fmt.Sprintf("cd %s && docker-compose pull && docker-compose up -d", qDir))
 		directCmd := fmt.Sprintf(
-			`cd %s && if docker compose version >/dev/null 2>&1; then docker compose pull && docker compose up -d; elif command -v docker-compose >/dev/null 2>&1; then docker-compose pull && docker-compose up -d; elif command -v sudo >/dev/null 2>&1; then if sudo -n docker compose version >/dev/null 2>&1; then sudo -n sh -c 'cd %s && docker compose pull && docker compose up -d'; else sudo -n sh -c 'cd %s && docker-compose pull && docker-compose up -d'; fi; else echo "未检测到 docker compose" >&2; exit 1; fi`,
-			qDir, qDir, qDir,
+			`cd %s && if docker info >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then (docker compose pull --ignore-buildable || docker compose pull) && docker compose up -d; elif docker info >/dev/null 2>&1 && command -v docker-compose >/dev/null 2>&1; then docker-compose pull && docker-compose up -d; elif command -v sudo >/dev/null 2>&1; then if sudo -n docker compose version >/dev/null 2>&1; then sudo -n sh -c %s; else sudo -n sh -c %s; fi; else echo "未检测到 docker compose" >&2; exit 1; fi`,
+			qDir, sudoDirectV2, sudoDirectV1,
 		)
 		if out, err := exec.ExecOnSession(ctx, sessionID, directCmd, nil, 20*time.Minute); err != nil {
 			errMsg := strings.TrimSpace(string(out))
@@ -548,10 +550,11 @@ func RunComposeUpdate(
 		return nil
 	}
 
-	// Proxy mode: if images list was omitted, read compose file in dir to discover service images.
+	// Proxy mode: if images list was omitted, read compose file & running containers in dir to discover service images.
 	targetImages := deduplicateStrings(images)
-	if len(targetImages) == 0 {
-		discovered, dErr := discoverComposeImagesInDir(ctx, exec, sessionID, cleanDir)
+	explicitImages := len(targetImages) > 0
+	if !explicitImages {
+		discovered, dErr := discoverComposeProjectImages(ctx, exec, sessionID, cleanDir)
 		if dErr != nil {
 			emit("error", 0, "读取配置失败", true, dErr.Error())
 			return dErr
@@ -570,8 +573,28 @@ func RunComposeUpdate(
 		return err
 	}
 
-	totalImgs := len(targetImages)
-	for i, imgRef := range targetImages {
+	imagesToPull := targetImages
+	if !explicitImages {
+		emit("inspect", 2, "检查镜像版本...", false, "")
+		localMap, _ := inspectRemoteImagesBatch(ctx, exec, sessionID, targetImages)
+		regClient := NewRegistryClient(netproxy.NewHTTPClient(proxyCfg, 30*time.Second))
+		imagesToPull = make([]string, 0, len(targetImages))
+		for _, imgRef := range targetImages {
+			loc := localMap[imgRef]
+			if loc.exists {
+				if rem, rErr := regClient.ResolveImage(ctx, imgRef, targetOS, targetArch, targetVariant); rErr == nil && rem != nil {
+					_, _, _ = regClient.FetchImageConfigMeta(ctx, rem)
+					if matched, _ := localMatchesRemote(loc, rem); matched {
+						continue
+					}
+				}
+			}
+			imagesToPull = append(imagesToPull, imgRef)
+		}
+	}
+
+	totalImgs := len(imagesToPull)
+	for i, imgRef := range imagesToPull {
 		baseSpan := (i * 88) / totalImgs
 		spanWidth := 88 / totalImgs
 		if spanWidth < 1 {
@@ -604,9 +627,11 @@ func RunComposeUpdate(
 	}
 
 	emit("restart", 94, "重启容器...", false, "")
+	sudoUpV2 := shellQuote(fmt.Sprintf("cd %s && (docker compose up -d --pull never || docker compose up -d --no-build)", qDir))
+	sudoUpV1 := shellQuote(fmt.Sprintf("cd %s && docker-compose up -d --no-build", qDir))
 	upCmd := fmt.Sprintf(
-		`cd %s && if docker compose version >/dev/null 2>&1; then docker compose up -d --pull never || docker compose up -d --no-build; elif command -v docker-compose >/dev/null 2>&1; then docker-compose up -d --no-build; elif command -v sudo >/dev/null 2>&1; then if sudo -n docker compose version >/dev/null 2>&1; then sudo -n sh -c 'cd %s && (docker compose up -d --pull never || docker compose up -d --no-build)'; else sudo -n sh -c 'cd %s && docker-compose up -d --no-build'; fi; else echo "未检测到 docker compose" >&2; exit 1; fi`,
-		qDir, qDir, qDir,
+		`cd %s && if docker info >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then docker compose up -d --pull never || docker compose up -d --no-build; elif docker info >/dev/null 2>&1 && command -v docker-compose >/dev/null 2>&1; then docker-compose up -d --no-build; elif command -v sudo >/dev/null 2>&1; then if sudo -n docker compose version >/dev/null 2>&1; then sudo -n sh -c %s; else sudo -n sh -c %s; fi; else echo "未检测到 docker compose" >&2; exit 1; fi`,
+		qDir, sudoUpV2, sudoUpV1,
 	)
 	if out, err := exec.ExecOnSession(ctx, sessionID, upCmd, nil, 10*time.Minute); err != nil {
 		errMsg := strings.TrimSpace(string(out))
@@ -625,6 +650,28 @@ func RunComposeUpdate(
 
 	emit("done", 100, "更新完成", true, "")
 	return nil
+}
+
+func discoverComposeProjectImages(ctx context.Context, exec SessionExecutor, sessionID, cleanDir string) ([]string, error) {
+	discovered, dErr := discoverComposeImagesInDir(ctx, exec, sessionID, cleanDir)
+	merged := append([]string(nil), discovered...)
+	if st, sErr := inspectServerDockerState(ctx, exec, sessionID); sErr == nil && st.available {
+		for _, c := range st.containers {
+			cDir := strings.TrimSpace(c.composeDir)
+			if cDir == "" {
+				continue
+			}
+			normDir := path.Clean(strings.ReplaceAll(cDir, "\\", "/"))
+			if normDir == cleanDir && !isRawImageRef(c.configImage) && strings.TrimSpace(c.configImage) != "" {
+				merged = append(merged, c.configImage)
+			}
+		}
+	}
+	unique := deduplicateStrings(merged)
+	if len(unique) == 0 && dErr != nil {
+		return nil, dErr
+	}
+	return unique, nil
 }
 
 func discoverComposeImagesInDir(ctx context.Context, exec SessionExecutor, sessionID, cleanDir string) ([]string, error) {

@@ -328,13 +328,16 @@ export function useSessionPrompts({
   }, [])
 
   const updateDockerImage = useCallback(
-    async (image: string, mode: 'direct' | 'proxy' = 'proxy') => {
+    async (image: string, mode: 'direct' | 'proxy' = 'proxy', composeDir = '') => {
       const cleanImg = image.trim()
-      if (!sessionId || !cleanImg || dockerUpdatingImage) return
-      setDockerUpdatingImage(cleanImg)
+      const cleanDir = composeDir.trim()
+      if (!sessionId || (!cleanImg && !cleanDir) || dockerUpdatingImage) return
+      setDockerUpdatingImage(cleanDir ? `compose:${cleanDir}` : cleanImg)
       lastPullMessageRef.current = ''
       try {
-        if (mode === 'direct') {
+        if (cleanDir) {
+          await api.composeRunUpdate(sessionId, cleanDir, mode, [])
+        } else if (mode === 'direct') {
           await api.dockerDirectPullImage(sessionId, cleanImg)
         } else {
           await api.dockerProxyPullImage(sessionId, cleanImg)
@@ -342,7 +345,7 @@ export function useSessionPrompts({
         const nextSummary = await api.checkDockerContainersUpdates(sessionId)
         if (mountedRef.current) {
           setDockerUpdate(nextSummary)
-          toastRef.current?.(lastPullMessageRef.current || '镜像已更新')
+          toastRef.current?.(lastPullMessageRef.current || (cleanDir ? '更新完成' : '镜像已更新'))
           const outdated = (nextSummary?.items || []).some((it) => it.hasUpdate || it.localTagNewer)
           if (nextSummary && nextSummary.dockerAvailable && nextSummary.totalChecked > 0 && nextSummary.updatableCount === 0 && !outdated) {
             if (dockerDismissTimerRef.current) clearTimeout(dockerDismissTimerRef.current)

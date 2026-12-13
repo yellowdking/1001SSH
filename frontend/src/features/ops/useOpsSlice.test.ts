@@ -40,5 +40,16 @@ describe('ops slice', () => {
 
     expect(await actions.fetchLogs('sess-1', 'c1', 120)).toBe('line1\nline2')
     expect(dockerLogs).toHaveBeenCalledWith('sess-1', 'c1', 120)
+
+    const composeRunUpdate = vi.fn().mockResolvedValue(undefined)
+    const composeActions = createOpsActions({
+      inspect,
+      killProcess,
+      dockerAction,
+      dockerLogs,
+      composeRunUpdate,
+    })
+    await composeActions.composeUpdateAndRefresh('sess-1', '/opt/metatube', 'proxy', [])
+    expect(composeRunUpdate).toHaveBeenCalledWith('sess-1', '/opt/metatube', 'proxy', [])
   })
 })

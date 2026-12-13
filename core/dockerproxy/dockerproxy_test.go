@@ -591,3 +591,191 @@ func TestComposeWatchDigestDetectionAndProxyStreamedDockerLoad(t *testing.T) {
 		t.Fatalf("unexpected direct progress events: %+v", directEvents)
 	}
 }
+
+type multiServiceComposeMockSSH struct {
+	mu           sync.Mutex
+	composeYAML  string
+	localInspect map[string]string
+	loadedTags   []string
+	commands     []string
+}
+
+func (m *multiServiceComposeMockSSH) ExecOnSession(_ context.Context, _ string, cmd string, stdin io.Reader, _ time.Duration) ([]byte, error) {
+	var inBytes []byte
+	if stdin != nil {
+		var err error
+		inBytes, err = io.ReadAll(stdin)
+		if err != nil {
+			return nil, err
+		}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.commands = append(m.commands, cmd)
+
+	if strings.Contains(cmd, "__GSSH_COMPOSE_NAME_START__") {
+		out := "__GSSH_COMPOSE_NAME_START__\ndocker-compose.yml\n__GSSH_COMPOSE_NAME_END__\n" +
+			"__GSSH_DOCKER_INFO_START__\nlinux|amd64|\n__GSSH_DOCKER_INFO_END__\n" +
+			"__GSSH_COMPOSE_YAML_START__\n" + m.composeYAML + "\n__GSSH_COMPOSE_YAML_END__\n" +
+			"__GSSH_COMPOSE_ENV_START__\n\n__GSSH_COMPOSE_ENV_END__\n"
+		return []byte(out), nil
+	}
+
+	if strings.Contains(cmd, "__GSSH_IMG_") {
+		var sb strings.Builder
+		curVal := ""
+		for _, ln := range strings.Split(cmd, "\n") {
+			if strings.Contains(ln, "image inspect") {
+				curVal = ""
+				for img, v := range m.localInspect {
+					if strings.Contains(ln, "'"+img+"'") {
+						curVal = v
+						break
+					}
+				}
+			} else if strings.Contains(ln, "__GSSH_IMG_") {
+				if idx := strings.Index(ln, "__GSSH_IMG_"); idx >= 0 {
+					if end := strings.Index(ln[idx:], "|"); end > 0 {
+						sb.WriteString(ln[idx:idx+end] + "|" + curVal + "\n")
+					}
+				}
+			}
+		}
+		return []byte(sb.String()), nil
+	}
+
+	if strings.Contains(cmd, "docker load") {
+		tr := tar.NewReader(bytes.NewReader(inBytes))
+		for {
+			hdr, rErr := tr.Next()
+			if rErr != nil {
+				break
+			}
+			if hdr.Name == "manifest.json" {
+				raw, _ := io.ReadAll(tr)
+				var items []dockerSaveManifestItem
+				if json.Unmarshal(raw, &items) == nil && len(items) > 0 {
+					m.loadedTags = append(m.loadedTags, items[0].RepoTags...)
+				}
+			}
+		}
+		return []byte("Loaded\n"), nil
+	}
+
+	if strings.Contains(cmd, "docker info") && !strings.Contains(cmd, "compose") {
+		return []byte("linux|amd64|\n"), nil
+	}
+
+	return []byte("OK\n"), nil
+}
+
+func TestRunComposeUpdateMultiServiceStack(t *testing.T) {
+	appTar := makeInnerTarBytes(t, "app/bin", "app-new")
+	appGz := gzipCompressBytes(t, appTar)
+	appCfg := []byte(`{"architecture":"amd64","os":"linux","rootfs":{"type":"layers","diff_ids":["` + sha256Digest(appTar) + `"]}}`)
+	appCfgDig := sha256Digest(appCfg)
+	appManBytes, _ := json.Marshal(ociManifestOrIndex{
+		SchemaVersion: 2,
+		MediaType:     mediaTypeOCIManifest,
+		Config:        OCIDescriptor{MediaType: "application/vnd.oci.image.config.v1+json", Size: int64(len(appCfg)), Digest: appCfgDig},
+		Layers:        []OCIDescriptor{{MediaType: "application/vnd.oci.image.layer.v1.tar+gzip", Size: int64(len(appGz)), Digest: sha256Digest(appGz)}},
+	})
+	appManDig := sha256Digest(appManBytes)
+
+	dbTar := makeInnerTarBytes(t, "db/bin", "db-new")
+	dbGz := gzipCompressBytes(t, dbTar)
+	dbCfg := []byte(`{"architecture":"amd64","os":"linux","rootfs":{"type":"layers","diff_ids":["` + sha256Digest(dbTar) + `"]}}`)
+	dbCfgDig := sha256Digest(dbCfg)
+	dbManBytes, _ := json.Marshal(ociManifestOrIndex{
+		SchemaVersion: 2,
+		MediaType:     mediaTypeOCIManifest,
+		Config:        OCIDescriptor{MediaType: "application/vnd.oci.image.config.v1+json", Size: int64(len(dbCfg)), Digest: dbCfgDig},
+		Layers:        []OCIDescriptor{{MediaType: "application/vnd.oci.image.layer.v1.tar+gzip", Size: int64(len(dbGz)), Digest: sha256Digest(dbGz)}},
+	})
+	dbManDig := sha256Digest(dbManBytes)
+
+	blobs := map[string][]byte{
+		appCfgDig:           appCfg,
+		sha256Digest(appGz): appGz,
+		dbCfgDig:            dbCfg,
+		sha256Digest(dbGz):  dbGz,
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/v2/owner/app/manifests/"):
+			w.Header().Set("Content-Type", mediaTypeOCIManifest)
+			w.Header().Set("Docker-Content-Digest", appManDig)
+			_, _ = w.Write(appManBytes)
+		case strings.HasPrefix(r.URL.Path, "/v2/owner/db/manifests/"):
+			w.Header().Set("Content-Type", mediaTypeOCIManifest)
+			w.Header().Set("Docker-Content-Digest", dbManDig)
+			_, _ = w.Write(dbManBytes)
+		case strings.Contains(r.URL.Path, "/blobs/"):
+			parts := strings.Split(r.URL.Path, "/blobs/")
+			if b, ok := blobs[parts[len(parts)-1]]; ok {
+				_, _ = w.Write(b)
+				return
+			}
+			http.NotFound(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	regHost := strings.TrimPrefix(srv.URL, "http://")
+	appImg := regHost + "/owner/app:latest"
+	dbImg := regHost + "/owner/db:15-alpine"
+	yamlBody := "services:\n  metatube:\n    image: " + appImg + "\n  postgres:\n    image: " + dbImg + "\n"
+	noProxy := models.ProxyConfig{Type: models.ProxyNone}
+
+	// Case 1: app outdated, db already matches via RootFS.Layers -> proxy auto-discovery skips db pull, only loads app
+	ssh1 := &multiServiceComposeMockSSH{
+		composeYAML: yamlBody,
+		localInspect: map[string]string{
+			appImg: `sha256:oldapp|2026-03-23T00:00:00Z|[]|["sha256:oldapplayer"]`,
+			dbImg:  `sha256:syntheticdb|2026-12-08T00:00:00Z|[]|["` + sha256Digest(dbTar) + `"]`,
+		},
+	}
+	if err := RunComposeUpdate(context.Background(), ssh1, "s1", "/opt/metatube", "proxy", nil, noProxy, nil); err != nil {
+		t.Fatalf("Case 1 RunComposeUpdate(proxy) failed: %v", err)
+	}
+	if len(ssh1.loadedTags) != 1 || ssh1.loadedTags[0] != appImg {
+		t.Fatalf("expected only %s to be loaded, got %v", appImg, ssh1.loadedTags)
+	}
+
+	// Case 2: both app & db outdated -> BOTH are pulled and loaded, then compose up -d --pull never runs once
+	ssh2 := &multiServiceComposeMockSSH{
+		composeYAML: yamlBody,
+		localInspect: map[string]string{
+			appImg: `sha256:oldapp|2026-03-23T00:00:00Z|[]|["sha256:oldapplayer"]`,
+			dbImg:  `sha256:olddb|2026-09-17T00:00:00Z|[]|["sha256:olddblayer"]`,
+		},
+	}
+	if err := RunComposeUpdate(context.Background(), ssh2, "s1", "/opt/metatube", "proxy", nil, noProxy, nil); err != nil {
+		t.Fatalf("Case 2 RunComposeUpdate(proxy) failed: %v", err)
+	}
+	if len(ssh2.loadedTags) != 2 || ssh2.loadedTags[0] != appImg || ssh2.loadedTags[1] != dbImg {
+		t.Fatalf("expected both [%s %s] loaded, got %v", appImg, dbImg, ssh2.loadedTags)
+	}
+
+	// Case 3: direct mode uses --ignore-buildable and proper sudo sh -c quoting
+	ssh3 := &multiServiceComposeMockSSH{composeYAML: yamlBody}
+	if err := RunComposeUpdate(context.Background(), ssh3, "s1", "/opt/metatube", "direct", nil, noProxy, nil); err != nil {
+		t.Fatalf("Case 3 RunComposeUpdate(direct) failed: %v", err)
+	}
+	foundPull := false
+	for _, c := range ssh3.commands {
+		if strings.Contains(c, "docker compose pull --ignore-buildable") && strings.Contains(c, "docker compose up -d") {
+			foundPull = true
+			if strings.Contains(c, "'cd '/opt/metatube'") {
+				t.Fatalf("broken nested single-quote in sudo sh -c command: %s", c)
+			}
+			break
+		}
+	}
+	if !foundPull {
+		t.Fatalf("expected direct compose pull --ignore-buildable command, got %v", ssh3.commands)
+	}
+}
