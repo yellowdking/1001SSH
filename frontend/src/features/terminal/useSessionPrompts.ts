@@ -72,7 +72,7 @@ interface UseSessionPromptsOptions {
   serverId: string
   homeDir: string
   status: string
-  onToast?: (msg: string, type?: 'info' | 'error') => void
+  onToast?: (msg: string, type?: 'info' | 'warning' | 'error') => void
 }
 
 export function useSessionPrompts({
@@ -92,6 +92,7 @@ export function useSessionPrompts({
   const mountedRef = useRef(true)
   const clearProgressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastPullMessageRef = useRef('')
+  const lastPullWarningRef = useRef('')
   const toastRef = useRef(onToast)
   toastRef.current = onToast
 
@@ -176,8 +177,9 @@ export function useSessionPrompts({
       if (ev.done) {
         if (ev.error) {
           toastRef.current?.(ev.error, 'error')
-        } else if (ev.message) {
-          lastPullMessageRef.current = ev.message
+        } else {
+          if (ev.message) lastPullMessageRef.current = ev.message
+          if (ev.warning) lastPullWarningRef.current = ev.warning
         }
         setComposeProgress(ev)
         clearProgressTimerRef.current = setTimeout(() => {
@@ -279,11 +281,16 @@ export function useSessionPrompts({
         message: mode === 'proxy' ? '代理拉取中...' : '直接更新中...',
         done: false,
       })
+      lastPullWarningRef.current = ''
       try {
         await api.composeRunUpdate(sessionId, target.dir, mode, images)
         if (mountedRef.current) {
           setComposePrompt(null)
-          toastRef.current?.('更新完成')
+          if (lastPullWarningRef.current) {
+            toastRef.current?.(lastPullWarningRef.current, 'warning')
+          } else {
+            toastRef.current?.('更新完成')
+          }
         }
       } catch (err) {
         if (mountedRef.current) {
@@ -334,6 +341,7 @@ export function useSessionPrompts({
       if (!sessionId || (!cleanImg && !cleanDir) || dockerUpdatingImage) return
       setDockerUpdatingImage(cleanDir ? `compose:${cleanDir}` : cleanImg)
       lastPullMessageRef.current = ''
+      lastPullWarningRef.current = ''
       try {
         if (cleanDir) {
           await api.composeRunUpdate(sessionId, cleanDir, mode, [])
@@ -345,7 +353,11 @@ export function useSessionPrompts({
         const nextSummary = await api.checkDockerContainersUpdates(sessionId)
         if (mountedRef.current) {
           setDockerUpdate(nextSummary)
-          toastRef.current?.(lastPullMessageRef.current || (cleanDir ? '更新完成' : '镜像已更新'))
+          if (lastPullWarningRef.current) {
+            toastRef.current?.(lastPullWarningRef.current, 'warning')
+          } else {
+            toastRef.current?.(lastPullMessageRef.current || (cleanDir ? '更新完成' : '镜像已更新'))
+          }
           const outdated = (nextSummary?.items || []).some((it) => it.hasUpdate || it.localTagNewer)
           if (nextSummary && nextSummary.dockerAvailable && nextSummary.totalChecked > 0 && nextSummary.updatableCount === 0 && !outdated) {
             if (dockerDismissTimerRef.current) clearTimeout(dockerDismissTimerRef.current)

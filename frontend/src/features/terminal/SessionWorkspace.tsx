@@ -28,7 +28,7 @@ interface SessionWorkspaceProps {
   onOpenOps: (sessionId: string, initialTab?: OpsTab) => void
   getBroadcastSessionIds?: () => string[]
   onRegisterTerminal?: (sessionId: string, actions: TerminalActions | null) => void
-  onToast: (msg: string, type?: 'info' | 'error') => void
+  onToast: (msg: string, type?: 'info' | 'warning' | 'error') => void
 }
 
 export const SessionWorkspace: React.FC<SessionWorkspaceProps> = React.memo(({

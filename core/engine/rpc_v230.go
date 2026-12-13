@@ -506,6 +506,7 @@ func (e *Engine) dispatchV230RPC(method, payloadJSON string) (any, bool, error) 
 			Percent:   100,
 			Message:   doneMsg,
 			Done:      true,
+			Warning:   res.Warning,
 		})
 		return true, true, nil
 
@@ -564,6 +565,7 @@ func (e *Engine) dispatchV230RPC(method, payloadJSON string) (any, bool, error) 
 			Percent:   100,
 			Message:   doneMsg,
 			Done:      true,
+			Warning:   res.Warning,
 		})
 		return true, true, nil
 

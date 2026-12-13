@@ -32,7 +32,7 @@ interface TerminalPaneProps {
   onOpenOps?: () => void
   onOpenDockerOps?: () => void
   onOpenSetip?: () => void
-  onToast?: (msg: string, type?: 'info' | 'error') => void
+  onToast?: (msg: string, type?: 'info' | 'warning' | 'error') => void
   getBroadcastSessionIds?: () => string[]
   onRegisterTerminal?: (sessionId: string, actions: TerminalActions | null) => void
 }

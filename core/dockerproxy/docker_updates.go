@@ -720,6 +720,7 @@ func UpdateImageAndContainersDirect(
 		return res, recErr
 	}
 	res.Message = buildContainerUpdateMessage(recreated, skipped, "镜像已拉取")
+	res.Warning = InspectPostUpdateHealth(ctx, exec, sessionID, nil, []string{cleanImg})
 	return res, nil
 }
 
@@ -783,5 +784,6 @@ func UpdateImageAndContainersViaProxy(
 	}
 
 	res.Message = buildContainerUpdateMessage(recreated, skipped, "镜像已导入")
+	res.Warning = InspectPostUpdateHealth(ctx, exec, sessionID, nil, []string{cleanImg})
 	return res, nil
 }

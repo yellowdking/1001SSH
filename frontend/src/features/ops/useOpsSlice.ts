@@ -112,7 +112,7 @@ const defaultDeps: OpsDeps = {
 export function useOpsSlice(
   open: boolean,
   sessionId: string | null,
-  onToast: (msg: string, type?: 'info' | 'error') => void,
+  onToast: (msg: string, type?: 'info' | 'warning' | 'error') => void,
   initialTab: OpsTab = 'ports'
 ) {
   const [tab, setTab] = useState<OpsTab>(initialTab)
@@ -123,11 +123,13 @@ export function useOpsSlice(
   const [logsLoading, setLogsLoading] = useState(false)
   const [dockerUpdates, setDockerUpdates] = useState<DockerUpdateSummary | null>(null)
   const [checkingUpdates, setCheckingUpdates] = useState(false)
+  const [postUpdateWarning, setPostUpdateWarning] = useState('')
   const mountedRef = useRef(true)
   const tabRef = useRef<OpsTab>(tab)
   tabRef.current = tab
   const checkingUpdatesRef = useRef(false)
   const lastPullDoneMsgRef = useRef('')
+  const lastPullWarningsRef = useRef<string[]>([])
   const actionsRef = useRef(createOpsActions(defaultDeps))
 
   useEffect(() => {
@@ -141,8 +143,13 @@ export function useOpsSlice(
     if (!open || !sessionId) return
     return api.onEvent<ComposeUpdateProgressEvent>('compose:update-progress', (ev) => {
       if (!ev || ev.sessionId !== sessionId) return
-      if (ev.done && !ev.error && ev.message) {
-        lastPullDoneMsgRef.current = ev.message
+      if (ev.done && !ev.error) {
+        if (ev.message) {
+          lastPullDoneMsgRef.current = ev.message
+        }
+        if (ev.warning && !lastPullWarningsRef.current.includes(ev.warning)) {
+          lastPullWarningsRef.current.push(ev.warning)
+        }
       }
     })
   }, [open, sessionId])
@@ -201,6 +208,7 @@ export function useOpsSlice(
     if (!open || !sessionId) {
       setLogModal(null)
       setDockerUpdates(null)
+      setPostUpdateWarning('')
       return
     }
     void refresh()
@@ -254,6 +262,8 @@ export function useOpsSlice(
       const fallbackSuffix = cleanDir ? `compose:${cleanDir}` : cleanImg
       setBusyKey(keySuffix ? `${prefix}:${keySuffix}` : `${prefix}:${fallbackSuffix}`)
       lastPullDoneMsgRef.current = ''
+      lastPullWarningsRef.current = []
+      setPostUpdateWarning('')
       try {
         const snap = cleanDir
           ? await actionsRef.current.composeUpdateAndRefresh(sessionId, cleanDir, mode, [])
@@ -262,7 +272,13 @@ export function useOpsSlice(
             : await actionsRef.current.proxyPullImageAndRefresh(sessionId, cleanImg)
         if (mountedRef.current) {
           setSnapshot(snap)
-          onToast(lastPullDoneMsgRef.current || '镜像已更新')
+          const warnText = lastPullWarningsRef.current.join('；')
+          if (warnText) {
+            setPostUpdateWarning(warnText)
+            onToast(warnText, 'warning')
+          } else {
+            onToast(lastPullDoneMsgRef.current || '镜像已更新')
+          }
           void checkDockerUpdates(true, true)
         }
       } catch (err) {
@@ -312,6 +328,8 @@ export function useOpsSlice(
       if (totalTargets === 0) return
 
       setBusyKey(mode === 'direct' ? 'direct:all' : 'pull:all')
+      lastPullWarningsRef.current = []
+      setPostUpdateWarning('')
       try {
         let latestSnap: OpsSnapshot | null = null
         for (const dir of composeDirs) {
@@ -325,7 +343,13 @@ export function useOpsSlice(
         }
         if (mountedRef.current) {
           if (latestSnap) setSnapshot(latestSnap)
-          onToast(composeDirs.length > 0 && standaloneImages.length === 0 ? '更新完成' : `已更新 ${totalTargets} 项`)
+          const warnText = lastPullWarningsRef.current.join('；')
+          if (warnText) {
+            setPostUpdateWarning(warnText)
+            onToast(warnText, 'warning')
+          } else {
+            onToast(composeDirs.length > 0 && standaloneImages.length === 0 ? '更新完成' : `已更新 ${totalTargets} 项`)
+          }
           void checkDockerUpdates(true, true)
         }
       } catch (err) {
@@ -388,6 +412,8 @@ export function useOpsSlice(
     logsLoading,
     dockerUpdates,
     checkingUpdates,
+    postUpdateWarning,
+    dismissPostUpdateWarning: () => setPostUpdateWarning(''),
     closeLogs: () => setLogModal(null),
     refresh,
     checkDockerUpdates,

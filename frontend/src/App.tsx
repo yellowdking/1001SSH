@@ -32,10 +32,14 @@ export default function App() {
   const [opsSid, setOpsSid] = useState<string | null>(null)
   const [opsInitialTab, setOpsInitialTab] = useState<OpsTab>('ports')
   const { syncOpen: syncM, openSync: handleOpenSync, closeSync: handleCloseSync } = useSyncSlice()
-  const [toast, setToast] = useState<{ text: string; type: 'info' | 'error' } | null>(null)
+  const [toast, setToast] = useState<{ text: string; type: 'info' | 'warning' | 'error' } | null>(null)
 
-  const notify = useCallback((text: string, type: 'info' | 'error' = 'info') => setToast({ text, type }), [])
-  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3600); return () => clearTimeout(t) }, [toast])
+  const notify = useCallback((text: string, type: 'info' | 'warning' | 'error' = 'info') => setToast({ text, type }), [])
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(null), toast.type === 'warning' ? 8000 : 3600)
+    return () => clearTimeout(t)
+  }, [toast])
 
   const lay = useLayoutState()
   const data = useAppData(notify)

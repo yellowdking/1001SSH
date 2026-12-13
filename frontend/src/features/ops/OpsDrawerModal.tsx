@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Activity, Copy, Download, FileText, Loader2, Play, RefreshCw, RotateCw, Search, Square, X } from 'lucide-react'
+import { Activity, AlertTriangle, Copy, Download, FileText, Loader2, Play, RefreshCw, RotateCw, Search, Square, X } from 'lucide-react'
 import type { ComposeUpdateProgressEvent, ListeningPortItem, ProcessItem, SessionInfo } from '../../types'
 import { api } from '../../wailsApi'
 import { ModalShell } from '../../shared/ModalShell'
@@ -14,7 +14,7 @@ interface Props {
   session: SessionInfo | null
   initialTab?: OpsTab
   onClose: () => void
-  onToast: (msg: string, type?: 'info' | 'error') => void
+  onToast: (msg: string, type?: 'info' | 'warning' | 'error') => void
 }
 
 export const OpsDrawerModal: React.FC<Props> = ({ open, session, initialTab = 'ports', onClose, onToast }) => {
@@ -28,6 +28,8 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, initialTab = 'p
     logsLoading,
     dockerUpdates,
     checkingUpdates,
+    postUpdateWarning,
+    dismissPostUpdateWarning,
     closeLogs,
     refresh,
     checkDockerUpdates,
@@ -429,6 +431,26 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, initialTab = 'p
                       </button>
                     </div>
                   </div>
+
+                  {postUpdateWarning && (
+                    <div
+                      role="alert"
+                      className="rounded-xl bg-amber-500/15 border border-amber-500/40 px-3 py-2 flex items-start justify-between gap-2 text-xs text-amber-200"
+                    >
+                      <div className="flex items-start gap-2 min-w-0">
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                        <span className="leading-relaxed break-words">{postUpdateWarning}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={dismissPostUpdateWarning}
+                        aria-label="关闭巡检告警"
+                        className="p-0.5 rounded hover:bg-amber-500/20 text-amber-300/80 hover:text-amber-100 shrink-0 transition"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
 
                   {filteredContainers.length === 0 ? (
                     <div className="py-10 text-center text-xs text-ag-subtle">暂无容器</div>

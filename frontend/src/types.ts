@@ -401,6 +401,7 @@ export interface DockerProxyUpdateResult {
   standaloneSkipped?: string[]
   skippedPull?: boolean
   message: string
+  warning?: string
 }
 
 export interface OpsSnapshot {
@@ -617,6 +618,7 @@ export interface ProxyDownloadProgressEvent {
   message: string
   done: boolean
   error?: string
+  warning?: string
 }
 
 export interface ComposeImageUpdateItem {
@@ -647,4 +649,5 @@ export interface ComposeUpdateProgressEvent {
   message: string
   done: boolean
   error?: string
+  warning?: string
 }

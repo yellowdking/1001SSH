@@ -165,4 +165,5 @@ type ComposeUpdateProgressEvent struct {
 	Message   string `json:"message"`
 	Done      bool   `json:"done"`
 	Error     string `json:"error,omitempty"`
+	Warning   string `json:"warning,omitempty"`
 }

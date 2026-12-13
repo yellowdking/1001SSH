@@ -24,7 +24,7 @@ interface Props {
   batchInitialCommand?: string
   batchRunning: boolean
   batchResults: BatchExecResult[]
-  toast: { text: string; type: 'info' | 'error' } | null
+  toast: { text: string; type: 'info' | 'warning' | 'error' } | null
   data: {
     servers: ServerView[]
     sessions: SessionInfo[]
@@ -53,7 +53,7 @@ interface Props {
   onServerSaved: () => void
   onKeyDeployed: () => void
   onReload: () => void
-  onToast: (text: string, type?: 'info' | 'error') => void
+  onToast: (text: string, type?: 'info' | 'warning' | 'error') => void
 }
 
 export const AppOverlays: React.FC<Props> = ({
@@ -147,9 +147,23 @@ export const AppOverlays: React.FC<Props> = ({
         <div
           role="status"
           aria-live="polite"
-          className={`fixed bottom-5 right-5 z-[100] px-4 py-2.5 rounded-xl text-xs font-medium shadow-ag border backdrop-blur-md flex items-center gap-2 ${toast.type === 'error' ? 'bg-rose-950/90 border-rose-500/40 text-rose-200' : 'bg-ag-elevated/95 border-indigo-500/40 text-ag-text'}`}
+          className={`fixed bottom-5 right-5 z-[100] max-w-lg px-4 py-2.5 rounded-xl text-xs font-medium shadow-ag border backdrop-blur-md flex items-center gap-2 ${
+            toast.type === 'error'
+              ? 'bg-rose-950/90 border-rose-500/40 text-rose-200'
+              : toast.type === 'warning'
+                ? 'bg-amber-950/90 border-amber-500/45 text-amber-200'
+                : 'bg-ag-elevated/95 border-indigo-500/40 text-ag-text'
+          }`}
         >
-          <span className={`w-2 h-2 rounded-full ${toast.type === 'error' ? 'bg-rose-400' : 'bg-emerald-400'}`} />
+          <span
+            className={`w-2 h-2 rounded-full shrink-0 ${
+              toast.type === 'error'
+                ? 'bg-rose-400'
+                : toast.type === 'warning'
+                  ? 'bg-amber-400'
+                  : 'bg-emerald-400'
+            }`}
+          />
           <span>{toast.text}</span>
         </div>,
         document.body

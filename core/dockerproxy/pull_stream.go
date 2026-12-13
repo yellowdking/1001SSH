@@ -502,7 +502,7 @@ func RunComposeUpdate(
 		mode = "direct"
 	}
 
-	emit := func(stage string, pct int, msg string, done bool, errStr string) {
+	emit := func(stage string, pct int, msg string, done bool, errStr, warnStr string) {
 		if onProgress != nil {
 			onProgress(models.ComposeUpdateProgressEvent{
 				SessionID: sessionID,
@@ -513,6 +513,7 @@ func RunComposeUpdate(
 				Message:   msg,
 				Done:      done,
 				Error:     errStr,
+				Warning:   warnStr,
 			})
 		}
 	}
@@ -524,7 +525,7 @@ func RunComposeUpdate(
 		if len(targetImages) == 0 {
 			targetImages, _ = discoverComposeProjectImages(ctx, exec, sessionID, cleanDir)
 		}
-		emit("pull", 15, "正在拉取更新...", false, "")
+		emit("pull", 15, "正在拉取更新...", false, "", "")
 		sudoDirectV2 := shellQuote(fmt.Sprintf("cd %s && (docker compose pull --ignore-buildable || docker compose pull) && docker compose up -d", qDir))
 		sudoDirectV1 := shellQuote(fmt.Sprintf("cd %s && docker-compose pull && docker-compose up -d", qDir))
 		directCmd := fmt.Sprintf(
@@ -536,17 +537,18 @@ func RunComposeUpdate(
 			if errMsg == "" {
 				errMsg = err.Error()
 			}
-			emit("error", 0, "更新失败", true, errMsg)
+			emit("error", 0, "更新失败", true, errMsg, "")
 			return fmt.Errorf("更新失败: %s", errMsg)
 		}
 		if len(targetImages) > 0 {
-			emit("restart", 96, "同步更新同镜像容器...", false, "")
+			emit("restart", 96, "同步更新同镜像容器...", false, "", "")
 			if _, _, recErr := RecreateContainersForImages(ctx, exec, sessionID, targetImages, cleanDir); recErr != nil {
-				emit("error", 0, "同步容器失败", true, recErr.Error())
+				emit("error", 0, "同步容器失败", true, recErr.Error(), "")
 				return recErr
 			}
 		}
-		emit("done", 100, "更新完成", true, "")
+		warning := InspectPostUpdateHealth(ctx, exec, sessionID, []string{cleanDir}, targetImages)
+		emit("done", 100, "更新完成", true, "", warning)
 		return nil
 	}
 
@@ -556,26 +558,26 @@ func RunComposeUpdate(
 	if !explicitImages {
 		discovered, dErr := discoverComposeProjectImages(ctx, exec, sessionID, cleanDir)
 		if dErr != nil {
-			emit("error", 0, "读取配置失败", true, dErr.Error())
+			emit("error", 0, "读取配置失败", true, dErr.Error(), "")
 			return dErr
 		}
 		targetImages = discovered
 	}
 	if len(targetImages) == 0 {
 		err := errors.New("未找到需要更新的镜像")
-		emit("error", 0, err.Error(), true, err.Error())
+		emit("error", 0, err.Error(), true, err.Error(), "")
 		return err
 	}
 
 	targetOS, targetArch, targetVariant, err := queryServerDockerPlatform(ctx, exec, sessionID)
 	if err != nil {
-		emit("error", 0, "查询服务器架构失败", true, err.Error())
+		emit("error", 0, "查询服务器架构失败", true, err.Error(), "")
 		return err
 	}
 
 	imagesToPull := targetImages
 	if !explicitImages {
-		emit("inspect", 2, "检查镜像版本...", false, "")
+		emit("inspect", 2, "检查镜像版本...", false, "", "")
 		localMap, _ := inspectRemoteImagesBatch(ctx, exec, sessionID, targetImages)
 		regClient := NewRegistryClient(netproxy.NewHTTPClient(proxyCfg, 30*time.Second))
 		imagesToPull = make([]string, 0, len(targetImages))
@@ -617,16 +619,16 @@ func RunComposeUpdate(
 				if stage == "pull" {
 					msg = fmt.Sprintf("拉取镜像 %d%%", overall)
 				}
-				emit(stage, overall, msg, false, "")
+				emit(stage, overall, msg, false, "", "")
 			},
 		)
 		if err != nil {
-			emit("error", 0, "镜像传输失败", true, err.Error())
+			emit("error", 0, "镜像传输失败", true, err.Error(), "")
 			return err
 		}
 	}
 
-	emit("restart", 94, "重启容器...", false, "")
+	emit("restart", 94, "重启容器...", false, "", "")
 	sudoUpV2 := shellQuote(fmt.Sprintf("cd %s && (docker compose up -d --pull never || docker compose up -d --no-build)", qDir))
 	sudoUpV1 := shellQuote(fmt.Sprintf("cd %s && docker-compose up -d --no-build", qDir))
 	upCmd := fmt.Sprintf(
@@ -638,17 +640,18 @@ func RunComposeUpdate(
 		if errMsg == "" {
 			errMsg = err.Error()
 		}
-		emit("error", 0, "重启容器失败", true, errMsg)
+		emit("error", 0, "重启容器失败", true, errMsg, "")
 		return fmt.Errorf("重启容器失败: %s", errMsg)
 	}
 
-	emit("restart", 97, "同步更新同镜像容器...", false, "")
+	emit("restart", 97, "同步更新同镜像容器...", false, "", "")
 	if _, _, recErr := RecreateContainersForImages(ctx, exec, sessionID, targetImages, cleanDir); recErr != nil {
-		emit("error", 0, "同步容器失败", true, recErr.Error())
+		emit("error", 0, "同步容器失败", true, recErr.Error(), "")
 		return recErr
 	}
 
-	emit("done", 100, "更新完成", true, "")
+	warning := InspectPostUpdateHealth(ctx, exec, sessionID, []string{cleanDir}, targetImages)
+	emit("done", 100, "更新完成", true, "", warning)
 	return nil
 }
 

@@ -648,6 +648,7 @@ func (a *App) DockerProxyPullImage(sessionID, image string) error {
 		Percent:   100,
 		Message:   doneMsg,
 		Done:      true,
+		Warning:   res.Warning,
 	})
 	return nil
 }
@@ -700,6 +701,7 @@ func (a *App) DockerDirectPullImage(sessionID, image string) error {
 		Percent:   100,
 		Message:   doneMsg,
 		Done:      true,
+		Warning:   res.Warning,
 	})
 	return nil
 }

@@ -62,6 +62,7 @@ type DockerProxyUpdateResult struct {
 	StandaloneSkipped []string `json:"standaloneSkipped,omitempty"`
 	SkippedPull       bool     `json:"skippedPull,omitempty"`
 	Message           string   `json:"message"`
+	Warning           string   `json:"warning,omitempty"`
 }
 
 type OpsSnapshot struct {
