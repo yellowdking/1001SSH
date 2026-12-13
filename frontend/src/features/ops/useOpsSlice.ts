@@ -39,6 +39,7 @@ export interface OpsDeps {
   dockerAction: (sessionId: string, containerId: string, action: DockerAction) => Promise<void>
   dockerLogs: (sessionId: string, containerId: string, tail?: number) => Promise<string>
   dockerProxyPullImage?: (sessionId: string, image: string) => Promise<void>
+  dockerDirectPullImage?: (sessionId: string, image: string) => Promise<void>
   checkDockerUpdates?: (sessionId: string) => Promise<DockerUpdateSummary>
 }
 
@@ -76,6 +77,12 @@ export function createOpsActions(deps: OpsDeps) {
       }
       return inspect(sessionId, 'all')
     },
+    directPullImageAndRefresh: async (sessionId: string, image: string): Promise<OpsSnapshot> => {
+      if (deps.dockerDirectPullImage) {
+        await deps.dockerDirectPullImage(sessionId, image)
+      }
+      return inspect(sessionId, 'all')
+    },
   }
 }
 
@@ -85,6 +92,7 @@ const defaultDeps: OpsDeps = {
   dockerAction: (sid, cid, action) => api.opsDockerAction(sid, cid, action),
   dockerLogs: (sid, cid, tail = 120) => api.opsDockerLogs(sid, cid, tail),
   dockerProxyPullImage: (sid, image) => api.dockerProxyPullImage(sid, image),
+  dockerDirectPullImage: (sid, image) => api.dockerDirectPullImage(sid, image),
   checkDockerUpdates: (sid) => api.checkDockerContainersUpdates(sid),
 }
 
@@ -127,7 +135,7 @@ export function useOpsSlice(
   }, [open, sessionId])
 
   const checkDockerUpdates = useCallback(
-    async (force = false) => {
+    async (force = false, silent = false) => {
       if (!sessionId || !defaultDeps.checkDockerUpdates) return
       if (checkingUpdatesRef.current && !force) return
       checkingUpdatesRef.current = true
@@ -138,7 +146,7 @@ export function useOpsSlice(
           setDockerUpdates(res)
         }
       } catch (err) {
-        if (mountedRef.current && force) {
+        if (mountedRef.current && force && !silent) {
           onToast(errMsg(err), 'error')
         }
       } finally {
@@ -159,7 +167,7 @@ export function useOpsSlice(
       if (mountedRef.current) {
         setSnapshot(snap)
         if (tabRef.current === 'containers' && snap.dockerAvailable) {
-          void checkDockerUpdates(true)
+          void checkDockerUpdates(true, false)
         }
       }
     } catch (err) {
@@ -224,18 +232,22 @@ export function useOpsSlice(
     [sessionId, onToast]
   )
 
-  const runDockerProxyPull = useCallback(
-    async (image: string, keySuffix?: string) => {
+  const runPullWithMode = useCallback(
+    async (mode: 'direct' | 'proxy', image: string, keySuffix?: string) => {
       const cleanImg = image.trim()
       if (!sessionId || !cleanImg) return
-      setBusyKey(keySuffix ? `pull:${keySuffix}` : `pull:${cleanImg}`)
+      const prefix = mode === 'direct' ? 'direct' : 'pull'
+      setBusyKey(keySuffix ? `${prefix}:${keySuffix}` : `${prefix}:${cleanImg}`)
       lastPullDoneMsgRef.current = ''
       try {
-        const snap = await actionsRef.current.proxyPullImageAndRefresh(sessionId, cleanImg)
+        const snap =
+          mode === 'direct'
+            ? await actionsRef.current.directPullImageAndRefresh(sessionId, cleanImg)
+            : await actionsRef.current.proxyPullImageAndRefresh(sessionId, cleanImg)
         if (mountedRef.current) {
           setSnapshot(snap)
           onToast(lastPullDoneMsgRef.current || '镜像已更新')
-          void checkDockerUpdates(true)
+          void checkDockerUpdates(true, true)
         }
       } catch (err) {
         if (mountedRef.current) onToast(errMsg(err), 'error')
@@ -246,36 +258,52 @@ export function useOpsSlice(
     [sessionId, checkDockerUpdates, onToast]
   )
 
-  const runUpdateAllDockerImages = useCallback(async () => {
-    if (!sessionId || !dockerUpdates?.items?.length) return
-    const uniqueImages: string[] = []
-    const seen = new Set<string>()
-    for (const item of dockerUpdates.items) {
-      if (!item.hasUpdate && !item.localTagNewer) continue
-      const img = (item.image || '').trim()
-      if (!img || seen.has(img)) continue
-      seen.add(img)
-      uniqueImages.push(img)
-    }
-    if (uniqueImages.length === 0) return
+  const runDockerProxyPull = useCallback(
+    (image: string, keySuffix?: string) => runPullWithMode('proxy', image, keySuffix),
+    [runPullWithMode]
+  )
 
-    setBusyKey('pull:all')
-    try {
-      let latestSnap: OpsSnapshot | null = null
-      for (const img of uniqueImages) {
-        latestSnap = await actionsRef.current.proxyPullImageAndRefresh(sessionId, img)
+  const runDockerDirectPull = useCallback(
+    (image: string, keySuffix?: string) => runPullWithMode('direct', image, keySuffix),
+    [runPullWithMode]
+  )
+
+  const runUpdateAllDockerImages = useCallback(
+    async (mode: 'direct' | 'proxy' = 'proxy') => {
+      if (!sessionId || !dockerUpdates?.items?.length) return
+      const uniqueImages: string[] = []
+      const seen = new Set<string>()
+      for (const item of dockerUpdates.items) {
+        if (!item.hasUpdate && !item.localTagNewer) continue
+        const img = (item.image || '').trim()
+        if (!img || seen.has(img)) continue
+        seen.add(img)
+        uniqueImages.push(img)
       }
-      if (mountedRef.current) {
-        if (latestSnap) setSnapshot(latestSnap)
-        onToast(`已更新 ${uniqueImages.length} 个镜像`)
-        void checkDockerUpdates(true)
+      if (uniqueImages.length === 0) return
+
+      setBusyKey(mode === 'direct' ? 'direct:all' : 'pull:all')
+      try {
+        let latestSnap: OpsSnapshot | null = null
+        for (const img of uniqueImages) {
+          latestSnap =
+            mode === 'direct'
+              ? await actionsRef.current.directPullImageAndRefresh(sessionId, img)
+              : await actionsRef.current.proxyPullImageAndRefresh(sessionId, img)
+        }
+        if (mountedRef.current) {
+          if (latestSnap) setSnapshot(latestSnap)
+          onToast(`已更新 ${uniqueImages.length} 个镜像`)
+          void checkDockerUpdates(true, true)
+        }
+      } catch (err) {
+        if (mountedRef.current) onToast(errMsg(err), 'error')
+      } finally {
+        if (mountedRef.current) setBusyKey(null)
       }
-    } catch (err) {
-      if (mountedRef.current) onToast(errMsg(err), 'error')
-    } finally {
-      if (mountedRef.current) setBusyKey(null)
-    }
-  }, [sessionId, dockerUpdates, checkDockerUpdates, onToast])
+    },
+    [sessionId, dockerUpdates, checkDockerUpdates, onToast]
+  )
 
   const openLogs = useCallback(
     async (c: DockerContainerItem) => {
@@ -333,6 +361,7 @@ export function useOpsSlice(
     checkDockerUpdates,
     killProcess,
     runDockerAction,
+    runDockerDirectPull,
     runDockerProxyPull,
     runUpdateAllDockerImages,
     openLogs,

@@ -27,7 +27,7 @@ import (
 
 const (
 	iosMemoryLimitBytes = 256 << 20 // 256 MiB
-	defaultAppVersion   = "2.7.4"
+	defaultAppVersion   = "2.7.5"
 	composeCheckTTL     = 3 * time.Minute
 )
 
@@ -485,7 +485,7 @@ func (e *Engine) onSessionConnectedHook(sessionID, serverID string) {
 		return
 	}
 	go func() {
-		checkCtx, cancel := context.WithTimeout(bgCtx, 25*time.Second)
+		checkCtx, cancel := context.WithTimeout(bgCtx, 45*time.Second)
 		defer cancel()
 		summary, sErr := dockerproxy.CheckServerDockerUpdates(
 			checkCtx,

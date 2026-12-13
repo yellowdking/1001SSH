@@ -153,11 +153,12 @@ func TestInspectServerDockerStateScriptSafetyAndPartialExit(t *testing.T) {
 	}
 	script := partialSSH.commands[0]
 	for _, want := range []string{
+		"xargs -n 50",
 		"while IFS= read -r",
 		"{{with .Config.Labels}}",
 		"printf '__DK_META__|%s\\n'",
 		"printf '__DK_IMG__|%s\\n'",
-		"if [ -n \"$_tval\" ]; then",
+		"printf '__DK_TAG__|%s\\n'",
 		"\nexit 0",
 	} {
 		if !strings.Contains(script, want) {
@@ -180,5 +181,114 @@ func TestInspectServerDockerStateScriptSafetyAndPartialExit(t *testing.T) {
 	}
 	if sum.TotalChecked != 1 || sum.Items[0].CheckError == "" || sum.Items[0].HasUpdate {
 		t.Fatalf("expected CheckError for unresolvable raw sha256 image, got %+v", sum.Items[0])
+	}
+}
+
+func startMockDiffIDRegistry(t *testing.T, createdAt string, diffIDs []string) string {
+	t.Helper()
+	diffBytes, _ := json.Marshal(diffIDs)
+	cfgBody := []byte(`{"architecture":"amd64","os":"linux","created":"` + createdAt + `","rootfs":{"type":"layers","diff_ids":` + string(diffBytes) + `}}`)
+	cfgDigest := sha256Digest(cfgBody)
+	manifestObj := ociManifestOrIndex{
+		SchemaVersion: 2,
+		MediaType:     mediaTypeOCIManifest,
+		Config: OCIDescriptor{
+			MediaType: "application/vnd.oci.image.config.v1+json",
+			Size:      int64(len(cfgBody)),
+			Digest:    cfgDigest,
+		},
+	}
+	manifestBytes, _ := json.Marshal(manifestObj)
+	mDigest := sha256Digest(manifestBytes)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/manifests/latest") || strings.HasSuffix(r.URL.Path, "/manifests/"+mDigest):
+			w.Header().Set("Content-Type", mediaTypeOCIManifest)
+			w.Header().Set("Docker-Content-Digest", mDigest)
+			_, _ = w.Write(manifestBytes)
+		case strings.HasSuffix(r.URL.Path, "/blobs/"+cfgDigest):
+			w.Header().Set("Content-Type", "application/vnd.oci.image.config.v1+json")
+			_, _ = w.Write(cfgBody)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return strings.TrimPrefix(srv.URL, "http://")
+}
+
+func TestContainerdDockerLoadRootFSLayerMatchingMissingInspectAndDirectUpdate(t *testing.T) {
+	layers := []string{"sha256:layerdiff0001", "sha256:layerdiff0002"}
+	regHost := startMockDiffIDRegistry(t, "2026-11-29T07:45:26Z", layers)
+	upToDateRef := regHost + "/deluan/navidrome:latest"
+	outdatedRef := regHost + "/marseventh/cloudflare-imgbed:latest"
+
+	// 1. Containerd docker-load image: empty RepoDigests, synthetic ImageID, matching RootFS.Layers -> MUST be up-to-date!
+	//    Second container has missing local image inspect -> CheckError set, HasUpdate MUST be false!
+	//    Third container has mismatched RootFS.Layers -> HasUpdate MUST be true!
+	stateOut := strings.Join([]string{
+		"__DK_AVAIL=1__",
+		"__DK_INFO__|linux|x86_64|",
+		"__DK_PS__|111111111111|navidrome|" + upToDateRef + "|running",
+		"__DK_PS__|222222222222|missing-img|" + outdatedRef + "|running",
+		"__DK_PS__|333333333333|imgbed|" + outdatedRef + "|running",
+		"__DK_META__|111111111111|" + upToDateRef + "|sha256:syntheticcontainerdload111|/opt/navidrome|navidrome",
+		"__DK_META__|222222222222|" + outdatedRef + "||/opt/missing|app",
+		"__DK_META__|333333333333|" + outdatedRef + "|sha256:oldimage333|/opt/imgbed|imgbed",
+		`__DK_IMG__|sha256:syntheticcontainerdload111|2026-11-29T07:45:26Z|[]|["` + upToDateRef + `"]|["sha256:layerdiff0001","sha256:layerdiff0002"]`,
+		`__DK_IMG__|sha256:oldimage333|2026-10-01T00:00:00Z|[]|["` + outdatedRef + `"]|["sha256:oldlayer"]`,
+		`__DK_TAG__|sha256:syntheticcontainerdload111|2026-11-29T07:45:26Z|["` + upToDateRef + `"]|["sha256:layerdiff0001","sha256:layerdiff0002"]`,
+		`__DK_TAG__|sha256:oldimage333|2026-10-01T00:00:00Z|["` + outdatedRef + `"]|["sha256:oldlayer"]`,
+	}, "\n")
+
+	sshMock := &mockDockerStateSSH{stateRaw: stateOut}
+	sum, err := CheckServerDockerUpdates(context.Background(), sshMock, "s1", "srv1", models.ProxyConfig{Type: models.ProxyNone})
+	if err != nil {
+		t.Fatalf("CheckServerDockerUpdates failed: %v", err)
+	}
+	if sum.TotalChecked != 3 || sum.UpdatableCount != 1 {
+		t.Fatalf("expected TotalChecked=3 UpdatableCount=1, got %+v", sum)
+	}
+	if sum.Items[0].HasUpdate || sum.Items[0].LocalTagNewer || sum.Items[0].CheckError != "" {
+		t.Fatalf("expected containerd docker-loaded container to match via RootFS.Layers, got %+v", sum.Items[0])
+	}
+	if sum.Items[1].HasUpdate || sum.Items[1].CheckError == "" {
+		t.Fatalf("expected missing local image inspect to report CheckError without false update, got %+v", sum.Items[1])
+	}
+	if !sum.Items[2].HasUpdate {
+		t.Fatalf("expected outdated RootFS.Layers container to be updatable, got %+v", sum.Items[2])
+	}
+
+	// 2. Direct update pulls on server and recreates outdated Compose siblings
+	directState := strings.Join([]string{
+		"__DK_AVAIL=1__",
+		"__DK_INFO__|linux|x86_64|",
+		"__DK_PS__|444444444444|web-a|" + outdatedRef + "|running",
+		"__DK_PS__|555555555555|web-solo|" + outdatedRef + "|running",
+		"__DK_META__|444444444444|" + outdatedRef + "|sha256:old444|/opt/web-a|web",
+		"__DK_META__|555555555555|" + outdatedRef + "|sha256:old444||",
+		`__DK_TAG__|sha256:new555|2026-11-29T07:45:26Z|["` + outdatedRef + `"]|["sha256:layerdiff0001","sha256:layerdiff0002"]`,
+	}, "\n")
+	directSSH := &mockDockerStateSSH{stateRaw: directState}
+	res, dErr := UpdateImageAndContainersDirect(context.Background(), directSSH, "s1", outdatedRef, nil)
+	if dErr != nil {
+		t.Fatalf("UpdateImageAndContainersDirect failed: %v", dErr)
+	}
+	if res.RecreatedCount != 1 || len(res.StandaloneSkipped) != 1 || res.StandaloneSkipped[0] != "web-solo" {
+		t.Fatalf("unexpected direct update result: %+v", res)
+	}
+	sawPull := false
+	sawUp := false
+	for _, cmd := range directSSH.commands {
+		if strings.Contains(cmd, "docker pull '"+outdatedRef+"'") {
+			sawPull = true
+		}
+		if strings.Contains(cmd, "cd '/opt/web-a'") && strings.Contains(cmd, "docker compose up -d --pull never 'web'") {
+			sawUp = true
+		}
+	}
+	if !sawPull || !sawUp {
+		t.Fatalf("expected docker pull and targeted compose up, commands: %v", directSSH.commands)
 	}
 }

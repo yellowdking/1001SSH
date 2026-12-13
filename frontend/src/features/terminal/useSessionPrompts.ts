@@ -328,13 +328,17 @@ export function useSessionPrompts({
   }, [])
 
   const updateDockerImage = useCallback(
-    async (image: string) => {
+    async (image: string, mode: 'direct' | 'proxy' = 'proxy') => {
       const cleanImg = image.trim()
       if (!sessionId || !cleanImg || dockerUpdatingImage) return
       setDockerUpdatingImage(cleanImg)
       lastPullMessageRef.current = ''
       try {
-        await api.dockerProxyPullImage(sessionId, cleanImg)
+        if (mode === 'direct') {
+          await api.dockerDirectPullImage(sessionId, cleanImg)
+        } else {
+          await api.dockerProxyPullImage(sessionId, cleanImg)
+        }
         const nextSummary = await api.checkDockerContainersUpdates(sessionId)
         if (mountedRef.current) {
           setDockerUpdate(nextSummary)

@@ -25,11 +25,13 @@ type serverContainerState struct {
 	composeService string
 	imageCreated   string
 	repoDigests    []string
+	rootFSLayers   []string
 }
 
 type localTagState struct {
-	imageID string
-	created string
+	imageID      string
+	created      string
+	rootFSLayers []string
 }
 
 type serverDockerState struct {
@@ -83,8 +85,13 @@ func inspectServerDockerState(ctx context.Context, exec SessionExecutor, session
 		return st, errors.New("SSH 会话执行器未就绪")
 	}
 
-	cmd := `_dk() { if docker "$@" 2>/dev/null; then return 0; fi; if command -v sudo >/dev/null 2>&1; then sudo -n docker "$@" 2>/dev/null && return 0; fi; return 1; }
-_info=$(_dk info --format '{{.OSType}}|{{.Architecture}}|{{.Variant}}' || _dk info --format '{{.OSType}}|{{.Architecture}}' || true)
+	cmd := `_SUDO=0
+_dk() { if [ "$_SUDO" -eq 1 ]; then sudo -n docker "$@" 2>/dev/null; return $?; fi; docker "$@" 2>/dev/null; }
+_info=$(docker info --format '{{.OSType}}|{{.Architecture}}|{{.Variant}}' 2>/dev/null || docker info --format '{{.OSType}}|{{.Architecture}}' 2>/dev/null || true)
+if [ -z "$_info" ] && command -v sudo >/dev/null 2>&1; then
+  _SUDO=1
+  _info=$(sudo -n docker info --format '{{.OSType}}|{{.Architecture}}|{{.Variant}}' 2>/dev/null || sudo -n docker info --format '{{.OSType}}|{{.Architecture}}' 2>/dev/null || true)
+fi
 if [ -z "$_info" ]; then
   echo '__DK_AVAIL=0__'
   exit 0
@@ -96,33 +103,59 @@ if [ -n "$_ps" ]; then
   printf '%s\n' "$_ps" | while IFS= read -r _pline; do
     [ -n "$_pline" ] && printf '__DK_PS__|%s\n' "$_pline"
   done
-  _meta=$(printf '%s\n' "$_ps" | cut -d'|' -f1 | while IFS= read -r _cid; do
-    [ -z "$_cid" ] && continue
-    _dk inspect --format '{{.Id}}|{{.Config.Image}}|{{.Image}}|{{with .Config.Labels}}{{with (index . "com.docker.compose.project.working_dir")}}{{.}}{{end}}{{end}}|{{with .Config.Labels}}{{with (index . "com.docker.compose.service")}}{{.}}{{end}}{{end}}' "$_cid" || true
-  done)
+  _cids=$(printf '%s\n' "$_ps" | cut -d'|' -f1)
+  if [ "$_SUDO" -eq 1 ]; then
+    _meta=$(printf '%s\n' "$_cids" | xargs -n 50 sudo -n docker inspect --format '{{.Id}}|{{.Config.Image}}|{{.Image}}|{{with .Config.Labels}}{{with (index . "com.docker.compose.project.working_dir")}}{{.}}{{end}}{{end}}|{{with .Config.Labels}}{{with (index . "com.docker.compose.service")}}{{.}}{{end}}{{end}}' 2>/dev/null || true)
+  else
+    _meta=$(printf '%s\n' "$_cids" | xargs -n 50 docker inspect --format '{{.Id}}|{{.Config.Image}}|{{.Image}}|{{with .Config.Labels}}{{with (index . "com.docker.compose.project.working_dir")}}{{.}}{{end}}{{end}}|{{with .Config.Labels}}{{with (index . "com.docker.compose.service")}}{{.}}{{end}}{{end}}' 2>/dev/null || true)
+  fi
+  if [ -z "$_meta" ]; then
+    _meta=$(printf '%s\n' "$_cids" | while IFS= read -r _cid; do
+      [ -z "$_cid" ] && continue
+      _dk inspect --format '{{.Id}}|{{.Config.Image}}|{{.Image}}|{{with .Config.Labels}}{{with (index . "com.docker.compose.project.working_dir")}}{{.}}{{end}}{{end}}|{{with .Config.Labels}}{{with (index . "com.docker.compose.service")}}{{.}}{{end}}{{end}}' "$_cid" || true
+    done)
+  fi
   if [ -n "$_meta" ]; then
     printf '%s\n' "$_meta" | while IFS= read -r _mline; do
       [ -n "$_mline" ] && printf '__DK_META__|%s\n' "$_mline"
     done
     _imgids=$(printf '%s\n' "$_meta" | cut -d'|' -f3 | grep -v '^$' | sort -u || true)
     if [ -n "$_imgids" ]; then
-      printf '%s\n' "$_imgids" | while IFS= read -r _iid; do
-        [ -z "$_iid" ] && continue
-        _ival=$(_dk image inspect --format '{{.Id}}|{{.Created}}|{{json .RepoDigests}}|{{json .RepoTags}}' "$_iid" || true)
-        if [ -n "$_ival" ]; then
-          printf '__DK_IMG__|%s\n' "$_ival"
-        fi
+      if [ "$_SUDO" -eq 1 ]; then
+        _ivals=$(printf '%s\n' "$_imgids" | xargs -n 50 sudo -n docker image inspect --format '{{.Id}}|{{.Created}}|{{json .RepoDigests}}|{{json .RepoTags}}|{{json .RootFS.Layers}}' 2>/dev/null || true)
+      else
+        _ivals=$(printf '%s\n' "$_imgids" | xargs -n 50 docker image inspect --format '{{.Id}}|{{.Created}}|{{json .RepoDigests}}|{{json .RepoTags}}|{{json .RootFS.Layers}}' 2>/dev/null || true)
+      fi
+      if [ -z "$_ivals" ]; then
+        _ivals=$(printf '%s\n' "$_imgids" | while IFS= read -r _iid; do
+          [ -z "$_iid" ] && continue
+          _dk image inspect --format '{{.Id}}|{{.Created}}|{{json .RepoDigests}}|{{json .RepoTags}}|{{json .RootFS.Layers}}' "$_iid" || true
+        done)
+      fi
+      printf '%s\n' "$_ivals" | while IFS= read -r _ival; do
+        [ -n "$_ival" ] && printf '__DK_IMG__|%s\n' "$_ival"
       done
     fi
     _refs=$(printf '%s\n' "$_meta" | cut -d'|' -f2 | grep -v '^$' | grep -v '^sha256:' | sort -u || true)
     if [ -n "$_refs" ]; then
-      printf '%s\n' "$_refs" | while IFS= read -r _ref; do
-        [ -z "$_ref" ] && continue
-        _tval=$(_dk image inspect --format '{{.Id}}|{{.Created}}' "$_ref" || true)
-        if [ -n "$_tval" ]; then
-          printf '__DK_TAG__|%s|%s\n' "$_ref" "$_tval"
-        fi
-      done
+      if [ "$_SUDO" -eq 1 ]; then
+        _tvals=$(printf '%s\n' "$_refs" | xargs -n 50 sudo -n docker image inspect --format '{{.Id}}|{{.Created}}|{{json .RepoTags}}|{{json .RootFS.Layers}}' 2>/dev/null || true)
+      else
+        _tvals=$(printf '%s\n' "$_refs" | xargs -n 50 docker image inspect --format '{{.Id}}|{{.Created}}|{{json .RepoTags}}|{{json .RootFS.Layers}}' 2>/dev/null || true)
+      fi
+      if [ -n "$_tvals" ]; then
+        printf '%s\n' "$_tvals" | while IFS= read -r _tval; do
+          [ -n "$_tval" ] && printf '__DK_TAG__|%s\n' "$_tval"
+        done
+      else
+        printf '%s\n' "$_refs" | while IFS= read -r _ref; do
+          [ -z "$_ref" ] && continue
+          _tval=$(_dk image inspect --format '{{.Id}}|{{.Created}}|{{json .RepoTags}}|{{json .RootFS.Layers}}' "$_ref" || true)
+          if [ -n "$_tval" ]; then
+            printf '__DK_TAG__|%s|%s\n' "$_ref" "$_tval"
+          fi
+        done
+      fi
     fi
   fi
 fi
@@ -194,9 +227,10 @@ func parseServerDockerStateOutput(raw string) serverDockerState {
 		composeService string
 	}
 	type imgRow struct {
-		created     string
-		repoDigests []string
-		repoTags    []string
+		created      string
+		repoDigests  []string
+		repoTags     []string
+		rootFSLayers []string
 	}
 
 	var psRows []psRow
@@ -281,19 +315,60 @@ func parseServerDockerStateOutput(raw string) serverDockerState {
 						_ = json.Unmarshal([]byte(tRaw), &tags)
 					}
 				}
+				var layers []string
+				if len(fields) >= 5 {
+					if lRaw := cleanStateField(fields[4]); lRaw != "" {
+						_ = json.Unmarshal([]byte(lRaw), &layers)
+					}
+				}
 				if imgID != "" {
-					imgByID[imgID] = imgRow{created: created, repoDigests: digests, repoTags: tags}
+					imgByID[imgID] = imgRow{created: created, repoDigests: digests, repoTags: tags, rootFSLayers: layers}
 				}
 			}
 			continue
 		}
 		if fields, ok := splitStateFields(t, "__DK_TAG__"); ok {
-			if len(fields) >= 3 {
+			if len(fields) >= 3 && strings.HasPrefix(cleanStateField(fields[0]), "sha256:") {
+				tid := cleanStateField(fields[0])
+				created := cleanStateField(fields[1])
+				var repoTags []string
+				if tRaw := cleanStateField(fields[2]); tRaw != "" {
+					_ = json.Unmarshal([]byte(tRaw), &repoTags)
+				}
+				var layers []string
+				if len(fields) >= 4 {
+					if lRaw := cleanStateField(fields[3]); lRaw != "" {
+						_ = json.Unmarshal([]byte(lRaw), &layers)
+					}
+				}
+				if tid != "" {
+					ts := localTagState{imageID: tid, created: created, rootFSLayers: layers}
+					for _, rt := range repoTags {
+						cleanTag := strings.TrimSpace(rt)
+						if cleanTag == "" || strings.Contains(cleanTag, "<none>") {
+							continue
+						}
+						st.tagsByRef[cleanTag] = ts
+						st.tagsByRef[canonicalImageKey(cleanTag)] = ts
+					}
+				}
+			} else if len(fields) >= 3 {
 				ref := cleanStateField(fields[0])
 				tid := cleanStateField(fields[1])
 				created := cleanStateField(fields[2])
+				var layers []string
+				if len(fields) >= 5 {
+					if lRaw := cleanStateField(fields[4]); lRaw != "" {
+						_ = json.Unmarshal([]byte(lRaw), &layers)
+					}
+				} else if len(fields) >= 4 && strings.HasPrefix(cleanStateField(fields[3]), "[") {
+					var maybeList []string
+					if _ = json.Unmarshal([]byte(cleanStateField(fields[3])), &maybeList); len(maybeList) > 0 && strings.HasPrefix(maybeList[0], "sha256:") {
+						layers = maybeList
+					}
+				}
 				if ref != "" && tid != "" {
-					ts := localTagState{imageID: tid, created: created}
+					ts := localTagState{imageID: tid, created: created, rootFSLayers: layers}
 					st.tagsByRef[ref] = ts
 					st.tagsByRef[canonicalImageKey(ref)] = ts
 				}
@@ -319,6 +394,7 @@ func parseServerDockerStateOutput(raw string) serverDockerState {
 		if im, ok := imgByID[c.imageID]; ok {
 			c.imageCreated = im.created
 			c.repoDigests = im.repoDigests
+			c.rootFSLayers = im.rootFSLayers
 			if isRawImageRef(c.configImage) || c.configImage == "" {
 				if fb := fallbackStateImage(im.repoTags, im.repoDigests); fb != "" {
 					c.configImage = fb
@@ -383,7 +459,7 @@ func CheckServerDockerUpdates(
 	}
 	close(jobs)
 
-	workers := 4
+	workers := 6
 	if len(uniqueRefs) < workers {
 		workers = len(uniqueRefs)
 	}
@@ -396,11 +472,11 @@ func CheckServerDockerUpdates(
 				if ctx.Err() != nil {
 					return
 				}
-				rCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+				rCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 				rem, rErr := regClient.ResolveImage(rCtx, ref, st.osName, st.arch, st.variant)
 				var created string
 				if rErr == nil && rem != nil {
-					created, _ = regClient.FetchImageCreated(rCtx, rem)
+					created, _, _ = regClient.FetchImageConfigMeta(rCtx, rem)
 				}
 				cancel()
 				resMu.Lock()
@@ -425,13 +501,15 @@ func CheckServerDockerUpdates(
 		if !hasTag {
 			tagState, hasTag = st.tagsByRef[canonicalImageKey(c.configImage)]
 		}
-		localTagNewer := hasTag && tagState.imageID != "" && c.imageID != "" && tagState.imageID != c.imageID
+		localTagNewer := hasTag && tagState.imageID != "" && c.imageID != "" && tagState.imageID != c.imageID && !sameRootFSLayers(c.rootFSLayers, tagState.rootFSLayers)
 		item.LocalTagNewer = localTagNewer
 		if localTagNewer && tagState.created != "" {
 			item.RemoteCreated = tagState.created
 		}
 
-		if info, ok := results[c.configImage]; ok {
+		if isRawImageRef(c.configImage) || strings.TrimSpace(c.configImage) == "" {
+			item.CheckError = "无镜像标签"
+		} else if info, ok := results[c.configImage]; ok {
 			if info.err != nil {
 				item.CheckError = info.err.Error()
 			} else if info.resolved != nil {
@@ -445,17 +523,22 @@ func CheckServerDockerUpdates(
 					item.RemoteCreated = info.created
 				}
 				runningInspect := localDockerImageInspect{
-					exists:      c.imageID != "" || len(c.repoDigests) > 0,
-					imageID:     c.imageID,
-					repoDigests: c.repoDigests,
+					exists:       c.imageID != "" || len(c.repoDigests) > 0 || len(c.rootFSLayers) > 0,
+					imageID:      c.imageID,
+					repoDigests:  c.repoDigests,
+					rootFSLayers: c.rootFSLayers,
 				}
-				matched, _ := localMatchesRemote(runningInspect, rem)
-				if !matched {
-					item.HasUpdate = true
+				if !runningInspect.exists {
+					item.CheckError = "本地镜像信息不可用"
+				} else {
+					matched, _ := localMatchesRemote(runningInspect, rem)
+					if !matched {
+						item.HasUpdate = true
+					}
 				}
 			}
-		} else if isRawImageRef(c.configImage) || strings.TrimSpace(c.configImage) == "" {
-			item.CheckError = "无镜像标签"
+		} else {
+			item.CheckError = "检查超时"
 		}
 		if localTagNewer {
 			item.HasUpdate = true
@@ -512,7 +595,7 @@ func RecreateContainersForImages(
 		if !ok {
 			tagState, ok = st.tagsByRef[cKey]
 		}
-		if !ok || tagState.imageID == "" || c.imageID == tagState.imageID {
+		if !ok || tagState.imageID == "" || c.imageID == tagState.imageID || sameRootFSLayers(c.rootFSLayers, tagState.rootFSLayers) {
 			continue
 		}
 
@@ -579,6 +662,67 @@ func RecreateContainersForImages(
 	return recreated, standaloneSkipped, nil
 }
 
+func buildContainerUpdateMessage(recreated int, skipped []string, fallbackMsg string) string {
+	switch {
+	case recreated > 0 && len(skipped) > 0:
+		return fmt.Sprintf("已更新 %d 个容器（%s 需手动重建）", recreated, strings.Join(skipped, "、"))
+	case recreated > 0:
+		return fmt.Sprintf("已更新 %d 个同镜像容器", recreated)
+	case len(skipped) > 0:
+		return fmt.Sprintf("镜像已就绪（%s 为非 Compose 容器，需手动重建）", strings.Join(skipped, "、"))
+	default:
+		return fallbackMsg
+	}
+}
+
+// UpdateImageAndContainersDirect runs `docker pull` directly on the remote server (without proxy)
+// and recreates all Compose containers sharing imageRef whose running image is outdated.
+func UpdateImageAndContainersDirect(
+	ctx context.Context,
+	exec SessionExecutor,
+	sessionID string,
+	imageRef string,
+	onProgress func(stage string, percent int, msg string),
+) (models.DockerProxyUpdateResult, error) {
+	cleanImg := strings.TrimSpace(imageRef)
+	res := models.DockerProxyUpdateResult{Image: cleanImg}
+	if exec == nil {
+		return res, errors.New("SSH 会话执行器未就绪")
+	}
+	if cleanImg == "" {
+		return res, errors.New("镜像名称不能为空")
+	}
+	emit := func(stage string, pct int, msg string) {
+		if onProgress != nil {
+			onProgress(stage, pct, msg)
+		}
+	}
+
+	emit("pull", 10, "直接拉取镜像...")
+	qImg := shellQuote(cleanImg)
+	pullCmd := fmt.Sprintf(
+		`if docker info >/dev/null 2>&1; then docker pull %s; elif command -v sudo >/dev/null 2>&1; then sudo -n docker pull %s; else docker pull %s; fi`,
+		qImg, qImg, qImg,
+	)
+	if out, err := exec.ExecOnSession(ctx, sessionID, pullCmd, nil, 20*time.Minute); err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg == "" {
+			msg = err.Error()
+		}
+		return res, fmt.Errorf("直接拉取失败: %s", msg)
+	}
+
+	emit("restart", 88, "同步更新同镜像容器...")
+	recreated, skipped, recErr := RecreateContainersForImages(ctx, exec, sessionID, []string{cleanImg}, "")
+	res.RecreatedCount = recreated
+	res.StandaloneSkipped = skipped
+	if recErr != nil {
+		return res, recErr
+	}
+	res.Message = buildContainerUpdateMessage(recreated, skipped, "镜像已拉取")
+	return res, nil
+}
+
 // UpdateImageAndContainersViaProxy ensures imageRef is up to date on the remote daemon
 // (skipping download when local tag already matches upstream digest) and automatically recreates
 // all Compose containers on the server sharing imageRef whose running image ID is outdated.
@@ -615,6 +759,7 @@ func UpdateImageAndContainersViaProxy(
 	if loc.exists {
 		regClient := NewRegistryClient(netproxy.NewHTTPClient(proxyCfg, 15*time.Second))
 		if rem, rErr := regClient.ResolveImage(ctx, cleanImg, targetOS, targetArch, targetVariant); rErr == nil {
+			_, _, _ = regClient.FetchImageConfigMeta(ctx, rem)
 			if matched, _ := localMatchesRemote(loc, rem); matched {
 				res.SkippedPull = true
 			}
@@ -637,15 +782,6 @@ func UpdateImageAndContainersViaProxy(
 		return res, recErr
 	}
 
-	switch {
-	case recreated > 0 && len(skipped) > 0:
-		res.Message = fmt.Sprintf("已更新 %d 个容器（%s 需手动重建）", recreated, strings.Join(skipped, "、"))
-	case recreated > 0:
-		res.Message = fmt.Sprintf("已更新 %d 个同镜像容器", recreated)
-	case len(skipped) > 0:
-		res.Message = fmt.Sprintf("镜像已就绪（%s 为非 Compose 容器，需手动重建）", strings.Join(skipped, "、"))
-	default:
-		res.Message = "镜像已导入"
-	}
+	res.Message = buildContainerUpdateMessage(recreated, skipped, "镜像已导入")
 	return res, nil
 }

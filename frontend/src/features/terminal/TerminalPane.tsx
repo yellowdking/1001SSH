@@ -302,7 +302,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
           summary={prompts.dockerUpdate}
           updatingImage={prompts.dockerUpdatingImage}
           offsetTop={Boolean(prompts.activeComposePrompt || prompts.setipPrompt)}
-          onUpdateImage={(img) => void prompts.updateDockerImage(img)}
+          onUpdateImage={(img, mode) => void prompts.updateDockerImage(img, mode)}
           onOpenContainers={onOpenDockerOps}
           onDismiss={prompts.dismissDockerUpdate}
         />

@@ -45,10 +45,23 @@ func findComposeFileInEntries(entries []models.SFTPFileEntry) string {
 }
 
 type localDockerImageInspect struct {
-	exists      bool
-	imageID     string
-	created     string
-	repoDigests []string
+	exists       bool
+	imageID      string
+	created      string
+	repoDigests  []string
+	rootFSLayers []string
+}
+
+func sameRootFSLayers(a, b []string) bool {
+	if len(a) == 0 || len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if strings.TrimSpace(a[i]) == "" || strings.TrimSpace(a[i]) != strings.TrimSpace(b[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 func extractDigestPart(s string) string {
@@ -84,6 +97,12 @@ func localMatchesRemote(loc localDockerImageInspect, rem *ResolvedImage) (matche
 		if c == rem.IndexDigest || c == rem.PlatformDigest || c == rem.ConfigDigest {
 			return true, c
 		}
+	}
+	if sameRootFSLayers(loc.rootFSLayers, rem.RootFSDiffIDs) {
+		if localSummary == "" && len(loc.rootFSLayers) > 0 {
+			localSummary = loc.rootFSLayers[0]
+		}
+		return true, localSummary
 	}
 	return false, localSummary
 }
@@ -215,7 +234,7 @@ func CheckComposeDirUpdates(
 			if remoteDigest == "" {
 				remoteDigest = rem.PlatformDigest
 			}
-			remoteCreated, _ = regClient.FetchImageCreated(ctx, rem)
+			remoteCreated, _, _ = regClient.FetchImageConfigMeta(ctx, rem)
 			matched, _ = localMatchesRemote(loc, rem)
 		}
 
@@ -336,7 +355,7 @@ func inspectRemoteImagesBatch(
 		qRaw := shellQuote(img)
 		qCanon := shellQuote(canonicalTag)
 		sb.WriteString(fmt.Sprintf(
-			`OUT="$(run_dk image inspect --format '{{.Id}}|{{.Created}}|{{json .RepoDigests}}' %s || run_dk image inspect --format '{{.Id}}|{{.Created}}|{{json .RepoDigests}}' %s || true)"`+"\n",
+			`OUT="$(run_dk image inspect --format '{{.Id}}|{{.Created}}|{{json .RepoDigests}}|{{json .RootFS.Layers}}' %s || run_dk image inspect --format '{{.Id}}|{{.Created}}|{{json .RepoDigests}}|{{json .RootFS.Layers}}' %s || true)"`+"\n",
 			qRaw, qCanon,
 		))
 		sb.WriteString(fmt.Sprintf(`printf '__GSSH_IMG_%d__|%%s\n' "$OUT"`+"\n", i))
@@ -372,6 +391,7 @@ func inspectRemoteImagesBatch(
 		}
 		var created string
 		var repoDigests []string
+		var rootFSLayers []string
 		if hasSep {
 			restTrim := strings.TrimSpace(rest)
 			if strings.HasPrefix(restTrim, "[") || restTrim == "null" {
@@ -379,19 +399,27 @@ func inspectRemoteImagesBatch(
 				if restTrim != "null" {
 					_ = json.Unmarshal([]byte(restTrim), &repoDigests)
 				}
-			} else if cPart, dPart, hasThird := strings.Cut(restTrim, "|"); hasThird {
+			} else if cPart, tail, hasThird := strings.Cut(restTrim, "|"); hasThird {
 				created = strings.TrimSpace(cPart)
+				dPart, lPart, hasFourth := strings.Cut(tail, "|")
 				dTrim := strings.TrimSpace(dPart)
 				if dTrim != "" && dTrim != "null" {
 					_ = json.Unmarshal([]byte(dTrim), &repoDigests)
 				}
+				if hasFourth {
+					lTrim := strings.TrimSpace(lPart)
+					if lTrim != "" && lTrim != "null" {
+						_ = json.Unmarshal([]byte(lTrim), &rootFSLayers)
+					}
+				}
 			}
 		}
 		out[images[idx]] = localDockerImageInspect{
-			exists:      true,
-			imageID:     idPart,
-			created:     created,
-			repoDigests: repoDigests,
+			exists:       true,
+			imageID:      idPart,
+			created:      created,
+			repoDigests:  repoDigests,
+			rootFSLayers: rootFSLayers,
 		}
 	}
 	return out, nil

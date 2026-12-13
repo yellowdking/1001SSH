@@ -6,7 +6,7 @@ interface DockerUpdatePopupProps {
   summary: DockerUpdateSummary | null
   updatingImage?: string
   offsetTop?: boolean
-  onUpdateImage?: (image: string) => void
+  onUpdateImage?: (image: string, mode: 'direct' | 'proxy') => void
   onOpenContainers?: () => void
   onDismiss?: () => void
 }
@@ -67,7 +67,7 @@ export function DockerUpdatePopup({
   return (
     <div
       data-testid="docker-update-popup"
-      className={`pointer-events-auto absolute ${posClass} z-30 w-[340px] max-w-[calc(100%-1.5rem)] rounded-xl bg-ag-panel/95 backdrop-blur-md border border-amber-500/40 shadow-ag p-2.5 space-y-2 text-xs select-none`}
+      className={`pointer-events-auto absolute ${posClass} z-30 w-[370px] max-w-[calc(100%-1.5rem)] rounded-xl bg-ag-panel/95 backdrop-blur-md border border-amber-500/40 shadow-ag p-2.5 space-y-2 text-xs select-none`}
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -126,19 +126,34 @@ export function DockerUpdatePopup({
                   <div className="text-[10px] font-mono text-ag-subtle truncate">{diff.detail}</div>
                 )}
               </div>
-              <button
-                type="button"
-                disabled={Boolean(updatingImage) || !it.image}
-                onClick={() => onUpdateImage?.(it.image)}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 text-[11px] font-medium shrink-0 transition disabled:opacity-45"
-              >
-                {isUpdating ? (
-                  <Loader2 className="w-3 h-3 animate-spin" />
-                ) : (
-                  <Download className="w-3 h-3" />
-                )}
-                更新
-              </button>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  disabled={Boolean(updatingImage) || !it.image}
+                  onClick={() => onUpdateImage?.(it.image, 'direct')}
+                  className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md bg-ag-elevated hover:bg-ag-hover border border-ag-border text-ag-text text-[11px] font-medium shrink-0 transition disabled:opacity-45"
+                >
+                  {isUpdating ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Download className="w-3 h-3" />
+                  )}
+                  直接
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(updatingImage) || !it.image}
+                  onClick={() => onUpdateImage?.(it.image, 'proxy')}
+                  className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 text-[11px] font-medium shrink-0 transition disabled:opacity-45"
+                >
+                  {isUpdating ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Download className="w-3 h-3" />
+                  )}
+                  代理
+                </button>
+              </div>
             </div>
           )
         })}

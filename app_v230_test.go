@@ -31,6 +31,7 @@ var (
 	_ func(*App, string, string) (models.ComposeUpdatePrompt, error)               = (*App).ComposeCheckDir
 	_ func(*App, string, string, string, []string) error                           = (*App).ComposeRunUpdate
 	_ func(*App, string, string) error                                             = (*App).DockerProxyPullImage
+	_ func(*App, string, string) error                                             = (*App).DockerDirectPullImage
 )
 
 func TestDesktopV230SuggestCommandsLimit8DiversityShortcutsAndServerHosts(t *testing.T) {

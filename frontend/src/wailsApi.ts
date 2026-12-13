@@ -137,6 +137,8 @@ export const api = {
     callGo<void>('ComposeRunUpdate', sessionId, dir, mode, images),
   dockerProxyPullImage: (sessionId: string, image: string) =>
     callGo<void>('DockerProxyPullImage', sessionId, image),
+  dockerDirectPullImage: (sessionId: string, image: string) =>
+    callGo<void>('DockerDirectPullImage', sessionId, image),
   checkDockerContainersUpdates: (sessionId: string) =>
     callGo<DockerUpdateSummary>('CheckDockerContainersUpdates', sessionId),
   sessionProxyGetStatus: (sessionId: string) =>

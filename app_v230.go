@@ -94,7 +94,7 @@ func (a *App) onSessionConnectedHook(sessionID, serverID string) {
 		return
 	}
 	go func() {
-		checkCtx, cancel := context.WithTimeout(bgCtx, 25*time.Second)
+		checkCtx, cancel := context.WithTimeout(bgCtx, 45*time.Second)
 		defer cancel()
 		summary, sErr := dockerproxy.CheckServerDockerUpdates(
 			checkCtx,
@@ -518,7 +518,7 @@ func (a *App) ComposeCheckDir(sessionID, dir string) (models.ComposeUpdatePrompt
 		srvID = sshMgr.GetSessionServerID(sid)
 	}
 	entries := sshMgr.PeekCachedDirEntries(sid, cleanInputDir)
-	checkCtx, cancel := context.WithTimeout(a.bgContext(), 25*time.Second)
+	checkCtx, cancel := context.WithTimeout(a.bgContext(), 45*time.Second)
 	defer cancel()
 
 	prompt, err := dockerproxy.CheckComposeDirUpdates(
@@ -588,7 +588,7 @@ func (a *App) CheckDockerContainersUpdates(sessionID string) (models.DockerUpdat
 	if sid != "" {
 		srvID = sshMgr.GetSessionServerID(sid)
 	}
-	checkCtx, cancel := context.WithTimeout(a.bgContext(), 25*time.Second)
+	checkCtx, cancel := context.WithTimeout(a.bgContext(), 45*time.Second)
 	defer cancel()
 	return dockerproxy.CheckServerDockerUpdates(
 		checkCtx,
@@ -644,6 +644,58 @@ func (a *App) DockerProxyPullImage(sessionID, image string) error {
 		SessionID: sid,
 		Dir:       "",
 		Mode:      "proxy",
+		Stage:     "done",
+		Percent:   100,
+		Message:   doneMsg,
+		Done:      true,
+	})
+	return nil
+}
+
+func (a *App) DockerDirectPullImage(sessionID, image string) error {
+	_, sshMgr, _, err := a.unlockedDeps()
+	if err != nil {
+		return err
+	}
+	sid := strings.TrimSpace(sessionID)
+	res, err := dockerproxy.UpdateImageAndContainersDirect(
+		a.bgContext(),
+		sshMgr,
+		sid,
+		image,
+		func(stage string, percent int, msg string) {
+			a.emitEvent("compose:update-progress", models.ComposeUpdateProgressEvent{
+				SessionID: sid,
+				Dir:       "",
+				Mode:      "direct",
+				Stage:     stage,
+				Percent:   percent,
+				Message:   msg,
+				Done:      false,
+			})
+		},
+	)
+	if err != nil {
+		a.emitEvent("compose:update-progress", models.ComposeUpdateProgressEvent{
+			SessionID: sid,
+			Dir:       "",
+			Mode:      "direct",
+			Stage:     "error",
+			Percent:   0,
+			Message:   "更新失败",
+			Done:      true,
+			Error:     err.Error(),
+		})
+		return err
+	}
+	doneMsg := res.Message
+	if strings.TrimSpace(doneMsg) == "" {
+		doneMsg = "镜像已拉取"
+	}
+	a.emitEvent("compose:update-progress", models.ComposeUpdateProgressEvent{
+		SessionID: sid,
+		Dir:       "",
+		Mode:      "direct",
 		Stage:     "done",
 		Percent:   100,
 		Message:   doneMsg,

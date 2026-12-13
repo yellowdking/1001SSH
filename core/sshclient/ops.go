@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	opsInspectTimeout   = 12 * time.Second
+	opsInspectTimeout   = 20 * time.Second
 	opsActionTimeout    = 15 * time.Second
 	maxDockerLogBytes   = 64 * 1024
 	defaultDockerTail   = 120
@@ -86,26 +86,51 @@ func buildOpsInspectCommand(section string) (string, error) {
 		parts = append(parts,
 			fmt.Sprintf("echo '%s'", opsSectionDockMark),
 			`_dk() { if docker "$@" 2>/dev/null; then return 0; fi; if command -v sudo >/dev/null 2>&1; then sudo -n docker "$@" 2>/dev/null && return 0; fi; return 1; }
-if command -v docker >/dev/null 2>&1 && _dout=$(docker ps -a --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Ports}}' 2>/dev/null || (command -v sudo >/dev/null 2>&1 && sudo -n docker ps -a --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Ports}}' 2>/dev/null)); then
+_SUDO=0
+_dk_ok=0
+if command -v docker >/dev/null 2>&1; then
+  if _dout=$(docker ps -a --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Ports}}' 2>/dev/null); then
+    _dk_ok=1
+  elif command -v sudo >/dev/null 2>&1 && _dout=$(sudo -n docker ps -a --no-trunc --format '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Ports}}' 2>/dev/null); then
+    _SUDO=1
+    _dk_ok=1
+  fi
+fi
+if [ "$_dk_ok" -eq 1 ]; then
   echo '__DOCKER_AVAILABLE=1__'
   if [ -n "$_dout" ]; then
     printf '%s\n' "$_dout"
-    _meta=$(printf '%s\n' "$_dout" | cut -f1 | while IFS= read -r _cid; do
-      [ -z "$_cid" ] && continue
-      _dk inspect --format '{{.Id}}|{{.Config.Image}}|{{.Image}}|{{with .Config.Labels}}{{with (index . "com.docker.compose.project.working_dir")}}{{.}}{{end}}{{end}}|{{with .Config.Labels}}{{with (index . "com.docker.compose.service")}}{{.}}{{end}}{{end}}' "$_cid" || true
-    done)
+    _cids=$(printf '%s\n' "$_dout" | cut -f1)
+    if [ "$_SUDO" -eq 1 ]; then
+      _meta=$(printf '%s\n' "$_cids" | xargs -n 50 sudo -n docker inspect --format '{{.Id}}|{{.Config.Image}}|{{.Image}}|{{with .Config.Labels}}{{with (index . "com.docker.compose.project.working_dir")}}{{.}}{{end}}{{end}}|{{with .Config.Labels}}{{with (index . "com.docker.compose.service")}}{{.}}{{end}}{{end}}' 2>/dev/null || true)
+    else
+      _meta=$(printf '%s\n' "$_cids" | xargs -n 50 docker inspect --format '{{.Id}}|{{.Config.Image}}|{{.Image}}|{{with .Config.Labels}}{{with (index . "com.docker.compose.project.working_dir")}}{{.}}{{end}}{{end}}|{{with .Config.Labels}}{{with (index . "com.docker.compose.service")}}{{.}}{{end}}{{end}}' 2>/dev/null || true)
+    fi
+    if [ -z "$_meta" ]; then
+      _meta=$(printf '%s\n' "$_cids" | while IFS= read -r _cid; do
+        [ -z "$_cid" ] && continue
+        _dk inspect --format '{{.Id}}|{{.Config.Image}}|{{.Image}}|{{with .Config.Labels}}{{with (index . "com.docker.compose.project.working_dir")}}{{.}}{{end}}{{end}}|{{with .Config.Labels}}{{with (index . "com.docker.compose.service")}}{{.}}{{end}}{{end}}' "$_cid" || true
+      done)
+    fi
     if [ -n "$_meta" ]; then
       printf '%s\n' "$_meta" | while IFS= read -r _mline; do
         [ -n "$_mline" ] && printf '__DOCKER_META__|%s\n' "$_mline"
       done
       _imgids=$(printf '%s\n' "$_meta" | cut -d'|' -f3 | grep -v '^$' | sort -u || true)
       if [ -n "$_imgids" ]; then
-        printf '%s\n' "$_imgids" | while IFS= read -r _iid; do
-          [ -z "$_iid" ] && continue
-          _ival=$(_dk image inspect --format '{{.Id}}|{{.Created}}|{{json .RepoDigests}}|{{json .RepoTags}}' "$_iid" || true)
-          if [ -n "$_ival" ]; then
-            printf '__DOCKER_IMG__|%s\n' "$_ival"
-          fi
+        if [ "$_SUDO" -eq 1 ]; then
+          _ivals=$(printf '%s\n' "$_imgids" | xargs -n 50 sudo -n docker image inspect --format '{{.Id}}|{{.Created}}|{{json .RepoDigests}}|{{json .RepoTags}}' 2>/dev/null || true)
+        else
+          _ivals=$(printf '%s\n' "$_imgids" | xargs -n 50 docker image inspect --format '{{.Id}}|{{.Created}}|{{json .RepoDigests}}|{{json .RepoTags}}' 2>/dev/null || true)
+        fi
+        if [ -z "$_ivals" ]; then
+          _ivals=$(printf '%s\n' "$_imgids" | while IFS= read -r _iid; do
+            [ -z "$_iid" ] && continue
+            _dk image inspect --format '{{.Id}}|{{.Created}}|{{json .RepoDigests}}|{{json .RepoTags}}' "$_iid" || true
+          done)
+        fi
+        printf '%s\n' "$_ivals" | while IFS= read -r _ival; do
+          [ -n "$_ival" ] && printf '__DOCKER_IMG__|%s\n' "$_ival"
         done
       fi
       _imgrefs=$(printf '%s\n' "$_meta" | cut -d'|' -f2 | grep -v '^$' | grep -v '^sha256:' | sort -u || true)

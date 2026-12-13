@@ -53,8 +53,10 @@ func TestDockerUpdateSummaryEventAndRPCLockedState(t *testing.T) {
 	}
 
 	_ = callRPC[bool](t, eng, "lockVault", `{}`)
-	resp := eng.CallJSON("checkDockerUpdates", `{"sessionId":"sess-docker-1"}`)
-	if !strings.Contains(resp, `"ok":false`) || !strings.Contains(resp, "保险库已锁定") {
-		t.Fatalf("expected locked vault rejection for checkDockerUpdates, got %s", resp)
+	for _, method := range []string{"checkDockerUpdates", "dockerDirectPullImage"} {
+		resp := eng.CallJSON(method, `{"sessionId":"sess-docker-1","image":"alpine:latest"}`)
+		if !strings.Contains(resp, `"ok":false`) || !strings.Contains(resp, "保险库已锁定") {
+			t.Fatalf("expected locked vault rejection for %s, got %s", method, resp)
+		}
 	}
 }

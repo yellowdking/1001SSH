@@ -65,6 +65,8 @@ type ResolvedImage struct {
 	PlatformDigest string
 	ConfigDigest   string
 	ConfigSize     int64
+	ConfigCreated  string
+	RootFSDiffIDs  []string
 	Layers         []OCIDescriptor
 }
 
@@ -125,7 +127,7 @@ func (rc *RegistryClient) doRegistryGET(ctx context.Context, registry, repo, tar
 		if err != nil {
 			return nil, err
 		}
-		req.Header.Set("User-Agent", "1001SSH/2.7.4")
+		req.Header.Set("User-Agent", "1001SSH/2.7.5")
 		if accept != "" {
 			req.Header.Set("Accept", accept)
 		}
@@ -186,7 +188,7 @@ func (rc *RegistryClient) exchangeBearerToken(ctx context.Context, wwwAuth, repo
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("User-Agent", "1001SSH/2.7.4")
+	req.Header.Set("User-Agent", "1001SSH/2.7.5")
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := rc.HTTPClient.Do(req)
@@ -398,11 +400,14 @@ func (rc *RegistryClient) ResolveImage(
 	}, nil
 }
 
-// FetchImageCreated downloads the OCI image config blob (bounded to 1 MiB) and
-// extracts its build timestamp ("created" or last non-empty history[].created).
-func (rc *RegistryClient) FetchImageCreated(ctx context.Context, resolved *ResolvedImage) (string, error) {
+// FetchImageConfigMeta downloads the OCI image config blob (bounded to 1 MiB) once and
+// extracts its build timestamp ("created" or last non-empty history[].created) and rootfs.diff_ids.
+func (rc *RegistryClient) FetchImageConfigMeta(ctx context.Context, resolved *ResolvedImage) (string, []string, error) {
 	if resolved == nil || resolved.ConfigDigest == "" {
-		return "", nil
+		return "", nil, nil
+	}
+	if resolved.ConfigCreated != "" || len(resolved.RootFSDiffIDs) > 0 {
+		return resolved.ConfigCreated, resolved.RootFSDiffIDs, nil
 	}
 	scheme := resolved.Scheme
 	if scheme == "" {
@@ -411,36 +416,55 @@ func (rc *RegistryClient) FetchImageCreated(ctx context.Context, resolved *Resol
 	cfgURL := fmt.Sprintf("%s://%s/v2/%s/blobs/%s", scheme, resolved.Registry, resolved.Repo, resolved.ConfigDigest)
 	resp, err := rc.doRegistryGET(ctx, resolved.Registry, resolved.Repo, cfgURL, "application/vnd.oci.image.config.v1+json, application/json")
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		return "", fmt.Errorf("获取镜像配置失败: HTTP %d", resp.StatusCode)
+		return "", nil, fmt.Errorf("获取镜像配置失败: HTTP %d", resp.StatusCode)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	var cfg struct {
 		Created string `json:"created"`
 		History []struct {
 			Created string `json:"created"`
 		} `json:"history"`
+		RootFS struct {
+			DiffIDs []string `json:"diff_ids"`
+		} `json:"rootfs"`
 	}
 	if err := json.Unmarshal(raw, &cfg); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	if c := strings.TrimSpace(cfg.Created); c != "" {
-		return c, nil
-	}
-	for i := len(cfg.History) - 1; i >= 0; i-- {
-		if c := strings.TrimSpace(cfg.History[i].Created); c != "" {
-			return c, nil
+	created := strings.TrimSpace(cfg.Created)
+	if created == "" {
+		for i := len(cfg.History) - 1; i >= 0; i-- {
+			if c := strings.TrimSpace(cfg.History[i].Created); c != "" {
+				created = c
+				break
+			}
 		}
 	}
-	return "", nil
+	var diffIDs []string
+	for _, d := range cfg.RootFS.DiffIDs {
+		if t := strings.TrimSpace(d); t != "" {
+			diffIDs = append(diffIDs, t)
+		}
+	}
+	resolved.ConfigCreated = created
+	resolved.RootFSDiffIDs = diffIDs
+	return created, diffIDs, nil
+}
+
+// FetchImageCreated downloads the OCI image config blob (bounded to 1 MiB) and
+// extracts its build timestamp ("created" or last non-empty history[].created).
+func (rc *RegistryClient) FetchImageCreated(ctx context.Context, resolved *ResolvedImage) (string, error) {
+	created, _, err := rc.FetchImageConfigMeta(ctx, resolved)
+	return created, err
 }
 
 func (rc *RegistryClient) fetchManifestBytes(ctx context.Context, registry, repo, manifestURL string) ([]byte, string, string, error) {
