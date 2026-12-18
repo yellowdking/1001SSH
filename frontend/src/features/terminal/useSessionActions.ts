@@ -102,7 +102,7 @@ export function createSessionActions(d: ActionDeps) {
     try {
       await api.deleteServer(srv.id)
       d.showToast(`已删除服务器 ${srv.name}`)
-      void d.reloadServers()
+      await d.reloadServers()
     } catch (err) {
       d.showToast(`删除服务器失败: ${errMsg(err)}`, 'error')
     }

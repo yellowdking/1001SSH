@@ -101,6 +101,7 @@ function createHarness(
     sessionsRef.current = sessions
   }
 
+  const reloadServers = vi.fn().mockResolvedValue(undefined)
   const actions = createSessionActions({
     activeNav,
     activeNavRef,
@@ -129,7 +130,7 @@ function createHarness(
       settingsRef.current = settings
     },
     estimatePty: () => ({ cols: 120, rows: 36 }),
-    reloadServers: vi.fn().mockResolvedValue(undefined),
+    reloadServers,
     confirm: vi.fn().mockResolvedValue(true),
     showToast: (text, type) => toasts.push({ text, type }),
     getBroadcastSessionIds,
@@ -143,6 +144,7 @@ function createHarness(
     closedSessionIdsRef,
     terminalActionsRef,
     settingsRef,
+    reloadServers,
     setSessions,
     setActiveSessionId,
     toasts,
@@ -327,5 +329,21 @@ describe('useSessionActions', () => {
     await h.actions.handleToggleAutocomplete()
     expect(h.getState().settings.autocompleteEnabled).toBe(true)
     expect(h.toasts.some((t) => t.type === 'error' && t.text.includes('disk full'))).toBe(true)
+  })
+
+  it('awaits reloadServers after deleting a server so bound keys and tunnels refresh immediately', async () => {
+    const DeleteServer = vi.fn().mockResolvedValue(undefined)
+    const h = createHarness({ DeleteServer })
+    let resolvedRefresh = false
+    h.reloadServers.mockImplementationOnce(async () => {
+      await Promise.resolve()
+      resolvedRefresh = true
+    })
+
+    await h.actions.handleDeleteServer(makeServer('s-del'))
+
+    expect(DeleteServer).toHaveBeenCalledWith('s-del')
+    expect(h.reloadServers).toHaveBeenCalledTimes(1)
+    expect(resolvedRefresh).toBe(true)
   })
 })

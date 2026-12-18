@@ -75,8 +75,8 @@ func TestCoreEngineVaultLifecycleLockUnlockResetAndBiometricLock(t *testing.T) {
 	if err := json.Unmarshal([]byte(initRaw), &initResp); err != nil || !initResp.OK {
 		t.Fatalf("Init failed: %s (err=%v)", initRaw, err)
 	}
-	if gotVer := eng.getAppVersion(); gotVer != "2.7.8" {
-		t.Fatalf("expected default getAppVersion() == 2.7.8, got %q", gotVer)
+	if gotVer := eng.getAppVersion(); gotVer != "2.7.9" {
+		t.Fatalf("expected default getAppVersion() == 2.7.9, got %q", gotVer)
 	}
 	if initResp.Data.Locked || initResp.Data.HasPassword {
 		t.Fatalf("expected fresh vault unlocked without password, got %+v", initResp.Data)
@@ -489,5 +489,44 @@ func TestShortcutFillRejectsMultilineAndExecUsesCRWithoutLF(t *testing.T) {
 		if !strings.HasSuffix(chunk, "\r") {
 			t.Fatalf("expected trailing CR on executed line, got %q", chunk)
 		}
+	}
+}
+
+func TestDeleteServerRPCAutoUnbindsSSHKey(t *testing.T) {
+	eng := NewEngine()
+	t.Cleanup(eng.teardownExisting)
+
+	dataDir := filepath.Join(testTempDir(t), "AppSupport")
+	tempDir := filepath.Join(testTempDir(t), "tmp")
+	initResp := eng.InitSimple(dataDir, tempDir, "TestNode", defaultAppVersion, "", "yellowdking/1001SSH")
+	if !strings.Contains(initResp, `"ok":true`) {
+		t.Fatalf("InitSimple failed: %s", initResp)
+	}
+
+	key := callRPC[models.SSHKeyMeta](t, eng, "generateSSHKey", `{"name":"rpc-unbind","algorithm":"ed25519","passphrase":"","comment":""}`)
+	srv := callRPC[models.ServerView](t, eng, "saveServer", `{
+		"name":"BoundNode","host":"10.0.10.2","port":22,"username":"root","authType":"key","sshKeyId":"`+key.ID+`"
+	}`)
+
+	keysBefore := callRPC[[]models.SSHKeyMeta](t, eng, "listSSHKeys", `{}`)
+	if len(keysBefore) != 1 || keysBefore[0].UsageCount != 1 {
+		t.Fatalf("expected usageCount=1 before deleteServer, got %+v", keysBefore)
+	}
+
+	_ = callRPC[bool](t, eng, "deleteServer", `{"id":"`+srv.ID+`"}`)
+
+	keysAfter := callRPC[[]models.SSHKeyMeta](t, eng, "listSSHKeys", `{}`)
+	if len(keysAfter) != 1 || keysAfter[0].UsageCount != 0 {
+		t.Fatalf("expected usageCount=0 after deleteServer, got %+v", keysAfter)
+	}
+
+	renamed := callRPC[models.SSHKeyMeta](t, eng, "renameSSHKey", `{"id":"`+key.ID+`","name":"rpc-unbind-renamed"}`)
+	if renamed.Name != "rpc-unbind-renamed" {
+		t.Fatalf("expected renameSSHKey to succeed after deleteServer, got %+v", renamed)
+	}
+	_ = callRPC[bool](t, eng, "deleteSSHKey", `{"id":"`+key.ID+`"}`)
+	keysFinal := callRPC[[]models.SSHKeyMeta](t, eng, "listSSHKeys", `{}`)
+	if len(keysFinal) != 0 {
+		t.Fatalf("expected key list empty after deleteSSHKey, got %+v", keysFinal)
 	}
 }

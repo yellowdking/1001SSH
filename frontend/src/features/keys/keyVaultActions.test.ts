@@ -275,4 +275,18 @@ describe('keyVaultActions & SSH key deploy RPC bindings', () => {
     )
     expect(receiveHtml).not.toContain('autofocus')
   })
+
+  it('renders KeyCardItem unlocked after bound server deletion drops usageCount to 0', () => {
+    const afterDeleteHtml = renderToStaticMarkup(
+      React.createElement(KeyCardItem, {
+        item: makeKey({ usageCount: 0 }),
+        onDeploy: () => {},
+        onRename: () => {},
+        onDelete: () => {},
+      }),
+    )
+    expect(afterDeleteHtml).toContain('title="删除密钥"')
+    expect(afterDeleteHtml).not.toContain('disabled=""')
+    expect(afterDeleteHtml).toContain('关联 0 台服务器')
+  })
 })

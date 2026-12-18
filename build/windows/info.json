@@ -1,10 +1,10 @@
 {
   "fixed": {
-    "file_version": "2.7.8"
+    "file_version": "2.7.9"
   },
   "info": {
     "0000": {
-      "ProductVersion": "2.7.8",
+      "ProductVersion": "2.7.9",
       "CompanyName": "1001SSH",
       "FileDescription": "1001SSH — Cross-Platform SSH & SFTP Client",
       "LegalCopyright": "Copyright © 2026 yellowdking",

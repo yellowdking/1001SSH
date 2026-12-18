@@ -967,3 +967,146 @@ func TestSSHKeySequentialNamingRenameRollbackAndSyncMerge(t *testing.T) {
 		t.Fatalf("expected peer vault key name updated to '香港主力节点', got %+v", peerStore.ListSSHKeys())
 	}
 }
+
+func TestDeleteServerAutoUnbindsSSHKeys(t *testing.T) {
+	store, err := Open(filepath.Join(testTempDir(t), "unbind_test.gsv"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	usageOf := func(keyID string) int {
+		for _, k := range store.ListSSHKeys() {
+			if k.ID == keyID {
+				return k.UsageCount
+			}
+		}
+		return -1
+	}
+
+	// 1. Direct AuthKey & AuthBoth bindings unbind cleanly on DeleteServer.
+	for _, auth := range []models.AuthType{models.AuthKey, models.AuthBoth} {
+		k, err := store.GenerateSSHKey("direct-"+string(auth), "ed25519", "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv, err := store.SaveServer(models.ServerSaveRequest{
+			Name:     "srv-" + string(auth),
+			Host:     "10.0.1.10",
+			Username: "root",
+			AuthType: auth,
+			Password: "pw",
+			SSHKeyID: k.ID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := usageOf(k.ID); got != 1 {
+			t.Fatalf("expected UsageCount=1 for %s, got %d", auth, got)
+		}
+		if _, err := store.RenameSSHKey(k.ID, "blocked"); err == nil || !strings.Contains(err.Error(), "已锁定") {
+			t.Fatalf("expected RenameSSHKey locked for %s, got %v", auth, err)
+		}
+		if err := store.DeleteSSHKey(k.ID); err == nil || !strings.Contains(err.Error(), "已锁定") {
+			t.Fatalf("expected DeleteSSHKey locked for %s, got %v", auth, err)
+		}
+		if err := store.DeleteServer(srv.ID); err != nil {
+			t.Fatalf("DeleteServer failed for %s: %v", auth, err)
+		}
+		if got := usageOf(k.ID); got != 0 {
+			t.Fatalf("expected UsageCount=0 after DeleteServer for %s, got %d", auth, got)
+		}
+		if _, err := store.RenameSSHKey(k.ID, "renamed-"+string(auth)); err != nil {
+			t.Fatalf("RenameSSHKey after DeleteServer failed for %s: %v", auth, err)
+		}
+		if err := store.DeleteSSHKey(k.ID); err != nil {
+			t.Fatalf("DeleteSSHKey after DeleteServer failed for %s: %v", auth, err)
+		}
+	}
+
+	// 2. Custom jump-host binding unbinds cleanly on DeleteServer.
+	kJump, err := store.GenerateSSHKey("jump-custom", "ed25519", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srvJump, err := store.SaveServer(models.ServerSaveRequest{
+		Name:     "target-with-custom-jump",
+		Host:     "10.0.2.10",
+		Username: "root",
+		AuthType: models.AuthPassword,
+		Password: "pw",
+		JumpHost: models.JumpSaveReq{
+			Mode:     models.JumpCustom,
+			Host:     "10.0.2.1",
+			Username: "jump",
+			AuthType: models.AuthKey,
+			SSHKeyID: kJump.ID,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := usageOf(kJump.ID); got != 1 {
+		t.Fatalf("expected jump key UsageCount=1, got %d", got)
+	}
+	if err := store.DeleteServer(srvJump.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := usageOf(kJump.ID); got != 0 {
+		t.Fatalf("expected jump key UsageCount=0 after DeleteServer, got %d", got)
+	}
+	if err := store.DeleteSSHKey(kJump.ID); err != nil {
+		t.Fatalf("expected DeleteSSHKey to succeed after deleting custom jump server, got %v", err)
+	}
+
+	// 3. Shared key across 2 servers + sibling JumpServer reference: deleting each server decrements UsageCount to 0.
+	kShared, err := store.GenerateSSHKey("shared-key", "ed25519", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srvA, err := store.SaveServer(models.ServerSaveRequest{
+		Name: "srv-A", Host: "10.0.3.1", Username: "root", AuthType: models.AuthKey, SSHKeyID: kShared.ID,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srvB, err := store.SaveServer(models.ServerSaveRequest{
+		Name:     "srv-B",
+		Host:     "10.0.3.2",
+		Username: "root",
+		AuthType: models.AuthKey,
+		SSHKeyID: kShared.ID,
+		JumpHost: models.JumpSaveReq{Mode: models.JumpServer, ServerID: srvA.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := usageOf(kShared.ID); got != 2 {
+		t.Fatalf("expected shared UsageCount=2, got %d", got)
+	}
+	if err := store.DeleteServer(srvA.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := usageOf(kShared.ID); got != 1 {
+		t.Fatalf("expected shared UsageCount=1 after deleting srvA, got %d", got)
+	}
+	srvBAfter, err := store.GetServerInternal(srvB.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if srvBAfter.JumpHost.Mode != models.JumpNone || srvBAfter.JumpHost.ServerID != "" {
+		t.Fatalf("expected srvB JumpHost reset to none after deleting srvA, got %+v", srvBAfter.JumpHost)
+	}
+	if err := store.DeleteSSHKey(kShared.ID); err == nil || !strings.Contains(err.Error(), "已锁定") {
+		t.Fatalf("expected shared key still locked while srvB bound, got %v", err)
+	}
+	if err := store.DeleteServer(srvB.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := usageOf(kShared.ID); got != 0 {
+		t.Fatalf("expected shared UsageCount=0 after deleting srvB, got %d", got)
+	}
+	if err := store.DeleteSSHKey(kShared.ID); err != nil {
+		t.Fatalf("expected DeleteSSHKey to succeed after all bound servers deleted, got %v", err)
+	}
+}

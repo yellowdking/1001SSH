@@ -95,16 +95,23 @@ export default function App() {
   const { wsRef, drawerRef, previewSftpWidth, commitSftpWidth, previewDrawerWidth, commitDrawerWidth } =
     useWorkspaceLayout(lay, [drw, nav, sessions.length], locked)
 
+  const handleServersReload = useCallback(async () => {
+    await Promise.all([reloadServers(), reloadKeys(), reloadTunnels()])
+  }, [reloadServers, reloadKeys, reloadTunnels])
+
   const { act, registerTerminalActions, handleToggleAutocomplete, reconnect: reconn } = useTerminalController({
     nav, setNav, activeSessionId: sid, setActiveSessionId, drawer: drw, sessions, servers, settings, setSettings,
-    setSessions, setSftpOpenBySession, setShortcuts, closedSessionIdsRef, reloadServers, confirm, notify,
+    setSessions, setSftpOpenBySession, setShortcuts, closedSessionIdsRef, reloadServers: handleServersReload, confirm, notify,
     estimateInitialPty: lay.estimateInitialPty, wsRef, getBroadcastSessionIds,
   })
 
+  useEffect(() => {
+    if (nav === 'keys' && !locked) {
+      void reloadKeys()
+    }
+  }, [nav, locked, reloadKeys])
+
   const reload = useCallback(() => { void loadAll() }, [loadAll])
-  const handleServersReload = useCallback(async () => {
-    await Promise.all([reloadServers(), reloadTunnels()])
-  }, [reloadServers, reloadTunnels])
   const handleShortcutsReload = useCallback(() => { void reloadShortcuts() }, [reloadShortcuts])
   const handleHistoryReload = useCallback(() => { void reloadHistory() }, [reloadHistory])
   const handleKeysReload = useCallback(() => {
