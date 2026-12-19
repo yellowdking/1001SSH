@@ -22,6 +22,9 @@ func (a *App) ListSSHKeys() ([]models.SSHKeyMeta, error) {
 	if err != nil {
 		return nil, err
 	}
+	if a.isAppLocked(store) {
+		return []models.SSHKeyMeta{}, nil
+	}
 	return store.ListSSHKeys(), nil
 }
 

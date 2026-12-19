@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { AlertCircle, AlertTriangle, KeyRound, Loader2, Lock, Unlock } from 'lucide-react'
+import { AlertCircle, KeyRound, Loader2, Lock, Unlock } from 'lucide-react'
 import type { VaultLockState, VaultSecurityInfo } from '../../types'
 import { api } from '../../wailsApi'
 import { errMsg } from '../../shared/utils/errors'
 
 const AUTO_LOCK_OPTIONS = [
   { minutes: 0, label: '不自动' },
+  { minutes: 1, label: '1 分钟' },
   { minutes: 5, label: '5 分钟' },
   { minutes: 15, label: '15 分钟' },
   { minutes: 30, label: '30 分钟' },
@@ -17,7 +18,7 @@ interface Props {
   lockState: VaultLockState | null
   activeSessionCount?: number
   autoLockMinutes: number
-  onAutoLockChange: (minutes: number) => void
+  onAutoLockChange: (minutes: number) => Promise<void> | void
   onLockStateChanged: () => void
   onLocked?: () => void
   onBusyChange?: (busy: boolean) => void
@@ -26,7 +27,6 @@ interface Props {
 
 export const VaultPasswordSection: React.FC<Props> = ({
   lockState,
-  activeSessionCount = 0,
   autoLockMinutes,
   onAutoLockChange,
   onLockStateChanged,
@@ -37,7 +37,6 @@ export const VaultPasswordSection: React.FC<Props> = ({
   const hasPassword = !!lockState?.hasPassword
 
   const [action, setAction] = useState<'none' | 'set' | 'change' | 'remove'>('none')
-  const [confirmLock, setConfirmLock] = useState(false)
   const [currentPwd, setCurrentPwd] = useState('')
   const [newPwd, setNewPwd] = useState('')
   const [confirmPwd, setConfirmPwd] = useState('')
@@ -56,14 +55,9 @@ export const VaultPasswordSection: React.FC<Props> = ({
     }
   }, [onBusyChange])
 
-  useEffect(() => {
-    if (activeSessionCount <= 0) setConfirmLock(false)
-  }, [activeSessionCount])
-
   const reset = (force = false) => {
     if (!force && busyRef.current) return
     setAction('none')
-    setConfirmLock(false)
     setCurrentPwd('')
     setNewPwd('')
     setConfirmPwd('')
@@ -90,6 +84,9 @@ export const VaultPasswordSection: React.FC<Props> = ({
       const cur = action === 'set' ? '' : currentPwd
       const next = action === 'remove' ? '' : newPwd
       await api.setVaultPassword(cur, next)
+      if (action === 'set' && (autoLockMinutes || 0) <= 0) {
+        await onAutoLockChange(5)
+      }
       onLockStateChanged()
       if (!mountedRef.current) return
       if (action === 'set') onToast('已开启软件锁定')
@@ -113,7 +110,7 @@ export const VaultPasswordSection: React.FC<Props> = ({
     setLocking(true)
     onBusyChange?.(true)
     try {
-      await api.lockVault()
+      await api.lockApp()
       if (mountedRef.current) onToast('已锁定')
       if (onLocked) onLocked()
       else onLockStateChanged()
@@ -129,17 +126,12 @@ export const VaultPasswordSection: React.FC<Props> = ({
       if (mountedRef.current) {
         setBusy(false)
         setLocking(false)
-        setConfirmLock(false)
       }
     }
   }
 
   const handleLockClick = () => {
     if (busyRef.current || !hasPassword) return
-    if (activeSessionCount > 0 && !confirmLock) {
-      setConfirmLock(true)
-      return
-    }
     void executeLock()
   }
 
@@ -164,62 +156,31 @@ export const VaultPasswordSection: React.FC<Props> = ({
       <div className="rounded-xl bg-ag-input border border-ag-border p-3.5 space-y-3">
         {action === 'none' ? (
           <div className="space-y-2.5">
-            {confirmLock && activeSessionCount > 0 ? (
-              <div className="rounded-xl bg-amber-500/10 border border-amber-500/35 p-3 space-y-2.5">
-                <div className="flex items-start gap-2 text-xs text-amber-200 leading-relaxed">
-                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
-                  <span>
-                    当前存在 <strong className="font-mono text-amber-100">{activeSessionCount}</strong> 个活动 SSH
-                    会话，立即锁定将断开所有连接，是否继续？
-                  </span>
-                </div>
-                <div className="flex items-center justify-end gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {!hasPassword ? (
+                <button type="button" disabled={busy} onClick={() => setAction('set')} className="ag-btn-secondary text-xs py-1.5 px-3">
+                  <KeyRound className="w-3.5 h-3.5 text-indigo-400" />设置锁定密码
+                </button>
+              ) : (
+                <>
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => setConfirmLock(false)}
-                    className="ag-btn-ghost text-xs py-1 px-2.5"
+                    onClick={handleLockClick}
+                    className="ag-btn-secondary text-xs py-1.5 px-3 border-amber-500/35 text-amber-200 hover:bg-amber-500/15"
                   >
-                    取消
+                    {locking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5 text-amber-400" />}
+                    {locking ? '正在锁定...' : '立即锁定'}
                   </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void executeLock()}
-                    className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-medium flex items-center gap-1.5 transition disabled:opacity-50"
-                  >
-                    {locking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5" />}
-                    {locking ? '正在断开并锁定...' : '确认断开并锁定'}
+                  <button type="button" disabled={busy} onClick={() => setAction('change')} className="ag-btn-secondary text-xs py-1.5 px-3">
+                    <KeyRound className="w-3.5 h-3.5 text-indigo-400" />修改密码
                   </button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-wrap items-center gap-2">
-                {!hasPassword ? (
-                  <button type="button" disabled={busy} onClick={() => setAction('set')} className="ag-btn-secondary text-xs py-1.5 px-3">
-                    <KeyRound className="w-3.5 h-3.5 text-indigo-400" />设置锁定密码
+                  <button type="button" disabled={busy} onClick={() => setAction('remove')} className="ag-btn-ghost text-xs text-rose-300 hover:text-rose-200">
+                    <Unlock className="w-3.5 h-3.5" />关闭密码
                   </button>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={handleLockClick}
-                      className="ag-btn-secondary text-xs py-1.5 px-3 border-amber-500/35 text-amber-200 hover:bg-amber-500/15"
-                    >
-                      {locking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5 text-amber-400" />}
-                      {locking ? '正在锁定...' : '立即锁定'}
-                    </button>
-                    <button type="button" disabled={busy} onClick={() => setAction('change')} className="ag-btn-secondary text-xs py-1.5 px-3">
-                      <KeyRound className="w-3.5 h-3.5 text-indigo-400" />修改密码
-                    </button>
-                    <button type="button" disabled={busy} onClick={() => setAction('remove')} className="ag-btn-ghost text-xs text-rose-300 hover:text-rose-200">
-                      <Unlock className="w-3.5 h-3.5" />关闭密码
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
+                </>
+              )}
+            </div>
             {hasPassword && (
               <div className="pt-2.5 border-t border-ag-border/70 flex items-center justify-between gap-2">
                 <span className="text-xs text-ag-muted shrink-0">自动锁定</span>

@@ -165,6 +165,7 @@ export interface VaultSecurityInfo {
 
 export interface VaultLockState {
   locked: boolean
+  screenLocked?: boolean
   hasPassword: boolean
   vaultPath: string
   schemaVersion: number

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { TunnelView } from '../../types'
+import type { TunnelView, VaultLockState } from '../../types'
 import { api } from '../../wailsApi'
 import { errMsg } from '../utils/errors'
 import { useLockSlice } from '../../features/lock/useLockSlice'
@@ -52,12 +52,14 @@ export function useAppData(showToast: Toast) {
   const { resetSftp } = sftp
   const { resetSessions } = term
   const { setSettings, setUpdateInfo } = settingsSlice
-  const purgeLockedWorkspaceState = useCallback(() => {
+  const purgeLockedWorkspaceState = useCallback((preserveSessions = false) => {
     lockedRef.current = true
     loadSeqRef.current++
-    resetSessions()
+    if (!preserveSessions) {
+      resetSessions()
+      resetSftp()
+    }
     setInitialLoaded(false)
-    resetSftp()
     resetServers()
     resetKeys()
     resetTools()
@@ -68,20 +70,42 @@ export function useAppData(showToast: Toast) {
   }, [lockedRef, resetSessions, resetSftp, resetServers, resetKeys, resetTools, setSecurityInfo, setSettings, setUpdateInfo])
 
   useEffect(() => {
-    if (lockState?.locked) purgeLockedWorkspaceState()
-  }, [lockState?.locked, purgeLockedWorkspaceState])
+    if (lockState?.locked) purgeLockedWorkspaceState(Boolean(lockState.screenLocked))
+  }, [lockState?.locked, lockState?.screenLocked, purgeLockedWorkspaceState])
 
   useEffect(() => {
-    return api.onEvent<boolean>('vault:locked', () => {
+    return api.onEvent<VaultLockState | boolean>('vault:locked', (payload) => {
       if (!mountedRef.current) return
+      const preserveSessions = typeof payload === 'object' && payload !== null ? Boolean(payload.screenLocked) : false
       lockedRef.current = true
       setLockState((prev) =>
         prev
-          ? { ...prev, locked: true, hasPassword: true }
-          : { locked: true, hasPassword: true, vaultPath: '', schemaVersion: 7 }
+          ? { ...prev, locked: true, screenLocked: preserveSessions, hasPassword: true }
+          : { locked: true, screenLocked: preserveSessions, hasPassword: true, vaultPath: '', schemaVersion: 7 }
       )
-      purgeLockedWorkspaceState()
+      purgeLockedWorkspaceState(preserveSessions)
     })
+  }, [lockedRef, setLockState, purgeLockedWorkspaceState])
+
+  useEffect(() => {
+    const syncOnWake = () => {
+      if (document.hidden) return
+      void api.getVaultLockState().then((lk) => {
+        if (!mountedRef.current || !lk) return
+        if (lk.locked) {
+          const preserveSessions = Boolean(lk.screenLocked)
+          lockedRef.current = true
+          setLockState(lk)
+          purgeLockedWorkspaceState(preserveSessions)
+        }
+      }).catch(() => {})
+    }
+    window.addEventListener('focus', syncOnWake)
+    document.addEventListener('visibilitychange', syncOnWake)
+    return () => {
+      window.removeEventListener('focus', syncOnWake)
+      document.removeEventListener('visibilitychange', syncOnWake)
+    }
   }, [lockedRef, setLockState, purgeLockedWorkspaceState])
 
   const reloadTunnels = useCallback(async () => {
@@ -116,9 +140,9 @@ export function useAppData(showToast: Toast) {
       if (ver) setAppVersion(ver)
       if (lk) {
         lockedRef.current = lk.locked
-        setLockState(lk)
         if (lk.locked) {
-          purgeLockedWorkspaceState()
+          setLockState(lk)
+          purgeLockedWorkspaceState(Boolean(lk.screenLocked))
           return
         }
       }
@@ -132,6 +156,7 @@ export function useAppData(showToast: Toast) {
         api.listTunnels('').catch(() => [] as TunnelView[]),
       ])
       if (!mountedRef.current || lockedRef.current || seq !== loadSeqRef.current) return
+      if (lk) setLockState(lk)
       setServers(srvs || [])
       setSshKeys(ks || [])
       setShortcuts(scs || [])

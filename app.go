@@ -69,6 +69,7 @@ type App struct {
 	quitting         atomic.Bool
 	closeToTray      atomic.Bool
 	windowHidden     atomic.Bool
+	screenLocked     atomic.Bool
 	autoLockStop     chan struct{}
 	autoLockTick     time.Duration
 	tray             *systray.Tray
@@ -259,12 +260,16 @@ func (a *App) readyDeps() (*vault.Store, *sshclient.Manager, context.Context, er
 	return store, sshMgr, ctx, nil
 }
 
+func (a *App) isAppLocked(store *vault.Store) bool {
+	return (store != nil && store.IsLocked()) || a.screenLocked.Load()
+}
+
 func (a *App) unlockedDeps() (*vault.Store, *sshclient.Manager, context.Context, error) {
 	store, sshMgr, ctx, err := a.readyDeps()
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	if store.IsLocked() {
+	if a.isAppLocked(store) {
 		return nil, nil, nil, errors.New("配置文件已锁定，请先输入解锁密码")
 	}
 	return store, sshMgr, ctx, nil

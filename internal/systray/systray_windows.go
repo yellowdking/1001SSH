@@ -472,6 +472,22 @@ func IsForegroundVisible(windowTitle string) bool {
 	return fg == hwnd
 }
 
+// IsMinimizedOrHidden reports whether the app's main window exists and is
+// currently hidden (e.g. minimized to tray) or minimized to the taskbar.
+// Returns false when no main window exists (e.g. headless unit tests).
+func IsMinimizedOrHidden(windowTitle string) bool {
+	hwnd := findOwnMainWindow(windowTitle)
+	if hwnd == 0 {
+		return false
+	}
+	vis, _, _ := pIsWindowVisible.Call(hwnd)
+	if vis == 0 {
+		return true
+	}
+	ico, _, _ := pIsIconic.Call(hwnd)
+	return ico != 0
+}
+
 // BringWindowToFront restores and activates the current process's main window.
 func BringWindowToFront(windowTitle string) {
 	hwnd := findOwnMainWindow(windowTitle)

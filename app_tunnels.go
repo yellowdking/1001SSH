@@ -6,9 +6,12 @@ import (
 )
 
 func (a *App) ListTunnels(serverID string) ([]models.TunnelView, error) {
-	_, sshMgr, _, err := a.readyDeps()
+	store, sshMgr, _, err := a.readyDeps()
 	if err != nil {
 		return nil, err
+	}
+	if a.isAppLocked(store) {
+		return []models.TunnelView{}, nil
 	}
 	list := sshMgr.ListTunnels(serverID)
 	if list == nil {

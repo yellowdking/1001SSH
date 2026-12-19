@@ -262,6 +262,35 @@ func unlockDecErr(decErr error) error {
 	return diag.Wrap(diag.ErrVaultCorrupt, diagDomain, "unlock", "解密配置文件失败", decErr)
 }
 
+// VerifyPassword checks password against the currently loaded vault key material
+// without modifying lock state (used by desktop session-preserving screen lock).
+func (s *Store) VerifyPassword(password string) error {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.closed {
+		return errVaultClosed
+	}
+	if !s.hasPassword {
+		return nil
+	}
+	if password == "" {
+		return diag.New(diag.ErrVaultBadPassword, diagDomain, "unlock", "请输入配置解锁密码")
+	}
+	if s.locked || len(s.pwSalt) == 0 || len(s.pwKey) == 0 {
+		return errVaultLocked
+	}
+	checkKey, _, err := crypto.DerivePasswordKey(password, s.pwSalt)
+	if err != nil {
+		return diag.New(diag.ErrVaultBadPassword, diagDomain, "unlock", "解锁密码不正确，请重试")
+	}
+	match := subtle.ConstantTimeCompare(checkKey, s.pwKey) == 1
+	clear(checkKey)
+	if !match {
+		return diag.New(diag.ErrVaultBadPassword, diagDomain, "unlock", "解锁密码不正确，请重试")
+	}
+	return nil
+}
+
 // SetPassword sets, changes, or removes (when newPassword == "") the custom vault encryption password.
 func (s *Store) SetPassword(currentPassword, newPassword string) error {
 	s.mu.Lock()

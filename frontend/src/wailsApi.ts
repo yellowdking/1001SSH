@@ -37,6 +37,7 @@ export const api = {
   getVaultSecurityInfo: () => callGo<VaultSecurityInfo>('GetVaultSecurityInfo'),
   getVaultLockState: () => callGo<VaultLockState>('GetVaultLockState'),
   lockVault: () => callGo<void>('LockVault'),
+  lockApp: () => callGo<void>('LockApp'),
   unlockVault: (password: string) => callGo<void>('UnlockVault', password),
   setVaultPassword: (cur: string, next: string) => callGo<void>('SetVaultPassword', cur, next),
   touchUserActivity: () => callGo<void>('TouchUserActivity'),

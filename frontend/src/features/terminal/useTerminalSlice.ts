@@ -32,7 +32,8 @@ export function useTerminalSlice(
 
   useEffect(() => {
     const unsubStatus = api.onEvent<SessionInfo>('session:status', (info) => {
-      if (lockedRef.current || closedSessionIdsRef.current.has(info.sessionId)) return
+      if (closedSessionIdsRef.current.has(info.sessionId)) return
+      if (lockedRef.current && !sessionsRef.current.some((s) => s.sessionId === info.sessionId)) return
       setSessions((prev) => {
         const idx = prev.findIndex((s) => s.sessionId === info.sessionId)
         if (idx === -1) return [...prev, info]
@@ -45,7 +46,8 @@ export function useTerminalSlice(
       }
     })
     const unsubTermData = api.onEvent<{ sessionId: string; data: string }>('terminal:data', (p) => {
-      if (lockedRef.current || !p?.sessionId || !p.data || closedSessionIdsRef.current.has(p.sessionId)) return
+      if (!p?.sessionId || !p.data || closedSessionIdsRef.current.has(p.sessionId)) return
+      if (lockedRef.current && !sessionsRef.current.some((s) => s.sessionId === p.sessionId)) return
       pushTerminalData(p.sessionId, p.data)
     })
     return () => {

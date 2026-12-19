@@ -202,6 +202,10 @@ export function LoadPresetTemplates() {
   return window['go']['main']['App']['LoadPresetTemplates']();
 }
 
+export function LockApp() {
+  return window['go']['main']['App']['LockApp']();
+}
+
 export function LockVault() {
   return window['go']['main']['App']['LockVault']();
 }

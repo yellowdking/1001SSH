@@ -95,6 +95,7 @@ type SessionInfo struct {
 
 type VaultLockState struct {
 	Locked        bool   `json:"locked"`
+	ScreenLocked  bool   `json:"screenLocked,omitempty"`
 	HasPassword   bool   `json:"hasPassword"`
 	VaultPath     string `json:"vaultPath"`
 	SchemaVersion int    `json:"schemaVersion"`

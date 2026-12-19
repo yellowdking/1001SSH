@@ -11,6 +11,9 @@ func (a *App) ListServers() ([]models.ServerView, error) {
 	if err != nil {
 		return nil, err
 	}
+	if a.isAppLocked(store) {
+		return []models.ServerView{}, nil
+	}
 	return store.ListServers(), nil
 }
 

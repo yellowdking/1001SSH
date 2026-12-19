@@ -247,7 +247,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             lockState={lockState}
             activeSessionCount={activeSessionCount}
             autoLockMinutes={draft.autoLockMinutes ?? 0}
-            onAutoLockChange={(mins) => void handleAutoLockChange(mins)}
+            onAutoLockChange={handleAutoLockChange}
             onLockStateChanged={onLockStateChanged}
             onLocked={() => {
               onClose()

@@ -104,6 +104,8 @@ export function ListVaultSnapshots():Promise<Array<models.VaultSnapshotInfo>>;
 
 export function LoadPresetTemplates():Promise<models.PresetLoadResult>;
 
+export function LockApp():Promise<void>;
+
 export function LockVault():Promise<void>;
 
 export function OpenExternalURL(arg1:string):Promise<void>;

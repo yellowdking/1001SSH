@@ -10,10 +10,24 @@ import (
 	"github.com/yellowdking/1001SSH/internal/systray"
 )
 
-const defaultAutoLockCheckInterval = 5 * time.Second
+const defaultAutoLockCheckInterval = 2 * time.Second
+
+func (a *App) resetUserActivity() {
+	a.lastActivityNano.Store(time.Now().UnixNano())
+}
 
 func (a *App) TouchUserActivity() {
-	a.lastActivityNano.Store(time.Now().UnixNano())
+	now := time.Now()
+	if store := a.currentStore(); store != nil && a.isAppLocked(store) {
+		return
+	}
+	if a.checkAutoLockOnce(now) {
+		return
+	}
+	if stdruntime.GOOS == "windows" && (a.windowHidden.Load() || systray.IsMinimizedOrHidden("1001SSH")) {
+		return
+	}
+	a.lastActivityNano.Store(now.UnixNano())
 }
 
 func (a *App) syncCachedSettings(store *vault.Store) {
@@ -25,7 +39,7 @@ func (a *App) syncCachedSettings(store *vault.Store) {
 
 func (a *App) canLockNow() bool {
 	store := a.currentStore()
-	if store == nil || store.IsLocked() {
+	if store == nil || a.isAppLocked(store) {
 		return false
 	}
 	return store.LockState().HasPassword
@@ -45,10 +59,16 @@ func (a *App) ShowMainWindow() {
 	if ctx == nil {
 		return
 	}
+	a.checkAutoLockOnce(time.Now())
 	a.windowHidden.Store(false)
 	runtime.WindowShow(ctx)
 	runtime.WindowUnminimise(ctx)
 	systray.BringWindowToFront("1001SSH")
+	if store := a.currentStore(); store != nil {
+		if st := a.currentLockState(store); st.Locked {
+			a.emitEvent("vault:locked", st)
+		}
+	}
 }
 
 func (a *App) toggleMainWindowFromTray() {
@@ -89,7 +109,7 @@ func (a *App) startSystemTray() {
 		OnShow:      a.ShowMainWindow,
 		OnToggle:    a.toggleMainWindowFromTray,
 		OnLock: func() {
-			_ = a.LockVault()
+			_ = a.LockApp()
 		},
 		OnQuit: a.QuitApp,
 	})
@@ -153,7 +173,7 @@ func (a *App) stopAutoLockLoop() {
 
 func (a *App) checkAutoLockOnce(now time.Time) bool {
 	store := a.currentStore()
-	if store == nil || store.IsLocked() {
+	if store == nil || a.isAppLocked(store) {
 		return false
 	}
 	if !store.LockState().HasPassword {
@@ -164,12 +184,13 @@ func (a *App) checkAutoLockOnce(now time.Time) bool {
 		return false
 	}
 	lastNano := a.lastActivityNano.Load()
-	if lastNano <= 0 {
-		a.lastActivityNano.Store(now.UnixNano())
+	nowNano := now.UnixNano()
+	if lastNano <= 0 || nowNano < lastNano {
+		a.lastActivityNano.Store(nowNano)
 		return false
 	}
-	if now.Sub(time.Unix(0, lastNano)) < time.Duration(mins)*time.Minute {
+	if nowNano-lastNano < int64(mins)*int64(time.Minute) {
 		return false
 	}
-	return a.LockVault() == nil
+	return a.LockApp() == nil
 }

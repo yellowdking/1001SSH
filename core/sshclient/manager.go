@@ -232,6 +232,38 @@ func (m *Manager) emitTransfer(p models.TransferProgress) {
 	m.emit("sftp:progress", p)
 }
 
+// HasActiveConnections reports whether any SSH session, port-forwarding tunnel,
+// or SFTP transfer is currently active so screen lock can keep them alive.
+func (m *Manager) HasActiveConnections() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.RLock()
+	sessions := make([]*sessionState, 0, len(m.sessions))
+	for _, sess := range m.sessions {
+		sessions = append(sessions, sess)
+	}
+	m.mu.RUnlock()
+	for _, sess := range sessions {
+		sess.mu.Lock()
+		open := !sess.closed
+		sess.mu.Unlock()
+		if open {
+			return true
+		}
+	}
+	m.tunnelMu.Lock()
+	hasTunnels := len(m.tunnels) > 0
+	m.tunnelMu.Unlock()
+	if hasTunnels {
+		return true
+	}
+	m.transferMu.Lock()
+	hasTransfers := len(m.transferCancel) > 0
+	m.transferMu.Unlock()
+	return hasTransfers
+}
+
 func (m *Manager) TestConnection(ctx context.Context, req models.ServerSaveRequest) (string, error) {
 	cfg := &models.ServerConfig{
 		ID:             req.ID,

@@ -17,6 +17,9 @@ func (a *App) ListCommandHistory(serverID string, limit int) ([]models.CommandRe
 	if err != nil {
 		return nil, err
 	}
+	if a.isAppLocked(store) {
+		return []models.CommandRecord{}, nil
+	}
 	return store.ListHistory(serverID, limit), nil
 }
 
@@ -41,6 +44,9 @@ func (a *App) ListShortcuts() ([]models.CommandShortcut, error) {
 	if err != nil {
 		return nil, err
 	}
+	if a.isAppLocked(store) {
+		return []models.CommandShortcut{}, nil
+	}
 	return store.ListShortcuts(), nil
 }
 
@@ -48,6 +54,9 @@ func (a *App) ListOpsTemplates() ([]models.BuiltinTemplate, error) {
 	store, _, _, err := a.readyDeps()
 	if err != nil {
 		return nil, err
+	}
+	if a.isAppLocked(store) {
+		return []models.BuiltinTemplate{}, nil
 	}
 	return store.ListTemplates(), nil
 }
@@ -361,7 +370,7 @@ func (a *App) SuggestCommandsForSession(input, serverID, sessionID string) ([]mo
 	if err != nil {
 		return nil, err
 	}
-	if store.IsLocked() {
+	if a.isAppLocked(store) {
 		return []models.CompletionItem{}, nil
 	}
 	settings := store.GetSettings()

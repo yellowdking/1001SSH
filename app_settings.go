@@ -16,7 +16,7 @@ func (a *App) GetAppVersion() string {
 
 func (a *App) CheckForUpdates() (models.UpdateCheckResult, error) {
 	proxyCfg := models.ProxyConfig{Type: models.ProxyNone}
-	if store, _, _, err := a.readyDeps(); err == nil && store != nil && !store.IsLocked() {
+	if store, _, _, err := a.readyDeps(); err == nil && store != nil && !a.isAppLocked(store) {
 		proxyCfg = store.GetSettings().EffectiveAppProxy()
 	}
 	return updater.CheckLatestReleaseWithProxy(a.bgContext(), AppVersion, proxyCfg)
@@ -42,6 +42,9 @@ func (a *App) GetSettings() (models.AppSettings, error) {
 	store, _, _, err := a.readyDeps()
 	if err != nil {
 		return models.AppSettings{}, err
+	}
+	if a.isAppLocked(store) {
+		return models.DefaultSettings(), nil
 	}
 	return store.GetSettings(), nil
 }

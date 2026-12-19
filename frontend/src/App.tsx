@@ -116,12 +116,13 @@ export default function App() {
     if (locked) return
     let lastPing = 0
     const ping = () => {
+      if (document.hidden) return
       const now = Date.now()
-      if (now - lastPing < 10_000) return
+      if (now - lastPing < 3_000) return
       lastPing = now
       void api.touchUserActivity().catch(() => {})
     }
-    const events: Array<keyof WindowEventMap> = ['mousedown', 'keydown', 'wheel', 'mousemove', 'touchstart', 'focus']
+    const events: Array<keyof WindowEventMap> = ['mousedown', 'keydown', 'wheel', 'mousemove', 'touchstart']
     for (const ev of events) {
       window.addEventListener(ev, ping, { passive: true })
     }
@@ -134,7 +135,7 @@ export default function App() {
 
   const reload = useCallback(() => { void loadAll() }, [loadAll])
   const handleLockApp = useCallback(() => {
-    void api.lockVault().then(() => loadAll()).catch(() => {})
+    void api.lockApp().then(() => loadAll()).catch(() => {})
   }, [loadAll])
   const handleMinimizeToTray = useCallback(() => {
     void api.minimizeToTray().catch(() => {})
@@ -170,59 +171,63 @@ export default function App() {
   const handleOpenKeys = useCallback(() => setNav('keys'), [])
   const handleOpenShortcuts = useCallback(() => setNav('shortcuts'), [])
 
-  if (lockState?.locked) return <VaultLockScreen onUnlocked={reload} />
+  if (locked && sessions.length === 0) return <VaultLockScreen onUnlocked={reload} />
 
   const cur = sessions.find((s) => s.sessionId === sid) || null
   const opsSession = opsSid ? sessions.find((s) => s.sessionId === opsSid) || null : null
   const ov = 'absolute inset-0 z-20 bg-ag-bg ag-app-root'
 
   return (
-    <div className="w-screen h-screen flex overflow-hidden bg-ag-bg text-ag-text ag-app-root">
-      <Sidebar
-        activeNav={nav}
-        collapsed={lay.sidebarCollapsed}
-        width={lay.sidebarWidth}
-        runningTunnelCount={totalRunningTunnels}
-        onToggleCollapse={lay.toggleSidebar}
-        onWidthCommit={lay.commitSidebarWidth}
-        onSelectNav={setNav}
-        servers={servers}
-        sessions={sessions}
-        latencies={latencies}
-        probingLatency={probingLatency}
-        probingServerIds={probingServerIds}
-        keyCount={sshKeys.length}
-        shortcutCount={shortcuts.length}
-        onAddServer={addSrv}
-        onEditServer={handleEditServer}
-        onDeleteServer={act.handleDeleteServer}
-        onConnectServer={act.handleConnectServer}
-        onProbeLatency={handleProbeLatency}
-        onProbeSingleServer={handleProbeSingleServer}
-        onOpenTunnels={handleOpenAllTunnels}
-        onOpenServerTunnels={handleOpenServerTunnels}
-        onOpenBatch={() => batch.openBatch()}
-        onOpenSync={handleOpenSync}
-        onOpenSettings={handleOpenSettings}
-        hasLockPassword={Boolean(lockState?.hasPassword)}
-        onLockApp={handleLockApp}
-        onMinimizeToTray={handleMinimizeToTray}
-      />
-      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-        <SessionTabsBar
+    <div className="w-screen h-screen flex overflow-hidden bg-ag-bg text-ag-text ag-app-root relative">
+      {!locked && (
+        <Sidebar
+          activeNav={nav}
+          collapsed={lay.sidebarCollapsed}
+          width={lay.sidebarWidth}
+          runningTunnelCount={totalRunningTunnels}
+          onToggleCollapse={lay.toggleSidebar}
+          onWidthCommit={lay.commitSidebarWidth}
+          onSelectNav={setNav}
+          servers={servers}
           sessions={sessions}
-          activeSessionId={sid}
-          isServersView={nav === 'servers'}
-          broadcastEnabled={batch.broadcastEnabled}
-          updateInfo={data.updateInfo}
-          onSelectSession={handleSelectSession}
-          onCloseSession={handleCloseSession}
-          onToggleBroadcast={batch.toggleBroadcast}
+          latencies={latencies}
+          probingLatency={probingLatency}
+          probingServerIds={probingServerIds}
+          keyCount={sshKeys.length}
+          shortcutCount={shortcuts.length}
+          onAddServer={addSrv}
+          onEditServer={handleEditServer}
+          onDeleteServer={act.handleDeleteServer}
+          onConnectServer={act.handleConnectServer}
+          onProbeLatency={handleProbeLatency}
+          onProbeSingleServer={handleProbeSingleServer}
+          onOpenTunnels={handleOpenAllTunnels}
+          onOpenServerTunnels={handleOpenServerTunnels}
+          onOpenBatch={() => batch.openBatch()}
+          onOpenSync={handleOpenSync}
+          onOpenSettings={handleOpenSettings}
+          hasLockPassword={Boolean(lockState?.hasPassword)}
+          onLockApp={handleLockApp}
+          onMinimizeToTray={handleMinimizeToTray}
         />
+      )}
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+        {!locked && (
+          <SessionTabsBar
+            sessions={sessions}
+            activeSessionId={sid}
+            isServersView={nav === 'servers'}
+            broadcastEnabled={batch.broadcastEnabled}
+            updateInfo={data.updateInfo}
+            onSelectSession={handleSelectSession}
+            onCloseSession={handleCloseSession}
+            onToggleBroadcast={batch.toggleBroadcast}
+          />
+        )}
         <div ref={wsRef} className="flex-1 min-h-0 flex relative overflow-hidden">
           <div className="flex-1 min-w-0 h-full relative overflow-hidden">
             {sessions.map((s) => {
-              const isVisible = nav === 'servers' && sid === s.sessionId
+              const isVisible = !locked && nav === 'servers' && sid === s.sessionId
               const isSftpOpen = !!data.sftpOpenBySession[s.sessionId]
               return (
                 <SessionWorkspace
@@ -251,11 +256,11 @@ export default function App() {
                 />
               )
             })}
-            {nav === 'servers' && !sessions.length && (
+            {!locked && nav === 'servers' && !sessions.length && (
               <WelcomeView onAddServer={addSrv} onOpenKeys={handleOpenKeys} onOpenShortcuts={handleOpenShortcuts} />
             )}
           </div>
-          {nav === 'servers' && sessions.length > 0 && drw !== 'none' && (
+          {!locked && nav === 'servers' && sessions.length > 0 && drw !== 'none' && (
             <>
               <ResizeHandle
                 width={lay.drawerWidth}
@@ -276,47 +281,54 @@ export default function App() {
               </div>
             </>
           )}
-          {nav === 'keys' && (
+          {!locked && nav === 'keys' && (
             <div className={ov}>
               <Suspense fallback={<div className="h-full flex items-center justify-center text-xs text-ag-muted">正在加载密钥库...</div>}>
                 <KeyVaultView keys={sshKeys} servers={servers} onRefresh={handleKeysReload} onToast={notify} />
               </Suspense>
             </div>
           )}
-          {nav === 'shortcuts' && <div className={`${ov} flex`}><ShortcutsPanel shortcuts={shortcuts} activeSessionId={cur?.sessionId} onRunShortcut={act.handleRunShortcut} onRunCommand={act.handleRunCommand} onOpenBatch={batch.openBatch} onChanged={handleShortcutsReload} onToast={notify} /></div>}
-          {nav === 'history' && <div className={`${ov} flex`}><HistoryPanel history={history} activeServerId={cur?.serverId} activeSessionId={cur?.sessionId} onRunCommand={act.handleRunCommand} onShortcutSaved={handleShortcutsReload} onHistoryChanged={handleHistoryReload} onToast={notify} /></div>}
+          {!locked && nav === 'shortcuts' && <div className={`${ov} flex`}><ShortcutsPanel shortcuts={shortcuts} activeSessionId={cur?.sessionId} onRunShortcut={act.handleRunShortcut} onRunCommand={act.handleRunCommand} onOpenBatch={batch.openBatch} onChanged={handleShortcutsReload} onToast={notify} /></div>}
+          {!locked && nav === 'history' && <div className={`${ov} flex`}><HistoryPanel history={history} activeServerId={cur?.serverId} activeSessionId={cur?.sessionId} onRunCommand={act.handleRunCommand} onShortcutSaved={handleShortcutsReload} onHistoryChanged={handleHistoryReload} onToast={notify} /></div>}
         </div>
       </div>
-      <AppOverlays
-        serverModalOpen={srvM}
-        editingServer={editS}
-        settingsOpen={cfgM}
-        syncModalOpen={syncM}
-        tunnelModalOpen={tunM}
-        tunnelInitialServerId={tunSrvId || ''}
-        opsSession={opsSession}
-        opsInitialTab={opsInitialTab}
-        batchModalOpen={batch.batchOpen}
-        batchInitialCommand={batch.initialCommand}
-        batchRunning={batch.running}
-        batchResults={batch.results}
-        toast={toast}
-        data={data}
-        onCloseServerModal={handleCloseServerModal}
-        onCloseSettings={handleCloseSettings}
-        onOpenSync={handleOpenSync}
-        onCloseSync={handleCloseSync}
-        onCloseTunnels={handleCloseTunnels}
-        onCloseOps={handleCloseOps}
-        onCloseBatch={batch.closeBatch}
-        onRunBatch={batch.runBatch}
-        onSelectNav={setNav}
-        onServerSaved={() => { void handleServersReload() }}
-        onKeyDeployed={handleKeysReload}
-        onReload={reload}
-        onToast={notify}
-      />
-      {dialogNode}
+      {!locked && (
+        <AppOverlays
+          serverModalOpen={srvM}
+          editingServer={editS}
+          settingsOpen={cfgM}
+          syncModalOpen={syncM}
+          tunnelModalOpen={tunM}
+          tunnelInitialServerId={tunSrvId || ''}
+          opsSession={opsSession}
+          opsInitialTab={opsInitialTab}
+          batchModalOpen={batch.batchOpen}
+          batchInitialCommand={batch.initialCommand}
+          batchRunning={batch.running}
+          batchResults={batch.results}
+          toast={toast}
+          data={data}
+          onCloseServerModal={handleCloseServerModal}
+          onCloseSettings={handleCloseSettings}
+          onOpenSync={handleOpenSync}
+          onCloseSync={handleCloseSync}
+          onCloseTunnels={handleCloseTunnels}
+          onCloseOps={handleCloseOps}
+          onCloseBatch={batch.closeBatch}
+          onRunBatch={batch.runBatch}
+          onSelectNav={setNav}
+          onServerSaved={() => { void handleServersReload() }}
+          onKeyDeployed={handleKeysReload}
+          onReload={reload}
+          onToast={notify}
+        />
+      )}
+      {!locked && dialogNode}
+      {locked && (
+        <div className="fixed inset-0 z-[200]">
+          <VaultLockScreen onUnlocked={reload} />
+        </div>
+      )}
     </div>
   )
 }

@@ -18,7 +18,7 @@ import (
 )
 
 // AppVersion can be overridden at build time via -ldflags "-X main.AppVersion=..."
-var AppVersion = "2.8.3"
+var AppVersion = "2.8.4"
 
 //go:embed all:frontend/dist
 var assets embed.FS

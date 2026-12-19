@@ -75,7 +75,7 @@ func (a *App) SwitchTerminalIME() {
 	a.mu.RLock()
 	store := a.store
 	a.mu.RUnlock()
-	if store == nil || store.IsLocked() || !store.GetSettings().AutoSwitchEnglishIME {
+	if store == nil || a.isAppLocked(store) || !store.GetSettings().AutoSwitchEnglishIME {
 		return
 	}
 	ime.SwitchToEnglish()

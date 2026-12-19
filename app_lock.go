@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -10,12 +11,22 @@ import (
 	"github.com/yellowdking/1001SSH/core/vault"
 )
 
+func (a *App) currentLockState(store *vault.Store) models.VaultLockState {
+	st := store.LockState()
+	if !st.Locked && a.screenLocked.Load() && st.HasPassword {
+		st.Locked = true
+		st.ScreenLocked = true
+	}
+	return st
+}
+
 func (a *App) GetVaultLockState() (models.VaultLockState, error) {
 	store, _, _, err := a.readyDeps()
 	if err != nil {
 		return models.VaultLockState{}, err
 	}
-	return store.LockState(), nil
+	a.checkAutoLockOnce(time.Now())
+	return a.currentLockState(store), nil
 }
 
 func (a *App) UnlockVault(password string) error {
@@ -23,10 +34,24 @@ func (a *App) UnlockVault(password string) error {
 	if err != nil {
 		return err
 	}
-	if err := store.Unlock(password); err != nil {
-		return err
+	if store.IsLocked() {
+		a.resetUserActivity()
+		if err := store.Unlock(password); err != nil {
+			return err
+		}
+		a.screenLocked.Store(false)
+	} else if a.screenLocked.Load() {
+		if err := store.VerifyPassword(password); err != nil {
+			return err
+		}
+		a.resetUserActivity()
+		a.screenLocked.Store(false)
+	} else {
+		if err := store.Unlock(password); err != nil {
+			return err
+		}
 	}
-	a.TouchUserActivity()
+	a.resetUserActivity()
 	a.syncCachedSettings(store)
 	if a.webdavMgr != nil {
 		a.webdavMgr.TriggerCatchUpIfNeeded()
@@ -45,6 +70,7 @@ func (a *App) LockVault() error {
 	if err := store.Lock(); err != nil {
 		return err
 	}
+	a.screenLocked.Store(false)
 	a.cancelAllShortcutRuns()
 	a.resetComposeThrottle()
 	a.cancelAllSyncOnLock()
@@ -58,8 +84,33 @@ func (a *App) LockVault() error {
 		a.syncCache.clear("")
 	}
 	diag.DefaultRecorder().Clear()
-	a.emitEvent("vault:locked", true)
+	a.emitEvent("vault:locked", a.currentLockState(store))
 	return nil
+}
+
+// LockApp locks the UI and gates backend RPCs while keeping active SSH sessions,
+// SFTP transfers, and port-forwarding tunnels alive; when no active connections
+// exist, it delegates to full LockVault.
+func (a *App) LockApp() error {
+	store, sshMgr, _, err := a.readyDeps()
+	if err != nil {
+		return err
+	}
+	if !store.LockState().HasPassword {
+		return errors.New("未设置解锁密码，无法手动锁定配置文件")
+	}
+	if a.isAppLocked(store) {
+		return nil
+	}
+	if sshMgr != nil && sshMgr.HasActiveConnections() {
+		a.screenLocked.Store(true)
+		a.cancelAllShortcutRuns()
+		a.resetComposeThrottle()
+		a.cancelAllSyncOnLock()
+		a.emitEvent("vault:locked", a.currentLockState(store))
+		return nil
+	}
+	return a.LockVault()
 }
 
 // ResetVaultWithBackup backs up the existing encrypted vault file, resets in-memory sessions,
@@ -159,6 +210,7 @@ func (a *App) ResetVaultWithBackup() (string, error) {
 	}
 	a.store = newStore
 	a.sshMgr = newSSH
+	a.screenLocked.Store(false)
 	a.mu.Unlock()
 	a.bindStoreHooks(newStore)
 
@@ -170,7 +222,13 @@ func (a *App) SetVaultPassword(currentPassword, newPassword string) error {
 	if err != nil {
 		return err
 	}
-	return store.SetPassword(currentPassword, newPassword)
+	if err := store.SetPassword(currentPassword, newPassword); err != nil {
+		return err
+	}
+	if newPassword == "" {
+		a.screenLocked.Store(false)
+	}
+	return nil
 }
 
 func (a *App) GetVaultSecurityInfo() (models.VaultSecurityInfo, error) {
@@ -178,5 +236,13 @@ func (a *App) GetVaultSecurityInfo() (models.VaultSecurityInfo, error) {
 	if err != nil {
 		return models.VaultSecurityInfo{}, err
 	}
-	return store.SecurityInfo(), nil
+	info := store.SecurityInfo()
+	if a.isAppLocked(store) {
+		info.KeyCount = 0
+		info.ShortcutCount = 0
+		info.ServerCount = 0
+		info.TemplateCount = 0
+		info.TunnelCount = 0
+	}
+	return info, nil
 }

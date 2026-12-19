@@ -155,6 +155,9 @@ export function useSftpState(
   const pathFocusedRef = useRef(false)
   const pathDirtyRef = useRef(false)
   const loadSeqRef = useRef(0)
+  const activeRef = useRef(active)
+  activeRef.current = active
+  const deferredCwdPathRef = useRef<string | null>(null)
   const uploadCoalescerRef = useRef<UploadRefreshCoalescer | null>(null)
   const { confirm, prompt, dialogNode } = useActionDialogs()
 
@@ -307,15 +310,27 @@ export function useSftpState(
   }, [session.sftpReady, session.sessionId, session.homeDir, loadDir])
 
   useEffect(() => {
+    if (!active || !session.sftpReady) return
+    const pending = deferredCwdPathRef.current
+    if (pending === null) return
+    deferredCwdPathRef.current = null
+    void loadDir(pending, false, false, true)
+  }, [active, session.sftpReady, loadDir])
+
+  useEffect(() => {
     if (!followTerminal || !session.sftpReady) return
     const handleCwd = (nextPath: string) => {
       if (!nextPath) return
       if (shouldIgnoreCwdSync(nextPath, currentPathRef.current, pendingPathRef.current, homeDirRef.current)) {
         return
       }
+      if (!activeRef.current) {
+        deferredCwdPathRef.current = nextPath
+        return
+      }
       void loadDir(nextPath, false, false, false)
     }
-    const unsubBackend = api.onEvent<{ sessionId: string; cwd?: string; path?: string }>('session:cwd', (ev) => {
+    const unsubBackend = api.onEvent<{ sessionId?: string; cwd?: string; path?: string }>('session:cwd', (ev) => {
       if (ev?.sessionId !== session.sessionId) return
       const nextPath = (ev.cwd || ev.path || '').trim()
       if (nextPath) handleCwd(nextPath)
@@ -348,6 +363,10 @@ export function useSftpState(
         if (normCur !== normDst && !normDst.startsWith(normCur === '/' ? '/' : normCur + '/')) {
           return
         }
+      }
+      if (!activeRef.current) {
+        deferredCwdPathRef.current = cur
+        return
       }
       scheduleUploadRefresh(cur)
     })

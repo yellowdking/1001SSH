@@ -297,3 +297,38 @@ func TestUnlockBackupRecoveryLockedInternalGuardsAndTimeClone(t *testing.T) {
 		t.Fatalf("expected vault.gsv restored from .bak: %v", statErr)
 	}
 }
+
+func TestStoreVerifyPassword(t *testing.T) {
+	vaultPath := filepath.Join(testTempDir(t), "vault.gsv")
+	store, err := Open(vaultPath, nil)
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer store.Close()
+
+	// Without a password configured, VerifyPassword succeeds.
+	if err := store.VerifyPassword(""); err != nil {
+		t.Fatalf("VerifyPassword without password failed: %v", err)
+	}
+
+	if err := store.SetPassword("", "screen-pass-789"); err != nil {
+		t.Fatalf("SetPassword failed: %v", err)
+	}
+	if err := store.VerifyPassword(""); err == nil {
+		t.Fatal("expected empty password rejected")
+	}
+	if err := store.VerifyPassword("wrong-pass"); err == nil {
+		t.Fatal("expected wrong password rejected")
+	}
+	if err := store.VerifyPassword("screen-pass-789"); err != nil {
+		t.Fatalf("expected valid password accepted, got %v", err)
+	}
+
+	// Once locked, VerifyPassword returns errVaultLocked.
+	if err := store.Lock(); err != nil {
+		t.Fatalf("Lock failed: %v", err)
+	}
+	if err := store.VerifyPassword("screen-pass-789"); err == nil {
+		t.Fatal("expected VerifyPassword rejected when store is locked")
+	}
+}

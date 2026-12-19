@@ -20,4 +20,6 @@ func (t *Tray) Stop() {}
 
 func IsForegroundVisible(_ string) bool { return false }
 
+func IsMinimizedOrHidden(_ string) bool { return false }
+
 func BringWindowToFront(_ string) {}
