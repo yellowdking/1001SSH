@@ -33,6 +33,9 @@ interface SidebarProps {
   onOpenBatch: () => void
   onOpenSync: () => void
   onOpenSettings: () => void
+  hasLockPassword?: boolean
+  onLockApp?: () => void
+  onMinimizeToTray?: () => void
 }
 
 export const Sidebar: React.FC<SidebarProps> = React.memo(({
@@ -40,6 +43,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
   onSelectNav, servers, sessions, latencies, probingLatency, probingServerIds, keyCount, shortcutCount,
   onAddServer, onEditServer, onDeleteServer, onConnectServer, onProbeLatency, onProbeSingleServer,
   onOpenTunnels, onOpenServerTunnels, onOpenBatch, onOpenSync, onOpenSettings,
+  hasLockPassword = false, onLockApp, onMinimizeToTray,
 }) => {
   const [search, setSearch] = useState('')
   const panelRef = useRef<HTMLDivElement | null>(null)
@@ -83,12 +87,15 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
         activeNav={activeNav}
         collapsed={collapsed}
         runningTunnelCount={runningTunnelCount}
+        hasLockPassword={hasLockPassword}
         onSelectNav={onSelectNav}
         onToggleCollapse={onToggleCollapse}
         onOpenTunnels={onOpenTunnels}
         onOpenBatch={onOpenBatch}
         onOpenSync={onOpenSync}
         onOpenSettings={onOpenSettings}
+        onLockApp={onLockApp}
+        onMinimizeToTray={onMinimizeToTray}
       />
 
       {!collapsed && (

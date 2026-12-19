@@ -116,3 +116,39 @@ func TestAppWebDAVSyncAndRestoreLifecycle(t *testing.T) {
 		t.Fatalf("restored servers mismatch: %+v err=%v", srvsB, err)
 	}
 }
+
+func TestAutoLockIdleTriggersVaultLock(t *testing.T) {
+	app, store := newTestAppWithVault(t)
+	base := time.Now()
+	app.lastActivityNano.Store(base.UnixNano())
+
+	// Without a password, auto-lock must not lock.
+	settings := store.GetSettings()
+	settings.AutoLockMinutes = 5
+	if _, err := app.SaveSettings(settings); err != nil {
+		t.Fatalf("SaveSettings: %v", err)
+	}
+	if app.checkAutoLockOnce(base.Add(10 * time.Minute)) {
+		t.Fatal("expected auto-lock to stay inactive when no lock password is set")
+	}
+
+	// Set a lock password; before 5 minutes elapsed, must remain unlocked.
+	if err := app.SetVaultPassword("", "lock-pw-123"); err != nil {
+		t.Fatalf("SetVaultPassword: %v", err)
+	}
+	app.lastActivityNano.Store(base.UnixNano())
+	if app.checkAutoLockOnce(base.Add(4 * time.Minute)) {
+		t.Fatal("expected vault to remain unlocked before AutoLockMinutes")
+	}
+	if store.IsLocked() {
+		t.Fatal("vault unexpectedly locked early")
+	}
+
+	// After 5 minutes idle, auto-lock must trigger and lock the store.
+	if !app.checkAutoLockOnce(base.Add(5 * time.Minute)) {
+		t.Fatal("expected auto-lock to trigger once idle >= AutoLockMinutes")
+	}
+	if !store.IsLocked() {
+		t.Fatal("expected store to be locked after auto-lock triggered")
+	}
+}

@@ -18,6 +18,7 @@ import { SessionWorkspace } from './features/terminal/SessionWorkspace'
 import { VaultLockScreen } from './features/lock/VaultLockScreen'
 import { AppOverlays } from './shared/AppOverlays'
 import { ResizeHandle } from './shared/ResizeHandle'
+import { api } from './wailsApi'
 
 const KeyVaultView = lazy(() => import('./features/keys/KeyVaultView').then((m) => ({ default: m.KeyVaultView })))
 
@@ -111,7 +112,33 @@ export default function App() {
     }
   }, [nav, locked, reloadKeys])
 
+  useEffect(() => {
+    if (locked) return
+    let lastPing = 0
+    const ping = () => {
+      const now = Date.now()
+      if (now - lastPing < 10_000) return
+      lastPing = now
+      void api.touchUserActivity().catch(() => {})
+    }
+    const events: Array<keyof WindowEventMap> = ['mousedown', 'keydown', 'wheel', 'mousemove', 'touchstart', 'focus']
+    for (const ev of events) {
+      window.addEventListener(ev, ping, { passive: true })
+    }
+    return () => {
+      for (const ev of events) {
+        window.removeEventListener(ev, ping)
+      }
+    }
+  }, [locked])
+
   const reload = useCallback(() => { void loadAll() }, [loadAll])
+  const handleLockApp = useCallback(() => {
+    void api.lockVault().then(() => loadAll()).catch(() => {})
+  }, [loadAll])
+  const handleMinimizeToTray = useCallback(() => {
+    void api.minimizeToTray().catch(() => {})
+  }, [])
   const handleShortcutsReload = useCallback(() => { void reloadShortcuts() }, [reloadShortcuts])
   const handleHistoryReload = useCallback(() => { void reloadHistory() }, [reloadHistory])
   const handleKeysReload = useCallback(() => {
@@ -143,7 +170,7 @@ export default function App() {
   const handleOpenKeys = useCallback(() => setNav('keys'), [])
   const handleOpenShortcuts = useCallback(() => setNav('shortcuts'), [])
 
-  if (lockState?.locked) return <VaultLockScreen vaultPath={lockState.vaultPath} onUnlocked={reload} />
+  if (lockState?.locked) return <VaultLockScreen onUnlocked={reload} />
 
   const cur = sessions.find((s) => s.sessionId === sid) || null
   const opsSession = opsSid ? sessions.find((s) => s.sessionId === opsSid) || null : null
@@ -177,6 +204,9 @@ export default function App() {
         onOpenBatch={() => batch.openBatch()}
         onOpenSync={handleOpenSync}
         onOpenSettings={handleOpenSettings}
+        hasLockPassword={Boolean(lockState?.hasPassword)}
+        onLockApp={handleLockApp}
+        onMinimizeToTray={handleMinimizeToTray}
       />
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
         <SessionTabsBar

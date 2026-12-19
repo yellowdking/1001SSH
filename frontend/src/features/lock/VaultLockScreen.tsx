@@ -1,15 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { AlertCircle, Eye, EyeOff, FolderLock, Loader2, Lock } from 'lucide-react'
+import { AlertCircle, Eye, EyeOff, Loader2, Lock } from 'lucide-react'
 import { BrandIcon } from '../../shared/BrandIcon'
 import { api } from '../../wailsApi'
 import { errMsg } from '../../shared/utils/errors'
 
 interface VaultLockScreenProps {
-  vaultPath: string
   onUnlocked: () => void
 }
 
-export const VaultLockScreen: React.FC<VaultLockScreenProps> = ({ vaultPath, onUnlocked }) => {
+export const VaultLockScreen: React.FC<VaultLockScreenProps> = ({ onUnlocked }) => {
   const [password, setPassword] = useState('')
   const [showPwd, setShowPwd] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -29,7 +28,7 @@ export const VaultLockScreen: React.FC<VaultLockScreenProps> = ({ vaultPath, onU
     e.preventDefault()
     if (busyRef.current) return
     if (!password) {
-      setError('请输入解锁密码')
+      setError('请输入锁定密码')
       return
     }
     busyRef.current = true
@@ -41,7 +40,7 @@ export const VaultLockScreen: React.FC<VaultLockScreenProps> = ({ vaultPath, onU
       setPassword('')
       onUnlocked()
     } catch (err) {
-      if (mountedRef.current) setError(errMsg(err) || '密码错误，无法解锁配置文件')
+      if (mountedRef.current) setError(errMsg(err) || '密码错误')
     } finally {
       busyRef.current = false
       if (mountedRef.current) setBusy(false)
@@ -67,7 +66,7 @@ export const VaultLockScreen: React.FC<VaultLockScreenProps> = ({ vaultPath, onU
               autoFocus
               disabled={busy}
               className="ag-input pl-9 pr-9 font-mono"
-              placeholder="输入密码"
+              placeholder="输入锁定密码"
               value={password}
               onChange={(e) => {
                 setPassword(e.target.value)
@@ -94,19 +93,9 @@ export const VaultLockScreen: React.FC<VaultLockScreenProps> = ({ vaultPath, onU
 
           <button type="submit" disabled={busy || !password} className="ag-btn-primary w-full py-2.5">
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
-            {busy ? '正在解锁...' : '解锁进入'}
+            {busy ? '正在解锁...' : '解锁'}
           </button>
         </form>
-
-        {vaultPath && (
-          <div
-            className="pt-3 border-t border-ag-border/80 flex items-center gap-2 text-[11px] text-ag-subtle font-mono"
-            title={vaultPath}
-          >
-            <FolderLock className="w-3.5 h-3.5 shrink-0 text-ag-muted" />
-            <span className="truncate">{vaultPath}</span>
-          </div>
-        )}
       </div>
     </div>
   )

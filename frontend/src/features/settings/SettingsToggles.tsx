@@ -53,6 +53,9 @@ export const SettingsToggles: React.FC<Props> = ({ draft, patch }) => {
         </div>
         <div className="rounded-xl bg-ag-input border border-ag-border divide-y divide-ag-border/70">
           {!isMac && (
+            <ToggleRow label="关闭窗口时最小化到菜单栏" checked={draft.closeToTray ?? true} onChange={(v) => patch({ closeToTray: v })} />
+          )}
+          {!isMac && (
             <ToggleRow label="自动切换英文输入法" checked={draft.autoSwitchEnglishIme} onChange={(v) => patch({ autoSwitchEnglishIme: v })} />
           )}
           <ToggleRow label="粘贴安全拦截" checked={draft.pasteGuardEnabled} onChange={(v) => patch({ pasteGuardEnabled: v })} />

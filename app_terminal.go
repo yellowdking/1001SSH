@@ -33,6 +33,7 @@ func (a *App) WriteTerminal(sessionID, data string) error {
 	if err != nil {
 		return err
 	}
+	a.TouchUserActivity()
 	return sshMgr.WriteInput(sessionID, data)
 }
 

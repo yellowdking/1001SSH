@@ -18,7 +18,7 @@ import (
 )
 
 // AppVersion can be overridden at build time via -ldflags "-X main.AppVersion=..."
-var AppVersion = "2.8.1"
+var AppVersion = "2.8.2"
 
 //go:embed all:frontend/dist
 var assets embed.FS
@@ -63,8 +63,15 @@ func main() {
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},
-		OnStartup:  app.startup,
-		OnShutdown: app.shutdown,
+		OnStartup:     app.startup,
+		OnBeforeClose: app.beforeClose,
+		OnShutdown:    app.shutdown,
+		SingleInstanceLock: &options.SingleInstanceLock{
+			UniqueId: "8F6B1001-5548-4C3A-9E21-100153534800",
+			OnSecondInstanceLaunch: func(_ options.SecondInstanceData) {
+				app.ShowMainWindow()
+			},
+		},
 		Bind: []any{
 			app,
 		},

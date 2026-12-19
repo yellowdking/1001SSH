@@ -46,6 +46,7 @@ func settingsSchema() EntitySchema {
 		intField("maxHistoryEntries", "maxHistoryEntries", 2000, 50, 20000),
 		intField("scrollbackLines", "scrollbackLines", 5000, 500, 100000),
 		intField("autoLockMinutes", "autoLockMinutes", 0, 0, 1440),
+		boolField("closeToTray", "closeToTray", runtime.GOOS == "windows"),
 		boolField("recordCommands", "recordCommands", true),
 		boolField("monitorBarEnabled", "monitorBarEnabled", true),
 		boolField("sftpFollowTerminal", "sftpFollowTerminal", true),

@@ -35,8 +35,8 @@ func TestVaultSchemaV6LegacyRelayMigrationAndSecretIsolation(t *testing.T) {
 		t.Fatalf("Open bare legacy vault: %v", err)
 	}
 	defer stBare.Close()
-	if stBare.LockState().SchemaVersion != 6 {
-		t.Fatalf("expected schemaVersion=6, got %d", stBare.LockState().SchemaVersion)
+	if stBare.LockState().SchemaVersion != vaultSchemaVersion {
+		t.Fatalf("expected schemaVersion=%d, got %d", vaultSchemaVersion, stBare.LockState().SchemaVersion)
 	}
 	if got := stBare.GetSettings().SyncRelayURL; got != "" {
 		t.Fatalf("expected Settings.SyncRelayURL cleared, got %q", got)

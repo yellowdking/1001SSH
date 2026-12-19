@@ -51,7 +51,13 @@ func (a *App) SaveSettings(settings models.AppSettings) (models.AppSettings, err
 	if err != nil {
 		return models.AppSettings{}, err
 	}
-	return store.SaveSettings(settings)
+	a.TouchUserActivity()
+	saved, err := store.SaveSettings(settings)
+	if err != nil {
+		return models.AppSettings{}, err
+	}
+	a.syncCachedSettings(store)
+	return saved, nil
 }
 
 func (a *App) GetSSHCacheInfo() (sshclient.SSHCacheInfo, error) {

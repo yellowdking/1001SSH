@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "2.8.0"
+  #define MyAppVersion "2.8.2"
 #endif
 
 [Setup]
@@ -26,7 +26,8 @@ UninstallDisplayName=1001SSH
 Compression=zip
 SolidCompression=no
 WizardStyle=modern
-CloseApplications=yes
+CloseApplications=force
+CloseApplicationsFilter=1001SSH.exe
 RestartApplications=no
 VersionInfoVersion={#MyAppVersion}.0
 VersionInfoCompany=1001SSH
@@ -52,3 +53,58 @@ Name: "{autodesktop}\1001SSH"; Filename: "{app}\1001SSH.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\1001SSH.exe"; Description: "{cm:LaunchProgram,1001SSH}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+procedure StopRunningApp();
+var
+  TrayWnd: HWND;
+  Attempts: Integer;
+  ResultCode: Integer;
+begin
+  TrayWnd := FindWindowByClassName('1001SSHTrayWindow');
+  if TrayWnd <> 0 then
+  begin
+    PostMessage(TrayWnd, $0010, 0, 0);
+    for Attempts := 1 to 15 do
+    begin
+      Sleep(100);
+      if FindWindowByClassName('1001SSHTrayWindow') = 0 then
+        break;
+    end;
+  end;
+  Exec('taskkill.exe', '/F /IM 1001SSH.exe /T', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(300);
+end;
+
+function GetUninstallString(): String;
+var
+  UninstKey: String;
+  UninstStr: String;
+begin
+  UninstKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{8F6B1001-5548-4C3A-9E21-100153534800}_is1';
+  UninstStr := '';
+  if not RegQueryStringValue(HKLM, UninstKey, 'UninstallString', UninstStr) then
+    RegQueryStringValue(HKCU, UninstKey, 'UninstallString', UninstStr);
+  Result := UninstStr;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  UninstStr: String;
+  ResultCode: Integer;
+begin
+  Result := '';
+  StopRunningApp();
+  UninstStr := RemoveQuotes(GetUninstallString());
+  if (UninstStr <> '') and FileExists(UninstStr) then
+  begin
+    Exec(UninstStr, '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Sleep(300);
+  end;
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  StopRunningApp();
+  Result := True;
+end;

@@ -130,6 +130,8 @@ export interface AppSettings {
   terminalFontFamily: string
   terminalFontSize: number
   scrollbackLines?: number
+  autoLockMinutes?: number
+  closeToTray?: boolean
   defaultKeepAliveSeconds: number
   maxHistoryEntries: number
   recordCommands: boolean

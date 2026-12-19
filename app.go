@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	stdruntime "runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -15,6 +17,7 @@ import (
 	"github.com/yellowdking/1001SSH/core/syncsvc"
 	"github.com/yellowdking/1001SSH/core/vault"
 	"github.com/yellowdking/1001SSH/core/webdavsync"
+	"github.com/yellowdking/1001SSH/internal/systray"
 )
 
 type wailsEventSink struct {
@@ -60,8 +63,15 @@ type App struct {
 	webdavMgr       *webdavsync.Manager
 	shortcutMu      sync.Mutex
 	shortcutRunners map[string]*sessionShortcutRunner
-	composeCheckMu  sync.Mutex
-	composeChecked  map[string]time.Time
+	composeCheckMu   sync.Mutex
+	composeChecked   map[string]time.Time
+	lastActivityNano atomic.Int64
+	quitting         atomic.Bool
+	closeToTray      atomic.Bool
+	windowHidden     atomic.Bool
+	autoLockStop     chan struct{}
+	autoLockTick     time.Duration
+	tray             *systray.Tray
 }
 
 func NewApp() *App {
@@ -70,6 +80,8 @@ func NewApp() *App {
 		shortcutRunners: make(map[string]*sessionShortcutRunner),
 		composeChecked:  make(map[string]time.Time),
 	}
+	app.lastActivityNano.Store(time.Now().UnixNano())
+	app.closeToTray.Store(stdruntime.GOOS == "windows")
 	app.eventSink = &wailsEventSink{app: app}
 	app.syncMgr = syncsvc.NewManager(
 		func(eventName string, payload any) {
@@ -171,7 +183,11 @@ func (a *App) startup(ctx context.Context) {
 	}
 	a.sshMgr = a.newSSHManager(store, a.eventSink)
 	a.mu.Unlock()
+	a.TouchUserActivity()
+	a.syncCachedSettings(store)
 	a.bindStoreHooks(store)
+	a.startSystemTray()
+	a.startAutoLockLoop()
 	if a.webdavMgr != nil {
 		a.webdavMgr.TriggerCatchUpIfNeeded()
 	}
@@ -190,6 +206,8 @@ func (a *App) shutdown(ctx context.Context) {
 
 	a.cancelAllShortcutRuns()
 	a.resetComposeThrottle()
+	a.stopAutoLockLoop()
+	a.stopSystemTray()
 	if syncMgr != nil {
 		syncMgr.CloseAllOnLock()
 	}

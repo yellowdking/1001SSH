@@ -26,6 +26,8 @@ func (a *App) UnlockVault(password string) error {
 	if err := store.Unlock(password); err != nil {
 		return err
 	}
+	a.TouchUserActivity()
+	a.syncCachedSettings(store)
 	if a.webdavMgr != nil {
 		a.webdavMgr.TriggerCatchUpIfNeeded()
 	}
@@ -56,6 +58,7 @@ func (a *App) LockVault() error {
 		a.syncCache.clear("")
 	}
 	diag.DefaultRecorder().Clear()
+	a.emitEvent("vault:locked", true)
 	return nil
 }
 

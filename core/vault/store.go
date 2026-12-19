@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -18,7 +19,7 @@ import (
 )
 
 const (
-	vaultSchemaVersion      = 6
+	vaultSchemaVersion      = 7
 	defaultRecordFlushDelay = 1500 * time.Millisecond
 	maxFlushRetryDelay      = 60 * time.Second
 )
@@ -203,6 +204,9 @@ func normalizeVault(v *models.VaultData) {
 	}
 	if v.Version < 5 {
 		v.Settings.AutoSwitchEnglishIME = true
+	}
+	if v.Version < 7 && runtime.GOOS == "windows" {
+		v.Settings.CloseToTray = true
 	}
 	if v.Version < vaultSchemaVersion {
 		v.Version = vaultSchemaVersion

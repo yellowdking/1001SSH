@@ -30,7 +30,12 @@ func (a *App) RestoreVaultSnapshot(id string) (models.VaultSnapshotInfo, error) 
 		return models.VaultSnapshotInfo{}, err
 	}
 	sshMgr.StopAllTunnels()
-	return store.RestoreSnapshot(id)
+	info, err := store.RestoreSnapshot(id)
+	if err != nil {
+		return models.VaultSnapshotInfo{}, err
+	}
+	a.syncCachedSettings(store)
+	return info, nil
 }
 
 func (a *App) DeleteVaultSnapshot(id string) error {

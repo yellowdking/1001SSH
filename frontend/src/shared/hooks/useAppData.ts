@@ -71,6 +71,19 @@ export function useAppData(showToast: Toast) {
     if (lockState?.locked) purgeLockedWorkspaceState()
   }, [lockState?.locked, purgeLockedWorkspaceState])
 
+  useEffect(() => {
+    return api.onEvent<boolean>('vault:locked', () => {
+      if (!mountedRef.current) return
+      lockedRef.current = true
+      setLockState((prev) =>
+        prev
+          ? { ...prev, locked: true, hasPassword: true }
+          : { locked: true, hasPassword: true, vaultPath: '', schemaVersion: 7 }
+      )
+      purgeLockedWorkspaceState()
+    })
+  }, [lockedRef, setLockState, purgeLockedWorkspaceState])
+
   const reloadTunnels = useCallback(async () => {
     try {
       const list = await api.listTunnels('')

@@ -3,6 +3,8 @@ import {
   Bookmark,
   History,
   KeyRound,
+  Lock,
+  Minimize2,
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
@@ -12,31 +14,39 @@ import {
   Waypoints,
 } from 'lucide-react'
 import type { SidebarTab } from '../features/hosts/Sidebar'
+import { isMacPlatform } from './utils/errors'
 import { BrandIcon } from './BrandIcon'
 
 interface Props {
   activeNav: SidebarTab
   collapsed: boolean
   runningTunnelCount?: number
+  hasLockPassword?: boolean
   onSelectNav: (tab: SidebarTab) => void
   onToggleCollapse: () => void
   onOpenTunnels: () => void
   onOpenBatch: () => void
   onOpenSync: () => void
   onOpenSettings: () => void
+  onLockApp?: () => void
+  onMinimizeToTray?: () => void
 }
 
 export const SidebarRail: React.FC<Props> = ({
   activeNav,
   collapsed,
   runningTunnelCount = 0,
+  hasLockPassword = false,
   onSelectNav,
   onToggleCollapse,
   onOpenTunnels,
   onOpenBatch,
   onOpenSync,
   onOpenSettings,
+  onLockApp,
+  onMinimizeToTray,
 }) => {
+  const isMac = isMacPlatform()
   const navItems: { id: SidebarTab; icon: React.ReactNode; label: string }[] = [
     { id: 'servers', icon: <Server className="w-[18px] h-[18px]" />, label: '服务器列表' },
     { id: 'keys', icon: <KeyRound className="w-[18px] h-[18px]" />, label: 'SSH 密钥库' },
@@ -106,6 +116,24 @@ export const SidebarRail: React.FC<Props> = ({
         >
           <RefreshCw className="w-[17px] h-[17px]" />
         </button>
+        {hasLockPassword && onLockApp && (
+          <button
+            onClick={onLockApp}
+            title="立即锁定"
+            className="w-9 h-9 rounded-lg flex items-center justify-center text-amber-300/85 hover:text-amber-200 hover:bg-amber-500/15 transition"
+          >
+            <Lock className="w-[17px] h-[17px]" />
+          </button>
+        )}
+        {!isMac && onMinimizeToTray && (
+          <button
+            onClick={onMinimizeToTray}
+            title="最小化到菜单栏"
+            className="w-9 h-9 rounded-lg flex items-center justify-center text-ag-muted hover:text-ag-text hover:bg-ag-hover/70 transition"
+          >
+            <Minimize2 className="w-[17px] h-[17px]" />
+          </button>
+        )}
         <button
           onClick={onOpenSettings}
           title="设置"

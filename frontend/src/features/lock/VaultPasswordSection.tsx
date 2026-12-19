@@ -1,13 +1,23 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { AlertCircle, AlertTriangle, FolderLock, KeyRound, Loader2, Lock, Unlock } from 'lucide-react'
+import { AlertCircle, AlertTriangle, KeyRound, Loader2, Lock, Unlock } from 'lucide-react'
 import type { VaultLockState, VaultSecurityInfo } from '../../types'
 import { api } from '../../wailsApi'
 import { errMsg } from '../../shared/utils/errors'
+
+const AUTO_LOCK_OPTIONS = [
+  { minutes: 0, label: '不自动' },
+  { minutes: 5, label: '5 分钟' },
+  { minutes: 15, label: '15 分钟' },
+  { minutes: 30, label: '30 分钟' },
+  { minutes: 60, label: '60 分钟' },
+] as const
 
 interface Props {
   securityInfo: VaultSecurityInfo | null
   lockState: VaultLockState | null
   activeSessionCount?: number
+  autoLockMinutes: number
+  onAutoLockChange: (minutes: number) => void
   onLockStateChanged: () => void
   onLocked?: () => void
   onBusyChange?: (busy: boolean) => void
@@ -15,16 +25,16 @@ interface Props {
 }
 
 export const VaultPasswordSection: React.FC<Props> = ({
-  securityInfo,
   lockState,
   activeSessionCount = 0,
+  autoLockMinutes,
+  onAutoLockChange,
   onLockStateChanged,
   onLocked,
   onBusyChange,
   onToast,
 }) => {
   const hasPassword = !!lockState?.hasPassword
-  const vaultPath = lockState?.vaultPath || securityInfo?.vaultPath || ''
 
   const [action, setAction] = useState<'none' | 'set' | 'change' | 'remove'>('none')
   const [confirmLock, setConfirmLock] = useState(false)
@@ -82,9 +92,9 @@ export const VaultPasswordSection: React.FC<Props> = ({
       await api.setVaultPassword(cur, next)
       onLockStateChanged()
       if (!mountedRef.current) return
-      if (action === 'set') onToast('已设置密码')
-      else if (action === 'change') onToast('密码已修改')
-      else onToast('已移除密码')
+      if (action === 'set') onToast('已开启软件锁定')
+      else if (action === 'change') onToast('锁定密码已修改')
+      else onToast('已关闭软件锁定')
       reset(true)
     } catch (err) {
       if (mountedRef.current) setError(errMsg(err))
@@ -138,7 +148,7 @@ export const VaultPasswordSection: React.FC<Props> = ({
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2 text-xs font-semibold text-emerald-300 uppercase tracking-wider">
           <Lock className="w-3.5 h-3.5" />
-          解锁密码
+          软件锁定
         </div>
         <span
           className={`text-[11px] px-2 py-0.5 rounded border ${
@@ -147,18 +157,11 @@ export const VaultPasswordSection: React.FC<Props> = ({
               : 'bg-ag-elevated text-ag-muted border-ag-border'
           }`}
         >
-          {hasPassword ? '已设置' : '未设置'}
+          {hasPassword ? '已开启' : '未开启'}
         </span>
       </div>
 
       <div className="rounded-xl bg-ag-input border border-ag-border p-3.5 space-y-3">
-        {vaultPath && (
-          <div className="flex items-center gap-2 text-[11px] font-mono text-ag-muted" title={vaultPath}>
-            <FolderLock className="w-3.5 h-3.5 text-ag-subtle shrink-0" />
-            <span className="truncate">{vaultPath}</span>
-          </div>
-        )}
-
         {action === 'none' ? (
           <div className="space-y-2.5">
             {confirmLock && activeSessionCount > 0 ? (
@@ -167,7 +170,7 @@ export const VaultPasswordSection: React.FC<Props> = ({
                   <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400 mt-0.5" />
                   <span>
                     当前存在 <strong className="font-mono text-amber-100">{activeSessionCount}</strong> 个活动 SSH
-                    会话。立即锁定保险库将强制关闭所有终端连接、SFTP 通道及未完成的同步任务，是否继续？
+                    会话，立即锁定将断开所有连接，是否继续？
                   </span>
                 </div>
                 <div className="flex items-center justify-end gap-2">
@@ -194,7 +197,7 @@ export const VaultPasswordSection: React.FC<Props> = ({
               <div className="flex flex-wrap items-center gap-2">
                 {!hasPassword ? (
                   <button type="button" disabled={busy} onClick={() => setAction('set')} className="ag-btn-secondary text-xs py-1.5 px-3">
-                    <KeyRound className="w-3.5 h-3.5 text-indigo-400" />设置密码
+                    <KeyRound className="w-3.5 h-3.5 text-indigo-400" />设置锁定密码
                   </button>
                 ) : (
                   <>
@@ -211,10 +214,35 @@ export const VaultPasswordSection: React.FC<Props> = ({
                       <KeyRound className="w-3.5 h-3.5 text-indigo-400" />修改密码
                     </button>
                     <button type="button" disabled={busy} onClick={() => setAction('remove')} className="ag-btn-ghost text-xs text-rose-300 hover:text-rose-200">
-                      <Unlock className="w-3.5 h-3.5" />移除密码
+                      <Unlock className="w-3.5 h-3.5" />关闭密码
                     </button>
                   </>
                 )}
+              </div>
+            )}
+            {hasPassword && (
+              <div className="pt-2.5 border-t border-ag-border/70 flex items-center justify-between gap-2">
+                <span className="text-xs text-ag-muted shrink-0">自动锁定</span>
+                <div className="flex flex-wrap items-center justify-end gap-1">
+                  {AUTO_LOCK_OPTIONS.map((opt) => {
+                    const active = (autoLockMinutes || 0) === opt.minutes
+                    return (
+                      <button
+                        key={opt.minutes}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => onAutoLockChange(opt.minutes)}
+                        className={`px-2 py-1 rounded-md text-[11px] font-medium border transition disabled:opacity-45 ${
+                          active
+                            ? 'bg-indigo-500/20 text-indigo-200 border-indigo-500/40'
+                            : 'bg-ag-elevated text-ag-muted border-ag-border hover:text-ag-text'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
             )}
             {error && (
@@ -272,7 +300,7 @@ export const VaultPasswordSection: React.FC<Props> = ({
               </button>
               <button type="submit" disabled={busy} className="ag-btn-primary text-xs py-1.5 px-3">
                 {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                {action === 'remove' ? '确认移除密码' : action === 'change' ? '确认修改' : '确认设置密码'}
+                {action === 'remove' ? '确认关闭' : action === 'change' ? '确认修改' : '确认开启'}
               </button>
             </div>
           </form>

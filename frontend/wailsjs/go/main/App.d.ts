@@ -255,3 +255,11 @@ export function TestWebDAVConnection(arg1:any):Promise<any>;
 export function SyncWebDAVNow(arg1:any,arg2:boolean):Promise<any>;
 
 export function RestoreWebDAVSync(arg1:any):Promise<any>;
+
+export function TouchUserActivity():Promise<void>;
+
+export function MinimizeToTray():Promise<void>;
+
+export function ShowMainWindow():Promise<void>;
+
+export function QuitApp():Promise<void>;

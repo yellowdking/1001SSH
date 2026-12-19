@@ -28,6 +28,7 @@ type AppSettings struct {
 	SyncRelayURL            string    `json:"syncRelayUrl,omitempty"`
 	ScrollbackLines         int       `json:"scrollbackLines"`
 	AutoLockMinutes         int       `json:"autoLockMinutes"`
+	CloseToTray             bool      `json:"closeToTray"`
 	AppProxyEnabled         bool      `json:"appProxyEnabled"`
 	AppProxyType            ProxyType `json:"appProxyType"` // "http" | "socks5" | "none"
 	AppProxyHost            string    `json:"appProxyHost"`
@@ -64,6 +65,7 @@ func DefaultSettings() AppSettings {
 		KeywordHighlightEnabled: true,
 		AutoSwitchEnglishIME:    runtime.GOOS == "windows" || runtime.GOOS == "darwin",
 		CheckUpdatesOnStartup:   true,
+		CloseToTray:             runtime.GOOS == "windows",
 		AppProxyEnabled:         false,
 		AppProxyType:            ProxyHTTP,
 		AppProxyPort:            0,

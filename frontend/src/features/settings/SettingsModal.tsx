@@ -104,6 +104,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const patch = (p: Partial<AppSettings>) => setDraft((prev) => ({ ...prev, ...p }))
 
+  const handleAutoLockChange = useCallback(
+    async (minutes: number) => {
+      const nextDraft: AppSettings = { ...draft, autoLockMinutes: minutes }
+      setDraft(nextDraft)
+      try {
+        const saved = await api.saveSettings(nextDraft)
+        if (!mountedRef.current) return
+        onSaved(saved)
+      } catch (err) {
+        if (mountedRef.current) onToast(errMsg(err), 'error')
+      }
+    },
+    [draft, onSaved, onToast]
+  )
+
   const handleSave = async () => {
     if (savingRef.current || vaultBusyRef.current || webdavBusyRef.current) return
     if (webdavRef.current) {
@@ -231,6 +246,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             securityInfo={securityInfo}
             lockState={lockState}
             activeSessionCount={activeSessionCount}
+            autoLockMinutes={draft.autoLockMinutes ?? 0}
+            onAutoLockChange={(mins) => void handleAutoLockChange(mins)}
             onLockStateChanged={onLockStateChanged}
             onLocked={() => {
               onClose()

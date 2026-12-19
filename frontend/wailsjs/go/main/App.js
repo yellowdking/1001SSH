@@ -505,3 +505,19 @@ export function SyncWebDAVNow(arg1, arg2) {
 export function RestoreWebDAVSync(arg1) {
   return window['go']['main']['App']['RestoreWebDAVSync'](arg1);
 }
+
+export function TouchUserActivity() {
+  return window['go']['main']['App']['TouchUserActivity']();
+}
+
+export function MinimizeToTray() {
+  return window['go']['main']['App']['MinimizeToTray']();
+}
+
+export function ShowMainWindow() {
+  return window['go']['main']['App']['ShowMainWindow']();
+}
+
+export function QuitApp() {
+  return window['go']['main']['App']['QuitApp']();
+}

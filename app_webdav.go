@@ -68,11 +68,17 @@ func (a *App) SyncWebDAVNow(req models.WebDAVSyncSaveRequest, forceOverwriteEmpt
 }
 
 func (a *App) RestoreWebDAVSync(req models.WebDAVSyncSaveRequest) (models.WebDAVRestoreResult, error) {
-	if err := a.ensureUnlocked(); err != nil {
+	store, _, _, err := a.unlockedDeps()
+	if err != nil {
 		return models.WebDAVRestoreResult{}, err
 	}
 	if a.webdavMgr == nil {
 		return models.WebDAVRestoreResult{}, errors.New("WebDAV 同步未初始化")
 	}
-	return a.webdavMgr.Restore(a.bgContext(), req)
+	res, err := a.webdavMgr.Restore(a.bgContext(), req)
+	if err != nil {
+		return models.WebDAVRestoreResult{}, err
+	}
+	a.syncCachedSettings(store)
+	return res, nil
 }

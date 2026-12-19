@@ -22,6 +22,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   terminalFontFamily: DEFAULT_TERMINAL_FONT,
   terminalFontSize: 14,
   scrollbackLines: 8000,
+  autoLockMinutes: 0,
+  closeToTray: true,
   defaultKeepAliveSeconds: 30,
   maxHistoryEntries: 2000,
   recordCommands: true,
