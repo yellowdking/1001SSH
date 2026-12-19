@@ -14,6 +14,7 @@ import (
 	"github.com/yellowdking/1001SSH/core/sshclient"
 	"github.com/yellowdking/1001SSH/core/syncsvc"
 	"github.com/yellowdking/1001SSH/core/vault"
+	"github.com/yellowdking/1001SSH/core/webdavsync"
 )
 
 type wailsEventSink struct {
@@ -56,6 +57,7 @@ type App struct {
 	closing         bool
 	syncCache       *syncPreviewCache
 	syncMgr         *syncsvc.Manager
+	webdavMgr       *webdavsync.Manager
 	shortcutMu      sync.Mutex
 	shortcutRunners map[string]*sessionShortcutRunner
 	composeCheckMu  sync.Mutex
@@ -76,7 +78,32 @@ func NewApp() *App {
 		app.buildSyncPreview,
 	)
 	app.syncMgr.SetPreviewDiscarder(app.ClearSyncPreview)
+	app.webdavMgr = webdavsync.NewManager(
+		app.currentStore,
+		AppVersion,
+		func(view models.WebDAVSyncView) {
+			app.emitEvent("webdav:status", view)
+		},
+	)
 	return app
+}
+
+func (a *App) currentStore() *vault.Store {
+	a.mu.RLock()
+	store := a.store
+	a.mu.RUnlock()
+	return store
+}
+
+func (a *App) bindStoreHooks(store *vault.Store) {
+	if store == nil {
+		return
+	}
+	store.SetConfigMutationHook(func() {
+		if a.webdavMgr != nil {
+			a.webdavMgr.ScheduleAutoSync()
+		}
+	})
 }
 
 func (a *App) emitEvent(eventName string, data ...any) {
@@ -144,6 +171,10 @@ func (a *App) startup(ctx context.Context) {
 	}
 	a.sshMgr = a.newSSHManager(store, a.eventSink)
 	a.mu.Unlock()
+	a.bindStoreHooks(store)
+	if a.webdavMgr != nil {
+		a.webdavMgr.TriggerCatchUpIfNeeded()
+	}
 }
 
 func (a *App) shutdown(ctx context.Context) {
@@ -154,6 +185,7 @@ func (a *App) shutdown(ctx context.Context) {
 	store := a.store
 	syncCache := a.syncCache
 	syncMgr := a.syncMgr
+	webdavMgr := a.webdavMgr
 	a.mu.Unlock()
 
 	a.cancelAllShortcutRuns()
@@ -166,6 +198,9 @@ func (a *App) shutdown(ctx context.Context) {
 	}
 	if syncCache != nil {
 		syncCache.close()
+	}
+	if webdavMgr != nil {
+		webdavMgr.ShutdownFlush(4 * time.Second)
 	}
 	if store != nil {
 		_ = store.Close()

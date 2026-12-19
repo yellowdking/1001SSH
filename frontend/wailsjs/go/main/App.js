@@ -485,3 +485,23 @@ export function SessionProxyDownload(arg1) {
 export function UnlockSSHKeyToPassword(arg1, arg2, arg3) {
   return window['go']['main']['App']['UnlockSSHKeyToPassword'](arg1, arg2, arg3);
 }
+
+export function GetWebDAVConfig() {
+  return window['go']['main']['App']['GetWebDAVConfig']();
+}
+
+export function SaveWebDAVConfig(arg1) {
+  return window['go']['main']['App']['SaveWebDAVConfig'](arg1);
+}
+
+export function TestWebDAVConnection(arg1) {
+  return window['go']['main']['App']['TestWebDAVConnection'](arg1);
+}
+
+export function SyncWebDAVNow(arg1, arg2) {
+  return window['go']['main']['App']['SyncWebDAVNow'](arg1, arg2);
+}
+
+export function RestoreWebDAVSync(arg1) {
+  return window['go']['main']['App']['RestoreWebDAVSync'](arg1);
+}

@@ -47,6 +47,15 @@ type Store struct {
 	lastAutoSnapAt     time.Time
 	lastAutoSnapReason string
 	lastSnapDigest     [32]byte
+	onConfigMutated    func()
+}
+
+// SetConfigMutationHook registers a callback invoked asynchronously whenever
+// syncable vault configuration is modified and persisted while WebDAV auto-sync is enabled.
+func (s *Store) SetConfigMutationHook(fn func()) {
+	s.mu.Lock()
+	s.onConfigMutated = fn
+	s.mu.Unlock()
 }
 
 func vaultBackupPath(targetPath string) string {
@@ -255,6 +264,10 @@ func normalizeVault(v *models.VaultData) {
 	if v.Settings.MaxHistoryEntries <= 0 {
 		v.Settings.MaxHistoryEntries = d.MaxHistoryEntries
 	}
+	v.WebDAV.URL = strings.TrimSpace(v.WebDAV.URL)
+	v.WebDAV.Username = strings.TrimSpace(v.WebDAV.Username)
+	v.WebDAV.LastSyncAt = strings.TrimSpace(v.WebDAV.LastSyncAt)
+	v.WebDAV.LastSyncDigest = strings.TrimSpace(v.WebDAV.LastSyncDigest)
 	normalizeSyncState(&v.Sync)
 	// Migrate legacy Settings.SyncRelayURL -> VaultData.Sync.CustomRelay (if valid synctool://relay URI)
 	// and unconditionally clear Settings.SyncRelayURL so bare v1.4.3 URLs fall back to default relay.

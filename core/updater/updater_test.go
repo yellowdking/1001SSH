@@ -311,4 +311,12 @@ func TestMajorV2UpgradeFrom181AndUniversalAssets(t *testing.T) {
 	if got := selectReleaseAssetURL("darwin", "amd64", v2Assets, v2Fallback); got != v2Assets[2].BrowserDownloadURL {
 		t.Fatalf("darwin/amd64 v2.0.0 asset got %q, want universal .dmg", got)
 	}
+
+	setupAssets := []ghAsset{
+		{Name: "1001SSH-v2.8.0-windows-amd64.exe", BrowserDownloadURL: "https://github.com/yellowdking/1001SSH/releases/download/v2.8.0/1001SSH-v2.8.0-windows-amd64.exe"},
+		{Name: "1001SSH-v2.8.0-windows-amd64-setup.exe", BrowserDownloadURL: "https://github.com/yellowdking/1001SSH/releases/download/v2.8.0/1001SSH-v2.8.0-windows-amd64-setup.exe"},
+	}
+	if got := selectReleaseAssetURL("windows", "amd64", setupAssets, v2Fallback); got != setupAssets[1].BrowserDownloadURL {
+		t.Fatalf("windows/amd64 setup asset got %q, want setup.exe", got)
+	}
 }

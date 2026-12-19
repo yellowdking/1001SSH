@@ -133,23 +133,43 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $v = "${{ steps.ver.outputs.version }}"
-          wails build -clean -s -skipbindings -trimpath -ldflags "-s -w -X main.AppVersion=$v"
+          $goNoStrip = Join-Path $env:RUNNER_TEMP "go-nostrip.exe"
+          go build -o $goNoStrip .\scripts\go_nostrip.go
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          wails build -clean -s -skipbindings -o 1001SSH.exe -compiler $goNoStrip -ldflags "-X main.AppVersion=$v"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path "build\bin\1001SSH.exe")) {
             Write-Error "Built executable build\bin\1001SSH.exe not found."
             exit 1
           }
 
-      - name: Package Windows Portable Artifacts
+      - name: Build Windows Installer (Inno Setup)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
           $v = "${{ steps.ver.outputs.version }}"
           New-Item -ItemType Directory -Force -Path dist-release | Out-Null
-          $exeName = "1001SSH-v$v-windows-amd64.exe"
-          $zipName = "1001SSH-v$v-windows-amd64-portable.zip"
-          Copy-Item "build\bin\1001SSH.exe" "dist-release\$exeName"
-          Compress-Archive -Path "dist-release\$exeName", "README.md" -DestinationPath "dist-release\$zipName" -Force
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+            if ($cmd) {
+              $iscc = $cmd.Source
+            } else {
+              choco install innosetup -y --no-progress
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          }
+          if (-not (Test-Path $iscc)) {
+            Write-Error "Inno Setup compiler (ISCC.exe) not found."
+            exit 1
+          }
+          & $iscc "/DMyAppVersion=$v" "build\windows\installer.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $setupPath = "dist-release\1001SSH-v$v-windows-amd64-setup.exe"
+          if (-not (Test-Path $setupPath)) {
+            Write-Error "Built installer $setupPath not found."
+            exit 1
+          }
           Get-ChildItem dist-release
 
       - name: Upload Windows Build Artifacts
@@ -241,8 +261,7 @@ jobs:
         run: |
           rm -f SHA256SUMS.txt
           sha256sum \
-            "1001SSH-v${VER}-windows-amd64.exe" \
-            "1001SSH-v${VER}-windows-amd64-portable.zip" \
+            "1001SSH-v${VER}-windows-amd64-setup.exe" \
             > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
@@ -259,8 +278,7 @@ jobs:
           body: |
             ## 1001SSH ${{ needs.test-and-build.outputs.tag }}
 
-            - **Windows (x64)**：`1001SSH-${{ needs.test-and-build.outputs.tag }}-windows-amd64.exe` · `1001SSH-${{ needs.test-and-build.outputs.tag }}-windows-amd64-portable.zip`
+            - **Windows (x64)**：`1001SSH-${{ needs.test-and-build.outputs.tag }}-windows-amd64-setup.exe`
           files: |
-            dist-release/1001SSH-v${{ needs.test-and-build.outputs.version }}-windows-amd64.exe
-            dist-release/1001SSH-v${{ needs.test-and-build.outputs.version }}-windows-amd64-portable.zip
+            dist-release/1001SSH-v${{ needs.test-and-build.outputs.version }}-windows-amd64-setup.exe
             dist-release/SHA256SUMS.txt

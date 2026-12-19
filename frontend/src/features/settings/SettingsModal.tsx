@@ -11,6 +11,7 @@ import { AppProxySection } from './AppProxySection'
 import { SettingsToggles } from './SettingsToggles'
 import { SshCacheSection } from './SshCacheSection'
 import { UpdateCheckSection } from './UpdateCheckSection'
+import { WebdavSyncSection, type WebdavSyncSectionHandle } from './WebdavSyncSection'
 import { DiagnosticsSection } from '../diagnostics/DiagnosticsSection'
 import { SnapshotsSection } from '../snapshots/SnapshotsSection'
 import { VaultPasswordSection } from '../lock/VaultPasswordSection'
@@ -52,10 +53,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [relayStatus, setRelayStatus] = useState<SyncRelayStatus | null>(null)
   const [saving, setSaving] = useState(false)
   const [vaultBusy, setVaultBusy] = useState(false)
+  const [webdavBusy, setWebdavBusy] = useState(false)
 
   const mountedRef = useRef(true)
   const savingRef = useRef(false)
   const vaultBusyRef = useRef(false)
+  const webdavBusyRef = useRef(false)
+  const webdavRef = useRef<WebdavSyncSectionHandle | null>(null)
 
   useEffect(() => {
     mountedRef.current = true
@@ -87,16 +91,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (mountedRef.current) setVaultBusy(busy)
   }, [])
 
-  const modalBusy = saving || vaultBusy
+  const handleWebdavBusyChange = useCallback((busy: boolean) => {
+    webdavBusyRef.current = busy
+    if (mountedRef.current) setWebdavBusy(busy)
+  }, [])
+
+  const modalBusy = saving || vaultBusy || webdavBusy
   const handleClose = () => {
-    if (savingRef.current || vaultBusyRef.current) return
+    if (savingRef.current || vaultBusyRef.current || webdavBusyRef.current) return
     onClose()
   }
 
   const patch = (p: Partial<AppSettings>) => setDraft((prev) => ({ ...prev, ...p }))
 
   const handleSave = async () => {
-    if (savingRef.current || vaultBusyRef.current) return
+    if (savingRef.current || vaultBusyRef.current || webdavBusyRef.current) return
+    if (webdavRef.current) {
+      const ok = await webdavRef.current.saveIfDirty()
+      if (!ok || !mountedRef.current) return
+    }
     const fallbackKeepAlive =
       Number.isInteger(settings.defaultKeepAliveSeconds) &&
       settings.defaultKeepAliveSeconds >= 5 &&
@@ -194,6 +207,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               打开同步
             </button>
           </div>
+          <WebdavSyncSection
+            ref={webdavRef}
+            open={open}
+            onRestored={onLockStateChanged}
+            onBusyChange={handleWebdavBusyChange}
+            onToast={onToast}
+          />
           <AppProxySection draft={draft} patch={patch} />
           <SettingsToggles draft={draft} patch={patch} />
           <UpdateCheckSection

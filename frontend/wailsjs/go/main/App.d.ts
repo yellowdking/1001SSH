@@ -245,3 +245,13 @@ export function SessionProxySystemUpdate(arg1:string,arg2:string):Promise<models
 export function SessionProxyDownload(arg1:models.ProxyDownloadRequest):Promise<models.ProxyDownloadResult>;
 
 export function UnlockSSHKeyToPassword(arg1:string,arg2:Array<string>,arg3:string):Promise<Array<models.KeyDeployResult>>;
+
+export function GetWebDAVConfig():Promise<any>;
+
+export function SaveWebDAVConfig(arg1:any):Promise<any>;
+
+export function TestWebDAVConnection(arg1:any):Promise<any>;
+
+export function SyncWebDAVNow(arg1:any,arg2:boolean):Promise<any>;
+
+export function RestoreWebDAVSync(arg1:any):Promise<any>;

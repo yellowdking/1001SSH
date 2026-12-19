@@ -7,6 +7,7 @@ import type {
   SetipListCacheStatus, SetipServerConfig,
   SSHCacheClearResult, SSHCacheInfo, SSHKeyMeta,
   TunnelRule, TunnelView, UpdateCheckResult, VaultLockState, VaultSecurityInfo, VaultSnapshotInfo,
+  WebDAVRestoreResult, WebDAVSyncSaveRequest, WebDAVSyncView, WebDAVTestResult,
 } from './types'
 import { callGo, sftpApi } from './wailsSftpApi'
 import { syncApi } from './wailsSyncApi'
@@ -113,6 +114,12 @@ export const api = {
   createVaultSnapshot: (reason = '') => callGo<VaultSnapshotInfo>('CreateVaultSnapshot', reason),
   restoreVaultSnapshot: (id: string) => callGo<VaultSnapshotInfo>('RestoreVaultSnapshot', id),
   deleteVaultSnapshot: (id: string) => callGo<void>('DeleteVaultSnapshot', id),
+  getWebdavConfig: () => callGo<WebDAVSyncView>('GetWebDAVConfig'),
+  saveWebdavConfig: (req: WebDAVSyncSaveRequest) => callGo<WebDAVSyncView>('SaveWebDAVConfig', req),
+  testWebdavConnection: (req: WebDAVSyncSaveRequest) => callGo<WebDAVTestResult>('TestWebDAVConnection', req),
+  syncWebdavNow: (req: WebDAVSyncSaveRequest, forceOverwriteEmpty = false) =>
+    callGo<WebDAVSyncView>('SyncWebDAVNow', req, forceOverwriteEmpty),
+  restoreWebdavSync: (req: WebDAVSyncSaveRequest) => callGo<WebDAVRestoreResult>('RestoreWebDAVSync', req),
   testAppProxy: (cfg: ProxyConfig) => callGo<ProxyTestResult>('TestAppProxy', cfg),
   setipGetCacheStatus: () => callGo<SetipListCacheStatus>('SetipGetCacheStatus'),
   setipRefreshLists: () => callGo<SetipListCacheStatus>('SetipRefreshLists'),

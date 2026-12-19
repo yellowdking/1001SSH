@@ -38,6 +38,7 @@ func clearVaultDataSecrets(d *models.VaultData) {
 	d.SetipCombos = []models.SetipComboPreset{}
 	d.Settings.SyncRelayURL = ""
 	d.Settings.AppProxyPassword = ""
+	d.WebDAV = models.WebDAVSyncConfig{}
 
 	d.Sync.MasterSeedB64U = ""
 	d.Sync.DeviceID = ""

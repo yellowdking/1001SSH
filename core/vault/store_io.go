@@ -6,12 +6,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/yellowdking/1001SSH/core/models"
 )
 
 func (s *Store) saveLocked() error {
+	return s.saveLockedInternal(true)
+}
+
+func (s *Store) saveLockedInternal(notifyMutation bool) error {
 	if s.closed {
 		return errVaultClosed
 	}
@@ -49,6 +54,15 @@ func (s *Store) saveLocked() error {
 	}
 	s.flushFailures = 0
 	s.dirty = false
+	if notifyMutation && s.onConfigMutated != nil &&
+		s.data.WebDAV.Enabled &&
+		strings.TrimSpace(s.data.WebDAV.URL) != "" &&
+		s.data.WebDAV.SyncPassword != "" {
+		if vaultSyncableDigestLocked(s.data) != s.data.WebDAV.LastSyncDigest {
+			fn := s.onConfigMutated
+			go fn()
+		}
+	}
 	return nil
 }
 

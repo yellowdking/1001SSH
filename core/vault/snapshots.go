@@ -376,6 +376,7 @@ func (s *Store) RestoreSnapshot(id string) (models.VaultSnapshotInfo, error) {
 	}
 
 	liveSync := cloneVaultSyncState(s.data.Sync)
+	liveWebDAV := s.data.WebDAV
 	liveRelayURL := strings.TrimSpace(s.data.Settings.SyncRelayURL)
 
 	restored := env.VaultData
@@ -419,6 +420,9 @@ func (s *Store) RestoreSnapshot(id string) (models.VaultSnapshotInfo, error) {
 	}
 	if liveRelayURL != "" && restoredRawRelayURL == "" && restored.Settings.SyncRelayURL == "" {
 		restored.Settings.SyncRelayURL = liveRelayURL
+	}
+	if strings.TrimSpace(liveWebDAV.URL) != "" || liveWebDAV.SyncPassword != "" {
+		restored.WebDAV = liveWebDAV
 	}
 
 	prev := cloneVaultData(s.data)

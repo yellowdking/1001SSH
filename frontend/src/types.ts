@@ -168,6 +168,45 @@ export interface VaultLockState {
   schemaVersion: number
 }
 
+export interface WebDAVSyncSaveRequest {
+  enabled: boolean
+  url: string
+  username: string
+  password: string
+  keepExistingPassword: boolean
+  syncPassword: string
+  keepExistingSyncPassword: boolean
+  insecureSkipVerify: boolean
+}
+
+export interface WebDAVSyncView {
+  enabled: boolean
+  url: string
+  username: string
+  hasPassword: boolean
+  hasSyncPassword: boolean
+  insecureSkipVerify: boolean
+  lastSyncAt?: string
+  syncing: boolean
+  lastError?: string
+}
+
+export interface WebDAVTestResult {
+  ok: boolean
+  latencyMs: number
+  remoteExists: boolean
+  message: string
+}
+
+export interface WebDAVRestoreResult {
+  serverCount: number
+  keyCount: number
+  shortcutCount: number
+  templateCount: number
+  tunnelCount: number
+  syncedAt: string
+}
+
 export interface KeyDeployResult {
   serverId: string
   serverName: string

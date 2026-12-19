@@ -11,13 +11,16 @@ import (
 
 const configDirName = "gsshconfig"
 
-// DefaultVaultPath resolves the portable vault path next to the running executable:
+// DefaultVaultPath resolves the vault path inside the user's standard OS config directory:
 //
-//	<exeDir>/gsshconfig/vault.gsv
+//	Windows: %APPDATA%/1001SSH/gsshconfig/vault.gsv
+//	macOS:   ~/Library/Application Support/1001SSH/gsshconfig/vault.gsv
+//	Linux:   ~/.config/1001SSH/gsshconfig/vault.gsv
 //
 // If that file does not exist yet, it automatically migrates from legacy locations
-// (<exeDir>/config/vault.gsv or %APPDATA%/1001SSH/vault.gsv). If <exeDir>/gsshconfig
-// is not writable, it falls back cleanly to %APPDATA%/1001SSH/gsshconfig/vault.gsv.
+// (<exeDir>/gsshconfig/vault.gsv, <exeDir>/config/vault.gsv, %APPDATA%/1001SSH/config/vault.gsv,
+// or %APPDATA%/1001SSH/vault.gsv). If the user config directory is unavailable or unwritable,
+// it falls back to <exeDir>/gsshconfig/vault.gsv (except inside macOS .app bundles).
 func DefaultVaultPath() (string, error) {
 	exePath, exeErr := os.Executable()
 	exeDir := ""
@@ -50,7 +53,10 @@ func isMacAppBundleExeDir(goos, exeDir string) bool {
 func resolveDefaultVaultPathForOS(goos, exeDir, userConfigDir string) (string, error) {
 	var legacyCandidates []string
 	if exeDir != "" && !isMacAppBundleExeDir(goos, exeDir) {
-		legacyCandidates = append(legacyCandidates, filepath.Join(exeDir, "config", "vault.gsv"))
+		legacyCandidates = append(legacyCandidates,
+			filepath.Join(exeDir, configDirName, "vault.gsv"),
+			filepath.Join(exeDir, "config", "vault.gsv"),
+		)
 	}
 	if userConfigDir != "" {
 		legacyCandidates = append(legacyCandidates,
@@ -59,30 +65,33 @@ func resolveDefaultVaultPathForOS(goos, exeDir, userConfigDir string) (string, e
 		)
 	}
 
-	if exeDir != "" && !isMacAppBundleExeDir(goos, exeDir) {
-		portableDir := filepath.Join(exeDir, configDirName)
-		portablePath := filepath.Join(portableDir, "vault.gsv")
-		if err := ensureDirWritable(portableDir); err == nil {
-			if err := migrateFirstExisting(legacyCandidates, portablePath); err != nil {
+	if userConfigDir != "" {
+		stdDir := filepath.Join(userConfigDir, "1001SSH", configDirName)
+		stdPath := filepath.Join(stdDir, "vault.gsv")
+		if err := ensureDirWritable(stdDir); err == nil {
+			migratedFrom, err := migrateFirstExisting(legacyCandidates, stdPath)
+			if err != nil {
 				return "", err
 			}
-			return portablePath, nil
+			if migratedFrom != "" && filepath.Base(filepath.Dir(migratedFrom)) == configDirName {
+				copyLegacySnapshotsBestEffort(filepath.Join(filepath.Dir(migratedFrom), "snapshots"), filepath.Join(stdDir, "snapshots"))
+			}
+			return stdPath, nil
 		}
 	}
 
-	if userConfigDir == "" {
-		return "", fmt.Errorf("portable config dir is not writable and user config dir is unavailable")
+	if exeDir != "" && !isMacAppBundleExeDir(goos, exeDir) {
+		fallbackDir := filepath.Join(exeDir, configDirName)
+		fallbackPath := filepath.Join(fallbackDir, "vault.gsv")
+		if err := ensureDirWritable(fallbackDir); err == nil {
+			if _, err := migrateFirstExisting(legacyCandidates, fallbackPath); err != nil {
+				return "", err
+			}
+			return fallbackPath, nil
+		}
 	}
 
-	fallbackDir := filepath.Join(userConfigDir, "1001SSH", configDirName)
-	fallbackPath := filepath.Join(fallbackDir, "vault.gsv")
-	if err := os.MkdirAll(fallbackDir, 0o700); err != nil {
-		return "", fmt.Errorf("create fallback config dir: %w", err)
-	}
-	if err := migrateFirstExisting(legacyCandidates, fallbackPath); err != nil {
-		return "", err
-	}
-	return fallbackPath, nil
+	return "", fmt.Errorf("user config dir and fallback config dir are unavailable or not writable")
 }
 
 func ensureDirWritable(dir string) error {
@@ -103,11 +112,11 @@ func hasVaultMagic(raw []byte) bool {
 	return len(raw) >= 4 && (bytes.Equal(raw[:4], []byte("GSV1")) || bytes.Equal(raw[:4], []byte("GSV2")))
 }
 
-func migrateFirstExisting(candidates []string, targetPath string) error {
+func migrateFirstExisting(candidates []string, targetPath string) (string, error) {
 	if _, err := os.Stat(targetPath); err == nil {
-		return nil
+		return "", nil
 	} else if !os.IsNotExist(err) {
-		return fmt.Errorf("stat vault target %s: %w", targetPath, err)
+		return "", fmt.Errorf("stat vault target %s: %w", targetPath, err)
 	}
 	for _, src := range candidates {
 		if src == "" || src == targetPath {
@@ -118,9 +127,35 @@ func migrateFirstExisting(candidates []string, targetPath string) error {
 			continue
 		}
 		if err := writeFileAtomic(targetPath, raw); err != nil {
-			return fmt.Errorf("migrate legacy vault from %s to %s: %w", src, targetPath, err)
+			return "", fmt.Errorf("migrate legacy vault from %s to %s: %w", src, targetPath, err)
 		}
-		return nil
+		return src, nil
 	}
-	return nil
+	return "", nil
+}
+
+func copyLegacySnapshotsBestEffort(srcDir, dstDir string) {
+	if srcDir == "" || dstDir == "" || srcDir == dstDir {
+		return
+	}
+	if _, err := os.Stat(dstDir); err == nil {
+		return
+	}
+	ents, err := os.ReadDir(srcDir)
+	if err != nil || len(ents) == 0 {
+		return
+	}
+	if err := os.MkdirAll(dstDir, 0o700); err != nil {
+		return
+	}
+	for _, ent := range ents {
+		if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".gsv") {
+			continue
+		}
+		raw, rErr := os.ReadFile(filepath.Join(srcDir, ent.Name()))
+		if rErr != nil || !hasVaultMagic(raw) {
+			continue
+		}
+		_ = writeFileAtomic(filepath.Join(dstDir, ent.Name()), raw)
+	}
 }

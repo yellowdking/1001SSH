@@ -99,6 +99,7 @@ type VaultData struct {
 	History       []CommandRecord              `json:"history"`
 	Settings      AppSettings                  `json:"settings"`
 	Sync          VaultSyncState               `json:"sync"`
+	WebDAV        WebDAVSyncConfig             `json:"webdav,omitempty"`
 	SetipProfiles map[string]SetipServerConfig `json:"setipProfiles,omitempty"`
 	SetipCombos   []SetipComboPreset           `json:"setipCombos,omitempty"`
 }

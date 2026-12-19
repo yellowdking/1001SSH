@@ -23,7 +23,13 @@ func (a *App) UnlockVault(password string) error {
 	if err != nil {
 		return err
 	}
-	return store.Unlock(password)
+	if err := store.Unlock(password); err != nil {
+		return err
+	}
+	if a.webdavMgr != nil {
+		a.webdavMgr.TriggerCatchUpIfNeeded()
+	}
+	return nil
 }
 
 // LockVault immediately locks the vault store first (gating all new RPCs and wiping
@@ -40,6 +46,9 @@ func (a *App) LockVault() error {
 	a.cancelAllShortcutRuns()
 	a.resetComposeThrottle()
 	a.cancelAllSyncOnLock()
+	if a.webdavMgr != nil {
+		a.webdavMgr.CancelOnLock()
+	}
 	if sshMgr != nil {
 		sshMgr.CloseAll()
 	}
@@ -62,6 +71,9 @@ func (a *App) ResetVaultWithBackup() (string, error) {
 	a.cancelAllShortcutRuns()
 	a.resetComposeThrottle()
 	a.cancelAllSyncOnLock()
+	if a.webdavMgr != nil {
+		a.webdavMgr.CancelOnLock()
+	}
 
 	a.mu.Lock()
 	if a.closing {
@@ -97,6 +109,7 @@ func (a *App) ResetVaultWithBackup() (string, error) {
 			if !a.closing {
 				a.store = reopened
 				a.sshMgr = reSSH
+				a.bindStoreHooks(reopened)
 			} else {
 				_ = reopened.Close()
 			}
@@ -144,6 +157,7 @@ func (a *App) ResetVaultWithBackup() (string, error) {
 	a.store = newStore
 	a.sshMgr = newSSH
 	a.mu.Unlock()
+	a.bindStoreHooks(newStore)
 
 	return backupPath, nil
 }

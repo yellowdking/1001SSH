@@ -351,6 +351,7 @@ func selectReleaseAssetURL(goos, goarch string, assets []ghAsset, fallbackURL st
 
 func selectReleaseAssetURLFor(goos, goarch string, assets []ghAsset, fallbackURL, pathPrefix string) string {
 	var osFallback string
+	var winArchExe string
 	if goos == "ios" || goos == "android" {
 		if u := selectMobileAsset(goos, assets, pathPrefix); u != "" {
 			return u
@@ -369,7 +370,13 @@ func selectReleaseAssetURLFor(goos, goarch string, assets []ghAsset, fallbackURL
 				continue
 			}
 			if archMatchesAsset(goarch, name) {
-				return dl
+				if strings.Contains(name, "setup") {
+					return dl
+				}
+				if winArchExe == "" {
+					winArchExe = dl
+				}
+				continue
 			}
 			if osFallback == "" {
 				osFallback = dl
@@ -399,6 +406,9 @@ func selectReleaseAssetURLFor(goos, goarch string, assets []ghAsset, fallbackURL
 				osFallback = dl
 			}
 		}
+	}
+	if winArchExe != "" {
+		return winArchExe
 	}
 	if osFallback != "" {
 		return osFallback
