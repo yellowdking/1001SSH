@@ -37,6 +37,7 @@ type CoreEventEnvelope struct {
 	DockerUpdate    *models.DockerUpdateSummary        `json:"dockerUpdate,omitempty"`
 	RemoteProxy     *models.RemoteProxyStatus          `json:"remoteProxy,omitempty"`
 	ProxyDownload   *models.ProxyDownloadProgressEvent `json:"proxyDownload,omitempty"`
+	WebDAV          *models.WebDAVSyncView             `json:"webdav,omitempty"`
 	Data            any                                `json:"data,omitempty"`
 }
 
@@ -246,6 +247,15 @@ func (q *eventQueue) push(eventType string, payload any) {
 			env.SessionID = cp.SessionID
 			env.Path = cp.DestPath
 			env.ProxyDownload = &cp
+			env.Data = cp
+		}
+	case models.WebDAVSyncView:
+		cp := v
+		env.WebDAV = &cp
+	case *models.WebDAVSyncView:
+		if v != nil {
+			cp := *v
+			env.WebDAV = &cp
 			env.Data = cp
 		}
 	case map[string]string:

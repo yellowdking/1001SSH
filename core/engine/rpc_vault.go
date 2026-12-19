@@ -130,7 +130,13 @@ func (e *Engine) unlockVaultInternal(password string) error {
 	if err != nil {
 		return err
 	}
-	return store.Unlock(password)
+	if err := store.Unlock(password); err != nil {
+		return err
+	}
+	if e.webdavMgr != nil {
+		e.webdavMgr.TriggerCatchUpIfNeeded()
+	}
+	return nil
 }
 
 func (e *Engine) setVaultPasswordInternal(currentPassword, newPassword string) error {
@@ -165,6 +171,9 @@ func (e *Engine) lockVaultInternal() error {
 	e.cancelAllShortcutRuns()
 	e.resetComposeThrottle()
 	e.cancelAllSyncOnLock()
+	if e.webdavMgr != nil {
+		e.webdavMgr.CancelOnLock()
+	}
 	if sshMgr != nil {
 		sshMgr.CloseAll()
 	}
@@ -190,6 +199,9 @@ func (e *Engine) resetVaultWithBackup() (string, error) {
 	e.cancelAllShortcutRuns()
 	e.resetComposeThrottle()
 	e.cancelAllSyncOnLock()
+	if e.webdavMgr != nil {
+		e.webdavMgr.CancelOnLock()
+	}
 
 	e.mu.Lock()
 	oldCancel := e.bgCancel
@@ -225,6 +237,7 @@ func (e *Engine) resetVaultWithBackup() (string, error) {
 	vaultPath := filepath.Join(dataDir, "gsshconfig", "vault.gsv")
 	restoreExisting := func() {
 		if reopened, rErr := vault.Open(vaultPath, protector); rErr == nil {
+			e.bindStoreHooks(reopened)
 			reSSH := sshclient.NewManager(reopened, e)
 			reSSH.SetKnownHostsPath(khPath)
 			reSSH.SetLifecycleHooks(e.onSessionConnectedHook, e.onCWDDiscoveredHook)
@@ -264,6 +277,7 @@ func (e *Engine) resetVaultWithBackup() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("重建保险库失败: %w", err)
 	}
+	e.bindStoreHooks(newStore)
 	newSSH := sshclient.NewManager(newStore, e)
 	newSSH.SetKnownHostsPath(khPath)
 	newSSH.SetLifecycleHooks(e.onSessionConnectedHook, e.onCWDDiscoveredHook)

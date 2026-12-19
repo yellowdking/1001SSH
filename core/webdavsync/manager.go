@@ -44,6 +44,21 @@ func NewManager(storeFn func() *vault.Store, appVersion string, emitStatus func(
 	}
 }
 
+func (m *Manager) SetAppVersion(v string) {
+	m.stateMu.Lock()
+	if clean := strings.TrimSpace(v); clean != "" {
+		m.appVersion = clean
+	}
+	m.stateMu.Unlock()
+}
+
+func (m *Manager) currentAppVersion() string {
+	m.stateMu.Lock()
+	v := m.appVersion
+	m.stateMu.Unlock()
+	return v
+}
+
 func (m *Manager) SetDebounceDelayForTest(d time.Duration) {
 	m.stateMu.Lock()
 	if d > 0 {
@@ -227,7 +242,7 @@ func (m *Manager) runUpload(parentCtx context.Context, isAuto bool, forceOverwri
 		return errors.New("配置文件已锁定")
 	}
 
-	payload, cfg, digest, err := store.ExportWebDAVArchive(m.appVersion)
+	payload, cfg, digest, err := store.ExportWebDAVArchive(m.currentAppVersion())
 	if err != nil {
 		return err
 	}

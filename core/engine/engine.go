@@ -23,6 +23,7 @@ import (
 	"github.com/yellowdking/1001SSH/core/sshclient"
 	"github.com/yellowdking/1001SSH/core/syncsvc"
 	"github.com/yellowdking/1001SSH/core/vault"
+	"github.com/yellowdking/1001SSH/core/webdavsync"
 )
 
 const (
@@ -101,6 +102,7 @@ type Engine struct {
 	store             *vault.Store
 	sshMgr            *sshclient.Manager
 	syncMgr           *syncsvc.Manager
+	webdavMgr         *webdavsync.Manager
 	syncCache         *syncPreviewCache
 	events            *eventQueue
 	inboxMu           sync.Mutex
@@ -125,7 +127,32 @@ func NewEngine() *Engine {
 	}
 	e.syncMgr = syncsvc.NewManager(e.handleSyncEvent, e.buildSyncPreview)
 	e.syncMgr.SetPreviewClearer(e.clearStagedSyncPreview)
+	e.webdavMgr = webdavsync.NewManager(
+		e.currentStore,
+		defaultAppVersion,
+		func(view models.WebDAVSyncView) {
+			e.events.push("webdav:status", view)
+		},
+	)
 	return e
+}
+
+func (e *Engine) currentStore() *vault.Store {
+	e.mu.RLock()
+	s := e.store
+	e.mu.RUnlock()
+	return s
+}
+
+func (e *Engine) bindStoreHooks(store *vault.Store) {
+	if store == nil {
+		return
+	}
+	store.SetConfigMutationHook(func() {
+		if e.webdavMgr != nil {
+			e.webdavMgr.ScheduleAutoSync()
+		}
+	})
 }
 
 func parseKeyHex32(rawHex string) ([]byte, error) {
@@ -240,6 +267,7 @@ func (e *Engine) initInternal(cfg InitConfig) string {
 		}
 		return errJSON(fmt.Errorf("初始化保险库失败: %w", err))
 	}
+	e.bindStoreHooks(store)
 
 	sshMgr := sshclient.NewManager(store, e)
 	sshMgr.SetKnownHostsPath(khPath)
@@ -277,6 +305,12 @@ func (e *Engine) initInternal(cfg InitConfig) string {
 	e.mu.Unlock()
 
 	e.syncMgr.SetDefaultDeviceLabel(devName)
+	if e.webdavMgr != nil {
+		e.webdavMgr.SetAppVersion(ver)
+		if !store.IsLocked() {
+			e.webdavMgr.TriggerCatchUpIfNeeded()
+		}
+	}
 	return okJSON(store.LockState())
 }
 
@@ -342,6 +376,12 @@ func (e *Engine) teardownExistingLocked() {
 	e.bumpInboxEpochAndStopRefresh()
 	if e.syncMgr != nil {
 		e.syncMgr.CloseAllOnLock()
+	}
+	if e.webdavMgr != nil {
+		if cur := e.currentStore(); cur != nil && !cur.IsLocked() {
+			e.webdavMgr.ShutdownFlush(3 * time.Second)
+		}
+		e.webdavMgr.CancelOnLock()
 	}
 
 	e.mu.Lock()
@@ -683,7 +723,12 @@ func (e *Engine) SetSuspended(suspended bool) {
 		}
 	}
 	if suspended && store != nil && !store.IsLocked() {
+		if e.webdavMgr != nil {
+			e.webdavMgr.ShutdownFlush(3 * time.Second)
+		}
 		_ = store.Flush()
+	} else if !suspended && store != nil && !store.IsLocked() && e.webdavMgr != nil {
+		e.webdavMgr.TriggerCatchUpIfNeeded()
 	}
 }
 
@@ -698,7 +743,7 @@ func (e *Engine) CallJSON(method, payloadJSON string) (out string) {
 	dispatchers := []func(string, string) (any, bool, error){
 		e.dispatchVaultRPC, e.dispatchSnapshotsRPC, e.dispatchHostsRPC, e.dispatchKeysRPC,
 		e.dispatchTerminalRPC, e.dispatchTunnelsRPC, e.dispatchOpsRPC, e.dispatchBatchRPC,
-		e.dispatchToolsRPC, e.dispatchSyncRPC, e.dispatchV230RPC, e.dispatchV250RPC, e.dispatchDiagRPC,
+		e.dispatchToolsRPC, e.dispatchSyncRPC, e.dispatchWebDAVRPC, e.dispatchV230RPC, e.dispatchV250RPC, e.dispatchDiagRPC,
 	}
 	var data any
 	var handled bool
