@@ -234,30 +234,32 @@ body,
 }
 
 /* Form & button primitives */
-.ag-input {
-  @apply w-full rounded-lg bg-ag-input border border-ag-border px-3 py-2 text-sm text-ag-text placeholder:text-ag-subtle focus:outline-none transition;
-}
-.ag-input:focus {
-  border-color: rgb(var(--ag-accent) / 0.7);
-  box-shadow: 0 0 0 1px rgb(var(--ag-accent) / 0.35);
-}
+@layer components {
+  .ag-input {
+    @apply w-full rounded-lg bg-ag-input border border-ag-border px-3 py-2 text-sm text-ag-text placeholder:text-ag-subtle focus:outline-none transition;
+  }
+  .ag-input:focus {
+    border-color: rgb(var(--ag-accent) / 0.7);
+    box-shadow: 0 0 0 1px rgb(var(--ag-accent) / 0.35);
+  }
 
-.ag-btn-primary {
-  @apply inline-flex items-center justify-center gap-1.5 rounded-lg text-white font-medium text-sm px-3.5 py-2 shadow-glow transition disabled:opacity-50 disabled:cursor-not-allowed;
-  background-image: linear-gradient(to right, var(--ag-btn-from), var(--ag-btn-to));
-}
-.ag-btn-primary:hover:not(:disabled) {
-  background-image: linear-gradient(to right, var(--ag-btn-hover-from), var(--ag-btn-hover-to));
-}
+  .ag-btn-primary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg text-white font-medium text-sm px-3.5 py-2 shadow-glow transition disabled:opacity-50 disabled:cursor-not-allowed;
+    background-image: linear-gradient(to right, var(--ag-btn-from), var(--ag-btn-to));
+  }
+  .ag-btn-primary:hover:not(:disabled) {
+    background-image: linear-gradient(to right, var(--ag-btn-hover-from), var(--ag-btn-hover-to));
+  }
 
-.ag-btn-secondary {
-  @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-ag-elevated hover:bg-ag-hover border border-ag-border text-ag-text text-sm px-3 py-2 transition disabled:opacity-50 disabled:cursor-not-allowed;
-}
+  .ag-btn-secondary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-ag-elevated hover:bg-ag-hover border border-ag-border text-ag-text text-sm px-3 py-2 transition disabled:opacity-50 disabled:cursor-not-allowed;
+  }
 
-.ag-btn-ghost {
-  @apply inline-flex items-center justify-center gap-1.5 rounded-lg hover:bg-ag-hover text-ag-muted hover:text-ag-text text-sm px-2.5 py-1.5 transition disabled:opacity-50 disabled:cursor-not-allowed;
-}
+  .ag-btn-ghost {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg hover:bg-ag-hover text-ag-muted hover:text-ag-text text-sm px-2.5 py-1.5 transition disabled:opacity-50 disabled:cursor-not-allowed;
+  }
 
-.ag-modal-backdrop {
-  background-color: var(--ag-backdrop);
+  .ag-modal-backdrop {
+    background-color: var(--ag-backdrop);
+  }
 }

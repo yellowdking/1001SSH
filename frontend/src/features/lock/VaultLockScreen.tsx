@@ -60,12 +60,12 @@ export const VaultLockScreen: React.FC<VaultLockScreenProps> = ({ onUnlocked }) 
 
         <form onSubmit={handleUnlock} className="space-y-3.5">
           <div className="relative">
-            <Lock className="w-4 h-4 text-ag-subtle absolute left-3 top-1/2 -translate-y-1/2" />
+            <Lock className="w-4 h-4 text-ag-subtle absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type={showPwd ? 'text' : 'password'}
               autoFocus
               disabled={busy}
-              className="ag-input pl-9 pr-9 font-mono"
+              className="ag-input pl-10 pr-10 font-mono"
               placeholder="输入锁定密码"
               value={password}
               onChange={(e) => {

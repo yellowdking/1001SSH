@@ -2,7 +2,7 @@
 
 跨平台 SSH 与 SFTP 桌面客户端（Windows x64 & macOS Apple Silicon `arm64`），采用统一「如玉似冰」浅灰阶主题，支持代理与跳板机、本地加密保险库、运维快捷面板及多端同步。
 
-![Release](https://img.shields.io/badge/Release-v2.8.4-10b981?style=flat-square)
+![Release](https://img.shields.io/badge/Release-v2.8.5-10b981?style=flat-square)
 ![Platform](https://img.shields.io/badge/Desktop-Windows%20x64%20%7C%20macOS%20arm64-6366f1?style=flat-square)
 ![Android](https://img.shields.io/badge/Mobile-Android-38bdf8?style=flat-square)
 
@@ -22,9 +22,9 @@
 
 ## 下载与运行
 
-前往 **[Releases](https://github.com/yellowdking/1001SSH/releases)** 下载 `v2.8.4` Windows 安装包：
+前往 **[Releases](https://github.com/yellowdking/1001SSH/releases)** 下载 `v2.8.5` Windows 安装包：
 
-- **Windows 10 / 11 (x64)**：`1001SSH-v2.8.4-windows-amd64-setup.exe`（标准安装程序，默认安装到 `Program Files\1001SSH`，数据自动保存在 `%APPDATA%\1001SSH\gsshconfig`）。
+- **Windows 10 / 11 (x64)**：`1001SSH-v2.8.5-windows-amd64-setup.exe`（标准安装程序，默认安装到 `Program Files\1001SSH`，数据自动保存在 `%APPDATA%\1001SSH\gsshconfig`）。
 - **macOS 11+ (Apple Silicon `arm64`)**：可参考下方命令在本地构建 `1001SSH.app`。
 
 ## 本地开发与构建
