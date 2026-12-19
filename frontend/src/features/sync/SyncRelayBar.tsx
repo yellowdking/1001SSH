@@ -240,9 +240,7 @@ export const SyncRelayBar: React.FC<Props> = ({
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <div
           onClick={handleRelayHeaderClick}
-          className={`flex items-center gap-1.5 min-w-0 select-none ${
-            !isDefault ? 'cursor-pointer' : ''
-          }`}
+          className="flex items-center gap-1.5 min-w-0 select-none cursor-default"
         >
           <Server className={`w-3.5 h-3.5 shrink-0 ${isDefault || isCustom ? 'text-indigo-300' : 'text-slate-400'}`} />
           <span
