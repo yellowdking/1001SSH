@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
-import { Cloud, CloudDownload, CloudUpload, Loader2, ChevronDown, ChevronRight } from 'lucide-react'
+import { Cloud, CloudDownload, CloudUpload, Loader2, ChevronDown, ChevronRight, Lock } from 'lucide-react'
 import type { WebDAVSyncSaveRequest, WebDAVSyncView, WebDAVTestResult } from '../../types'
 import { errMsg } from '../../shared/utils/errors'
 import { useActionDialogs } from '../../shared/hooks/useActionDialogs'
@@ -10,7 +10,9 @@ const REMOTE_EXISTS_PREFIX = 'ERR_WEBDAV_REMOTE_EXISTS:'
 export interface WebdavFormState {
   enabled: boolean
   url: string
+  hasUrl: boolean
   username: string
+  hasUsername: boolean
   password: string
   hasPassword: boolean
   syncPassword: string
@@ -19,10 +21,14 @@ export interface WebdavFormState {
 }
 
 export function buildWebdavSaveRequest(form: WebdavFormState): WebDAVSyncSaveRequest {
+  const url = (form.url || '').trim()
+  const username = (form.username || '').trim()
   return {
     enabled: Boolean(form.enabled),
-    url: (form.url || '').trim(),
-    username: (form.username || '').trim(),
+    url,
+    keepExistingUrl: form.hasUrl && !url,
+    username,
+    keepExistingUsername: form.hasUsername && !username,
     password: form.password || '',
     keepExistingPassword: form.hasPassword && !form.password,
     syncPassword: form.syncPassword || '',
@@ -78,7 +84,9 @@ interface Props {
 const EMPTY_FORM: WebdavFormState = {
   enabled: false,
   url: '',
+  hasUrl: false,
   username: '',
+  hasUsername: false,
   password: '',
   hasPassword: false,
   syncPassword: '',
@@ -92,7 +100,8 @@ export const WebdavSyncSection = forwardRef<WebdavSyncSectionHandle, Props>(
     const [form, setForm] = useState<WebdavFormState>(EMPTY_FORM)
     const [dirty, setDirty] = useState(false)
     const [expanded, setExpanded] = useState(false)
-    const [busyAction, setBusyAction] = useState<'' | 'test' | 'sync' | 'restore' | 'save'>('')
+    const [editing, setEditing] = useState(false)
+    const [busyAction, setBusyAction] = useState<'' | 'test' | 'sync' | 'restore' | 'save' | 'clear'>('')
     const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null)
 
     const { confirm, dialogNode } = useActionDialogs()
@@ -105,7 +114,7 @@ export const WebdavSyncSection = forwardRef<WebdavSyncSectionHandle, Props>(
     dirtyRef.current = dirty
 
     const setBusy = useCallback(
-      (action: '' | 'test' | 'sync' | 'restore' | 'save') => {
+      (action: '' | 'test' | 'sync' | 'restore' | 'save' | 'clear') => {
         const nextBusy = action !== ''
         busyRef.current = nextBusy
         onBusyChange?.(nextBusy)
@@ -118,8 +127,10 @@ export const WebdavSyncSection = forwardRef<WebdavSyncSectionHandle, Props>(
       setView(next)
       setForm({
         enabled: Boolean(next.enabled),
-        url: next.url || '',
-        username: next.username || '',
+        url: '',
+        hasUrl: Boolean(next.hasUrl),
+        username: '',
+        hasUsername: Boolean(next.hasUsername),
         password: '',
         hasPassword: Boolean(next.hasPassword),
         syncPassword: '',
@@ -127,7 +138,10 @@ export const WebdavSyncSection = forwardRef<WebdavSyncSectionHandle, Props>(
         insecureSkipVerify: Boolean(next.insecureSkipVerify),
       })
       setDirty(false)
-      if (next.enabled || next.url) {
+      if (next.configured) {
+        setEditing(false)
+        setExpanded(true)
+      } else if (next.enabled || next.hasUrl) {
         setExpanded(true)
       }
     }, [])
@@ -143,6 +157,7 @@ export const WebdavSyncSection = forwardRef<WebdavSyncSectionHandle, Props>(
     useEffect(() => {
       if (!open) {
         setFeedback(null)
+        setEditing(false)
         return
       }
       let cancelled = false
@@ -202,10 +217,96 @@ export const WebdavSyncSection = forwardRef<WebdavSyncSectionHandle, Props>(
       [applyViewToForm, onToast, setBusy]
     )
 
+    const handleToggleAutoSync = async (nextEnabled: boolean) => {
+      if (view?.configured && !editing) {
+        if (busyRef.current) return
+        const req = buildWebdavSaveRequest({ ...formRef.current, enabled: nextEnabled })
+        setBusy('save')
+        setFeedback(null)
+        try {
+          const saved = await api.saveWebdavConfig(req)
+          if (mountedRef.current) {
+            applyViewToForm(saved)
+          }
+        } catch (err) {
+          const msg = errMsg(err)
+          if (mountedRef.current) {
+            setFeedback({ ok: false, text: msg })
+            onToast(msg, 'error')
+          }
+        } finally {
+          setBusy('')
+        }
+        return
+      }
+      patchForm({ enabled: nextEnabled })
+      if (nextEnabled) setExpanded(true)
+    }
+
+    const handleSave = async () => {
+      if (busyRef.current) return
+      const req = buildWebdavSaveRequest(formRef.current)
+      if (!req.url && !req.keepExistingUrl) {
+        setFeedback({ ok: false, text: '请输入地址' })
+        return
+      }
+      if (!req.syncPassword && !req.keepExistingSyncPassword) {
+        setFeedback({ ok: false, text: '请设置同步密码' })
+        return
+      }
+      setBusy('save')
+      setFeedback(null)
+      try {
+        const saved = await api.saveWebdavConfig(req)
+        if (mountedRef.current) {
+          applyViewToForm(saved)
+          setEditing(false)
+          onToast('已保存')
+        }
+      } catch (err) {
+        const msg = errMsg(err)
+        if (mountedRef.current) {
+          setFeedback({ ok: false, text: msg })
+          onToast(msg, 'error')
+        }
+      } finally {
+        setBusy('')
+      }
+    }
+
+    const handleClear = async () => {
+      if (busyRef.current) return
+      const ok = await confirm({
+        title: '清除配置',
+        message: '确定清除已保存的 WebDAV 配置吗？',
+        confirmLabel: '清除',
+        danger: true,
+      })
+      if (!ok || !mountedRef.current) return
+      setBusy('clear')
+      setFeedback(null)
+      try {
+        const cleared = await api.clearWebdavConfig()
+        if (mountedRef.current) {
+          applyViewToForm(cleared)
+          setEditing(false)
+          onToast('已清除')
+        }
+      } catch (err) {
+        const msg = errMsg(err)
+        if (mountedRef.current) {
+          setFeedback({ ok: false, text: msg })
+          onToast(msg, 'error')
+        }
+      } finally {
+        setBusy('')
+      }
+    }
+
     const handleTest = async () => {
       if (busyRef.current) return
-      const req = buildWebdavSaveRequest(form)
-      if (!req.url) {
+      const req = buildWebdavSaveRequest(formRef.current)
+      if (!req.url && !req.keepExistingUrl) {
         setFeedback({ ok: false, text: '请输入地址' })
         return
       }
@@ -227,7 +328,7 @@ export const WebdavSyncSection = forwardRef<WebdavSyncSectionHandle, Props>(
 
     const executeSync = async (forceOverwriteEmpty: boolean) => {
       const req = buildWebdavSaveRequest(formRef.current)
-      if (!req.url) {
+      if (!req.url && !req.keepExistingUrl) {
         setFeedback({ ok: false, text: '请输入地址' })
         return
       }
@@ -241,6 +342,7 @@ export const WebdavSyncSection = forwardRef<WebdavSyncSectionHandle, Props>(
         const saved = await api.syncWebdavNow(req, forceOverwriteEmpty)
         if (mountedRef.current) {
           applyViewToForm(saved)
+          setEditing(false)
           onToast('已同步')
         }
       } catch (err) {
@@ -269,8 +371,8 @@ export const WebdavSyncSection = forwardRef<WebdavSyncSectionHandle, Props>(
 
     const handleRestore = async () => {
       if (busyRef.current) return
-      const req = buildWebdavSaveRequest(form)
-      if (!req.url) {
+      const req = buildWebdavSaveRequest(formRef.current)
+      if (!req.url && !req.keepExistingUrl) {
         setFeedback({ ok: false, text: '请输入地址' })
         return
       }
@@ -292,6 +394,7 @@ export const WebdavSyncSection = forwardRef<WebdavSyncSectionHandle, Props>(
         if (mountedRef.current) {
           const latest = await api.getWebdavConfig().catch(() => null)
           if (latest && mountedRef.current) applyViewToForm(latest)
+          setEditing(false)
           onToast('已恢复')
           onRestored()
         }
@@ -308,7 +411,8 @@ export const WebdavSyncSection = forwardRef<WebdavSyncSectionHandle, Props>(
 
     const busy = busyAction !== '' || Boolean(view?.syncing)
     const status = formatWebdavStatus(view, feedback)
-    const showBody = expanded || form.enabled
+    const showBody = expanded
+    const showHiddenCard = Boolean(view?.configured) && !editing
 
     return (
       <section className="space-y-2">
@@ -343,78 +447,18 @@ export const WebdavSyncSection = forwardRef<WebdavSyncSectionHandle, Props>(
               type="checkbox"
               checked={form.enabled}
               disabled={busy}
-              onChange={(e) => {
-                const nextEnabled = e.target.checked
-                patchForm({ enabled: nextEnabled })
-                if (nextEnabled) setExpanded(true)
-              }}
+              onChange={(e) => void handleToggleAutoSync(e.target.checked)}
               className="w-4 h-4 accent-indigo-500 shrink-0"
             />
           </label>
 
-          {showBody && (
-            <div className="p-3 space-y-2.5">
-              <div>
-                <label className="block text-[11px] text-ag-muted mb-1">地址</label>
-                <input
-                  type="text"
-                  disabled={busy}
-                  value={form.url}
-                  placeholder="https://192.168.1.10:5006/1001ssh"
-                  onChange={(e) => patchForm({ url: e.target.value })}
-                  className="ag-input font-mono py-1.5"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-[11px] text-ag-muted mb-1">账号</label>
-                  <input
-                    type="text"
-                    disabled={busy}
-                    value={form.username}
-                    onChange={(e) => patchForm({ username: e.target.value })}
-                    className="ag-input font-mono py-1.5"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-ag-muted mb-1">密码</label>
-                  <input
-                    type="password"
-                    disabled={busy}
-                    value={form.password}
-                    placeholder={form.hasPassword ? '已保存' : ''}
-                    onChange={(e) => patchForm({ password: e.target.value })}
-                    className="ag-input font-mono py-1.5"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-12 gap-2.5 items-end">
-                <div className="col-span-7">
-                  <label className="block text-[11px] text-ag-muted mb-1">同步密码</label>
-                  <input
-                    type="password"
-                    disabled={busy}
-                    value={form.syncPassword}
-                    placeholder={form.hasSyncPassword ? '已设置' : ''}
-                    onChange={(e) => patchForm({ syncPassword: e.target.value })}
-                    className="ag-input font-mono py-1.5"
-                  />
-                </div>
-                <label className="col-span-5 flex items-center justify-end gap-2 pb-1.5 cursor-pointer select-none">
-                  <span className="text-xs text-ag-muted">跳过证书校验</span>
-                  <input
-                    type="checkbox"
-                    disabled={busy}
-                    checked={form.insecureSkipVerify}
-                    onChange={(e) => patchForm({ insecureSkipVerify: e.target.checked })}
-                    className="w-4 h-4 accent-indigo-500 shrink-0"
-                  />
-                </label>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+          {showBody && showHiddenCard && (
+            <div className="flex flex-wrap items-center justify-between gap-2 p-2.5">
+              <span className="inline-flex items-center gap-1.5 text-xs text-emerald-300">
+                <Lock className="w-3.5 h-3.5 shrink-0" />
+                已加密保存
+              </span>
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
                 <button
                   type="button"
                   disabled={busy}
@@ -450,7 +494,176 @@ export const WebdavSyncSection = forwardRef<WebdavSyncSectionHandle, Props>(
                   )}
                   立即同步
                 </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setEditing(true)
+                    setFeedback(null)
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-ag-elevated hover:bg-ag-hover border border-ag-border text-ag-text text-xs font-medium transition disabled:opacity-45"
+                >
+                  修改
+                </button>
               </div>
+            </div>
+          )}
+
+          {showBody && !showHiddenCard && (
+            <div className="p-3 space-y-2.5">
+              <div>
+                <label className="block text-[11px] text-ag-muted mb-1">地址</label>
+                <input
+                  type="text"
+                  disabled={busy}
+                  value={form.url}
+                  placeholder={form.hasUrl ? '已保存' : 'https://192.168.1.10:5006/1001ssh'}
+                  onChange={(e) => patchForm({ url: e.target.value })}
+                  className="ag-input font-mono py-1.5"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] text-ag-muted mb-1">账号</label>
+                  <input
+                    type="text"
+                    disabled={busy}
+                    value={form.username}
+                    placeholder={form.hasUsername ? '已保存' : ''}
+                    onChange={(e) => patchForm({ username: e.target.value })}
+                    className="ag-input font-mono py-1.5"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-ag-muted mb-1">密码</label>
+                  <input
+                    type="password"
+                    disabled={busy}
+                    value={form.password}
+                    placeholder={form.hasPassword ? '已保存' : ''}
+                    onChange={(e) => patchForm({ password: e.target.value })}
+                    className="ag-input font-mono py-1.5"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-12 gap-2.5 items-end">
+                <div className="col-span-7">
+                  <label className="block text-[11px] text-ag-muted mb-1">同步密码</label>
+                  <input
+                    type="password"
+                    disabled={busy}
+                    value={form.syncPassword}
+                    placeholder={form.hasSyncPassword ? '已保存' : ''}
+                    onChange={(e) => patchForm({ syncPassword: e.target.value })}
+                    className="ag-input font-mono py-1.5"
+                  />
+                </div>
+                <label className="col-span-5 flex items-center justify-end gap-2 pb-1.5 cursor-pointer select-none">
+                  <span className="text-xs text-ag-muted">跳过证书校验</span>
+                  <input
+                    type="checkbox"
+                    disabled={busy}
+                    checked={form.insecureSkipVerify}
+                    onChange={(e) => patchForm({ insecureSkipVerify: e.target.checked })}
+                    className="w-4 h-4 accent-indigo-500 shrink-0"
+                  />
+                </label>
+              </div>
+
+              {view?.configured ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleClear()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-200 text-xs font-medium transition disabled:opacity-45"
+                  >
+                    {busyAction === 'clear' && <Loader2 className="w-3 h-3 animate-spin" />}
+                    清除
+                  </button>
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        if (view) applyViewToForm(view)
+                        setEditing(false)
+                        setFeedback(null)
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-ag-elevated hover:bg-ag-hover border border-ag-border text-ag-text text-xs font-medium transition disabled:opacity-45"
+                    >
+                      取消
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleTest()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-ag-elevated hover:bg-ag-hover border border-ag-border text-ag-text text-xs font-medium transition disabled:opacity-45"
+                    >
+                      {busyAction === 'test' && <Loader2 className="w-3 h-3 animate-spin" />}
+                      测试连通
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleSave()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-200 text-xs font-medium transition disabled:opacity-45"
+                    >
+                      {busyAction === 'save' && <Loader2 className="w-3 h-3 animate-spin" />}
+                      保存
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleTest()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-ag-elevated hover:bg-ag-hover border border-ag-border text-ag-text text-xs font-medium transition disabled:opacity-45"
+                  >
+                    {busyAction === 'test' && <Loader2 className="w-3 h-3 animate-spin" />}
+                    测试连通
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleRestore()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/35 text-indigo-200 text-xs font-medium transition disabled:opacity-45"
+                  >
+                    {busyAction === 'restore' ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <CloudDownload className="w-3.5 h-3.5" />
+                    )}
+                    恢复
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleSave()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-ag-elevated hover:bg-ag-hover border border-ag-border text-ag-text text-xs font-medium transition disabled:opacity-45"
+                  >
+                    {busyAction === 'save' && <Loader2 className="w-3 h-3 animate-spin" />}
+                    保存
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void executeSync(false)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-200 text-xs font-medium transition disabled:opacity-45"
+                  >
+                    {busyAction === 'sync' || view?.syncing ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <CloudUpload className="w-3.5 h-3.5" />
+                    )}
+                    立即同步
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>

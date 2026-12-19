@@ -256,6 +256,8 @@ export function SyncWebDAVNow(arg1:any,arg2:boolean):Promise<any>;
 
 export function RestoreWebDAVSync(arg1:any):Promise<any>;
 
+export function ClearWebDAVConfig():Promise<any>;
+
 export function TouchUserActivity():Promise<void>;
 
 export function MinimizeToTray():Promise<void>;

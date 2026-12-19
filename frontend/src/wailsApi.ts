@@ -122,6 +122,7 @@ export const api = {
   syncWebdavNow: (req: WebDAVSyncSaveRequest, forceOverwriteEmpty = false) =>
     callGo<WebDAVSyncView>('SyncWebDAVNow', req, forceOverwriteEmpty),
   restoreWebdavSync: (req: WebDAVSyncSaveRequest) => callGo<WebDAVRestoreResult>('RestoreWebDAVSync', req),
+  clearWebdavConfig: () => callGo<WebDAVSyncView>('ClearWebDAVConfig'),
   testAppProxy: (cfg: ProxyConfig) => callGo<ProxyTestResult>('TestAppProxy', cfg),
   setipGetCacheStatus: () => callGo<SetipListCacheStatus>('SetipGetCacheStatus'),
   setipRefreshLists: () => callGo<SetipListCacheStatus>('SetipRefreshLists'),

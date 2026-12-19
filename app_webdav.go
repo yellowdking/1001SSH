@@ -82,3 +82,14 @@ func (a *App) RestoreWebDAVSync(req models.WebDAVSyncSaveRequest) (models.WebDAV
 	a.syncCachedSettings(store)
 	return res, nil
 }
+
+func (a *App) ClearWebDAVConfig() (models.WebDAVSyncView, error) {
+	store, _, _, err := a.unlockedDeps()
+	if err != nil {
+		return models.WebDAVSyncView{}, err
+	}
+	if a.webdavMgr != nil {
+		a.webdavMgr.CancelOnLock()
+	}
+	return store.ClearWebDAVConfig()
+}

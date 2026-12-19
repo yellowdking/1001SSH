@@ -14,7 +14,9 @@ type WebDAVSyncConfig struct {
 type WebDAVSyncSaveRequest struct {
 	Enabled                  bool   `json:"enabled"`
 	URL                      string `json:"url"`
+	KeepExistingURL          bool   `json:"keepExistingUrl"`
 	Username                 string `json:"username"`
+	KeepExistingUsername     bool   `json:"keepExistingUsername"`
 	Password                 string `json:"password"`
 	KeepExistingPassword     bool   `json:"keepExistingPassword"`
 	SyncPassword             string `json:"syncPassword"`
@@ -23,9 +25,10 @@ type WebDAVSyncSaveRequest struct {
 }
 
 type WebDAVSyncView struct {
+	Configured         bool   `json:"configured"`
 	Enabled            bool   `json:"enabled"`
-	URL                string `json:"url"`
-	Username           string `json:"username"`
+	HasURL             bool   `json:"hasUrl"`
+	HasUsername        bool   `json:"hasUsername"`
 	HasPassword        bool   `json:"hasPassword"`
 	HasSyncPassword    bool   `json:"hasSyncPassword"`
 	InsecureSkipVerify bool   `json:"insecureSkipVerify"`

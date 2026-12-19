@@ -73,12 +73,15 @@ func validateWebDAVURL(raw string) (string, error) {
 }
 
 func webDAVViewFromConfig(cfg models.WebDAVSyncConfig) models.WebDAVSyncView {
+	hasURL := strings.TrimSpace(cfg.URL) != ""
+	hasSyncPw := cfg.SyncPassword != ""
 	return models.WebDAVSyncView{
+		Configured:         hasURL && hasSyncPw,
 		Enabled:            cfg.Enabled,
-		URL:                strings.TrimSpace(cfg.URL),
-		Username:           strings.TrimSpace(cfg.Username),
+		HasURL:             hasURL,
+		HasUsername:        strings.TrimSpace(cfg.Username) != "",
 		HasPassword:        cfg.Password != "",
-		HasSyncPassword:    cfg.SyncPassword != "",
+		HasSyncPassword:    hasSyncPw,
 		InsecureSkipVerify: cfg.InsecureSkipVerify,
 		LastSyncAt:         strings.TrimSpace(cfg.LastSyncAt),
 	}
@@ -118,6 +121,14 @@ func (s *Store) GetWebDAVView() (models.WebDAVSyncView, error) {
 
 func (s *Store) resolveWebDAVRequestLocked(req models.WebDAVSyncSaveRequest) models.WebDAVSyncConfig {
 	existing := s.data.WebDAV
+	urlStr := strings.TrimSpace(req.URL)
+	if urlStr == "" && req.KeepExistingURL {
+		urlStr = strings.TrimSpace(existing.URL)
+	}
+	username := strings.TrimSpace(req.Username)
+	if username == "" && req.KeepExistingUsername {
+		username = strings.TrimSpace(existing.Username)
+	}
 	password := req.Password
 	if password == "" && req.KeepExistingPassword {
 		password = existing.Password
@@ -128,8 +139,8 @@ func (s *Store) resolveWebDAVRequestLocked(req models.WebDAVSyncSaveRequest) mod
 	}
 	return models.WebDAVSyncConfig{
 		Enabled:            req.Enabled,
-		URL:                strings.TrimSpace(req.URL),
-		Username:           strings.TrimSpace(req.Username),
+		URL:                urlStr,
+		Username:           username,
 		Password:           password,
 		SyncPassword:       syncPassword,
 		InsecureSkipVerify: req.InsecureSkipVerify,
@@ -185,6 +196,24 @@ func (s *Store) SaveWebDAVConfig(req models.WebDAVSyncSaveRequest) (models.WebDA
 	shouldSync := next.Enabled && next.URL != "" && next.SyncPassword != "" &&
 		vaultSyncableDigestLocked(s.data) != next.LastSyncDigest
 	return next, shouldSync, nil
+}
+
+func (s *Store) ClearWebDAVConfig() (models.WebDAVSyncView, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return models.WebDAVSyncView{}, errVaultClosed
+	}
+	if s.locked {
+		return models.WebDAVSyncView{}, errVaultLocked
+	}
+	prev := s.data.WebDAV
+	s.data.WebDAV = models.WebDAVSyncConfig{}
+	if err := s.saveLockedInternal(false); err != nil {
+		s.data.WebDAV = prev
+		return models.WebDAVSyncView{}, err
+	}
+	return webDAVViewFromConfig(s.data.WebDAV), nil
 }
 
 func (s *Store) UpdateWebDAVSyncMeta(lastSyncAt, lastSyncDigest string) error {

@@ -173,7 +173,9 @@ export interface VaultLockState {
 export interface WebDAVSyncSaveRequest {
   enabled: boolean
   url: string
+  keepExistingUrl: boolean
   username: string
+  keepExistingUsername: boolean
   password: string
   keepExistingPassword: boolean
   syncPassword: string
@@ -182,9 +184,10 @@ export interface WebDAVSyncSaveRequest {
 }
 
 export interface WebDAVSyncView {
+  configured: boolean
   enabled: boolean
-  url: string
-  username: string
+  hasUrl: boolean
+  hasUsername: boolean
   hasPassword: boolean
   hasSyncPassword: boolean
   insecureSkipVerify: boolean

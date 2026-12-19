@@ -506,6 +506,10 @@ export function RestoreWebDAVSync(arg1) {
   return window['go']['main']['App']['RestoreWebDAVSync'](arg1);
 }
 
+export function ClearWebDAVConfig() {
+  return window['go']['main']['App']['ClearWebDAVConfig']();
+}
+
 export function TouchUserActivity() {
   return window['go']['main']['App']['TouchUserActivity']();
 }

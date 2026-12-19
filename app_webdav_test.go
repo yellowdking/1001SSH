@@ -101,8 +101,30 @@ func TestAppWebDAVSyncAndRestoreLifecycle(t *testing.T) {
 	}
 
 	view, err := appA.SyncWebDAVNow(req, false)
-	if err != nil || !view.HasPassword || !view.HasSyncPassword || view.LastSyncAt == "" {
+	if err != nil || !view.Configured || !view.HasURL || !view.HasUsername || !view.HasPassword || !view.HasSyncPassword || view.LastSyncAt == "" {
 		t.Fatalf("SyncWebDAVNow failed: view=%+v err=%v", view, err)
+	}
+
+	gotView, err := appA.GetWebDAVConfig()
+	if err != nil || !gotView.Configured || !gotView.HasURL || !gotView.HasUsername || !gotView.HasPassword || !gotView.HasSyncPassword {
+		t.Fatalf("GetWebDAVConfig unexpected view=%+v err=%v", gotView, err)
+	}
+
+	// KeepExisting* flags allow testing and syncing without re-sending plaintext credentials.
+	keepReq := models.WebDAVSyncSaveRequest{
+		Enabled:                  true,
+		KeepExistingURL:          true,
+		KeepExistingUsername:     true,
+		KeepExistingPassword:     true,
+		KeepExistingSyncPassword: true,
+	}
+	keepProbe, err := appA.TestWebDAVConnection(keepReq)
+	if err != nil || !keepProbe.OK || !keepProbe.RemoteExists {
+		t.Fatalf("TestWebDAVConnection(keepExisting) failed: probe=%+v err=%v", keepProbe, err)
+	}
+	keepSyncView, err := appA.SyncWebDAVNow(keepReq, false)
+	if err != nil || !keepSyncView.Configured || !keepSyncView.HasURL || !keepSyncView.HasUsername || !keepSyncView.HasPassword || !keepSyncView.HasSyncPassword {
+		t.Fatalf("SyncWebDAVNow(keepExisting) failed: view=%+v err=%v", keepSyncView, err)
 	}
 
 	// Restore onto a second fresh App instance using only WebDAV credentials + sync password.
@@ -114,6 +136,11 @@ func TestAppWebDAVSyncAndRestoreLifecycle(t *testing.T) {
 	srvsB, err := appB.ListServers()
 	if err != nil || len(srvsB) != 1 || srvsB[0].Host != "198.51.100.7" {
 		t.Fatalf("restored servers mismatch: %+v err=%v", srvsB, err)
+	}
+
+	clearedView, err := appA.ClearWebDAVConfig()
+	if err != nil || clearedView.Configured || clearedView.HasURL || clearedView.HasUsername || clearedView.HasPassword || clearedView.HasSyncPassword || clearedView.Enabled {
+		t.Fatalf("ClearWebDAVConfig unexpected view=%+v err=%v", clearedView, err)
 	}
 }
 
