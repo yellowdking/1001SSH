@@ -278,14 +278,17 @@ func (m *Manager) StartTunnel(ctx context.Context, ruleID string) (models.Tunnel
 		}
 		return view, nil
 	}
+	workers := 2
+	if ownDial != nil {
+		workers = 3
+	}
+	tun.wg.Add(workers)
 	m.tunnels[rule.ID] = tun
 	m.tunnelMu.Unlock()
 
-	tun.wg.Add(2)
 	go tun.acceptLoop()
 	go tun.watchTransport()
 	if ownDial != nil {
-		tun.wg.Add(1)
 		go tun.dedicatedKeepAliveLoop()
 	}
 
