@@ -298,11 +298,11 @@ func setipTestTempDir(t *testing.T) string {
 }
 
 func TestV3ListsELFBundleAndLocalVsServerApply(t *testing.T) {
-	if LatestKnownSetipVersion != "3.2.10" {
-		t.Fatalf("expected LatestKnownSetipVersion == 3.2.10, got %q", LatestKnownSetipVersion)
+	if LatestKnownSetipVersion != "3.3.0" {
+		t.Fatalf("expected LatestKnownSetipVersion == 3.3.0, got %q", LatestKnownSetipVersion)
 	}
 	proxyCfg, proxyHits := startForwardHTTPProxy(t)
-	sources1 := startMockSetipV3Upstream(t, "14.20.0.128/25", "3.2.10")
+	sources1 := startMockSetipV3Upstream(t, "14.20.0.128/25", "3.3.0")
 	cacheDir := setipTestTempDir(t)
 
 	// Seed stale legacy cache files that must be pruned on RefreshLocalLists
@@ -319,7 +319,7 @@ func TestV3ListsELFBundleAndLocalVsServerApply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RefreshLocalListsFromSources failed: %v", err)
 	}
-	if !status.Ready || status.FileCount != 32 || status.ScriptVersion != "3.2.10" || len(status.ScriptSHA256) != 64 {
+	if !status.Ready || status.FileCount != 32 || status.ScriptVersion != "3.3.0" || len(status.ScriptSHA256) != 64 {
 		t.Fatalf("unexpected cache status: %+v", status)
 	}
 	if proxyHits.Load() < 34 {
@@ -391,8 +391,8 @@ func TestV3ListsELFBundleAndLocalVsServerApply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ApplyConfigWithSources (local) failed: %v", err)
 	}
-	if !sawApplyCache || !sawConfirm || appliedLocal.LastPushedScriptVersion != "3.2.10" {
-		t.Fatalf("expected apply+confirm+3.2.10, got apply=%v confirm=%v cfg=%+v", sawApplyCache, sawConfirm, appliedLocal)
+	if !sawApplyCache || !sawConfirm || appliedLocal.LastPushedScriptVersion != "3.3.0" {
+		t.Fatalf("expected apply+confirm+3.3.0, got apply=%v confirm=%v cfg=%+v", sawApplyCache, sawConfirm, appliedLocal)
 	}
 
 	tarEntries := readTarGzEntries(t, pushedTar)
@@ -574,7 +574,7 @@ func TestRefreshLocalListsKeepsUpdatedAtStableWhenDatasetUnchanged(t *testing.T)
 }
 
 func TestPushArm64UpdatesStaleCachedBinaryAndPreservesClearedRemoteRules(t *testing.T) {
-	sources := startMockSetipV3Upstream(t, "14.20.0.128/25", "3.2.10")
+	sources := startMockSetipV3Upstream(t, "14.20.0.128/25", "3.3.0")
 	cacheDir := setipTestTempDir(t)
 
 	// Refresh local cache (amd64 + lists)
@@ -659,7 +659,7 @@ schedule = "30 4 * * 2"
 
 	// 1. Verify stale arm64 cached binary was replaced with the new upstream arm64 binary before bundling
 	entries := readTarGzEntries(t, pushedTar)
-	if strings.Contains(entries["setip"], "3.2.4-arm64-stale") || !strings.Contains(entries["setip"], "setip-v3.2.10-arm64") {
+	if strings.Contains(entries["setip"], "3.2.4-arm64-stale") || !strings.Contains(entries["setip"], "setip-v3.3.0-arm64") {
 		t.Fatalf("expected updated upstream arm64 ELF in bundle, got %q", entries["setip"])
 	}
 	// 2. Verify cleared remote config.toml was NOT overwritten with stale client rules/forwards/npm_groups
@@ -673,5 +673,46 @@ schedule = "30 4 * * 2"
 	}
 	if !strings.Contains(writtenTOML, "[npm]\nenabled = false") {
 		t.Fatalf("expected remote npm.enabled=false preserved:\n%s", writtenTOML)
+	}
+}
+
+func TestConfigTOMLMirrorRoundTripAndValidation(t *testing.T) {
+	raw := `# setip v3 配置文件
+schema_version = 3
+
+[general]
+proxy = ""
+mirror = "https://hubproxy.wlyarlya.space"
+base_url = "https://metowolf.github.io/iplist/data"
+`
+	parsed := parseConfigTOML(raw)
+	if !parsed.found || parsed.mirror != "https://hubproxy.wlyarlya.space" {
+		t.Fatalf("expected mirror parsed, got %+v", parsed)
+	}
+
+	cfg := models.SetipServerConfig{
+		ServerID: "srv-1",
+		Mode:     models.SetipModeServer,
+		Mirror:   "https://hubproxy.wlyarlya.space/",
+		Rules:    []models.SetipRuleSpec{{Ports: "443", Regions: "gx", Enabled: true}},
+	}
+	tomlOut, err := buildConfigTOML(cfg, parsed, true)
+	if err != nil {
+		t.Fatalf("buildConfigTOML failed: %v", err)
+	}
+	if !strings.Contains(tomlOut, `mirror = "https://hubproxy.wlyarlya.space"`) {
+		t.Fatalf("expected normalized mirror in rendered TOML:\n%s", tomlOut)
+	}
+
+	badCfg := cfg
+	badCfg.Mirror = "http://insecure.example.com"
+	if _, err := buildConfigTOML(badCfg, parsed, true); err == nil {
+		t.Fatal("expected error for non-HTTPS mirror")
+	}
+
+	u := "https://github.com/yellowdking/setip/releases/latest/download/checksums.txt"
+	got := ApplyMirrorURL(u, "https://hubproxy.wlyarlya.space/")
+	if got != "https://hubproxy.wlyarlya.space/"+u || ApplyMirrorURL(got, "https://hubproxy.wlyarlya.space") != got {
+		t.Fatalf("ApplyMirrorURL mismatch: %q", got)
 	}
 }

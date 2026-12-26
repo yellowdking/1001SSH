@@ -1307,6 +1307,7 @@ export namespace models {
 	export interface SetipServerConfig {
 	    serverId: string;
 	    mode: string;
+	    mirror?: string;
 	    rules: SetipRuleSpec[];
 	    forwards?: SetipPortForwardSpec[];
 	    whitelistV4?: string;
@@ -1340,6 +1341,7 @@ export namespace models {
 	    arch?: string;
 	    unconfirmed?: boolean;
 	    mode: string;
+	    mirror?: string;
 	    paused: boolean;
 	    enableCron: boolean;
 	    rules: SetipRuleSpec[];

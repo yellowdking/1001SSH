@@ -270,6 +270,7 @@ printf '\n__GSSH_CONF_END__\n'
 
 	tomlParsed := parseConfigTOML(tomlRaw)
 	if tomlParsed.found {
+		res.Mirror = tomlParsed.mirror
 		res.EnableCron = tomlParsed.cronEnabled
 		res.EnableNPM = tomlParsed.npmEnabled
 		res.WhitelistV4 = tomlParsed.whitelistV4
@@ -482,6 +483,7 @@ func extractSection(text, startMarker, endMarker string) string {
 type parsedConfigTOML struct {
 	found          bool
 	proxy          string
+	mirror         string
 	baseURL        string
 	fwEnabled      bool
 	localAllow     bool
@@ -583,8 +585,10 @@ func parseConfigTOML(raw string) parsedConfigTOML {
 			switch k {
 			case "proxy":
 				out.proxy = unquoteTOMLStr(v)
+			case "mirror":
+				out.mirror = unquoteTOMLStr(v)
 			case "base_url":
-				if s := unquoteTOMLStr(v); s != "" && !strings.Contains(s, "metowolf.github.io") {
+				if s := unquoteTOMLStr(v); s != "" {
 					out.baseURL = s
 				}
 			}
@@ -871,8 +875,13 @@ func ruleContainsRemovedRegion(raw string) bool {
 }
 
 func buildConfigTOML(cfg models.SetipServerConfig, base parsedConfigTOML, enableCron bool) (string, error) {
-	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(base.baseURL)), "https://metowolf.github.io/") {
+	lowBaseURL := strings.ToLower(strings.TrimSpace(base.baseURL))
+	if !strings.HasPrefix(lowBaseURL, "https://metowolf.github.io/") && !strings.HasPrefix(lowBaseURL, "https://raw.githubusercontent.com/metowolf/iplist/") {
 		base.baseURL = DefaultIPListBaseURL
+	}
+	mirrorNorm, err := NormalizeMirrorURL(cfg.Mirror)
+	if err != nil {
+		return "", err
 	}
 	if base.ipv6Mode != "drop" && base.ipv6Mode != "ignore" && base.ipv6Mode != "allow" {
 		base.ipv6Mode = "drop"
@@ -1025,6 +1034,7 @@ func buildConfigTOML(cfg models.SetipServerConfig, base parsedConfigTOML, enable
 
 	sb.WriteString("[general]\n")
 	fmt.Fprintf(&sb, "proxy = %s\n", strconv.Quote(base.proxy))
+	fmt.Fprintf(&sb, "mirror = %s\n", strconv.Quote(mirrorNorm))
 	fmt.Fprintf(&sb, "base_url = %s\n\n", strconv.Quote(base.baseURL))
 
 	sb.WriteString("[firewall]\n")
@@ -1772,13 +1782,19 @@ rm -f /opt/geoip/.pause_fw /opt/geoip/.pause_pf /opt/geoip/.fw_unconfirmed
 	}
 
 	// Server mode: install/update verified v3 ELF binary on server (with local fallback), write config.toml, update + confirm.
+	mirrorNorm, err := NormalizeMirrorURL(cfg.Mirror)
+	if err != nil {
+		return models.SetipServerConfig{}, err
+	}
+	cfg.Mirror = mirrorNorm
+
 	tomlText, err := buildConfigTOML(cfg, existingBase, true)
 	if err != nil {
 		return models.SetipServerConfig{}, err
 	}
 	tomlB64 := base64.StdEncoding.EncodeToString([]byte(tomlText))
 
-	if err := installSetipV3OnServer(ctx, exec, sessionID, proxyCfg, cacheDir, "", sources); err != nil {
+	if err := installSetipV3OnServer(ctx, exec, sessionID, proxyCfg, cacheDir, "", cfg.Mirror, sources); err != nil {
 		return models.SetipServerConfig{}, err
 	}
 
@@ -1819,6 +1835,7 @@ func installSetipV3OnServer(
 	proxyCfg models.ProxyConfig,
 	cacheDir string,
 	arch string,
+	mirror string,
 	sources UpstreamSources,
 ) error {
 	if strings.TrimSpace(arch) == "" {
@@ -1838,13 +1855,13 @@ func installSetipV3OnServer(
 		relBase = DefaultSetipReleaseBaseURL
 	}
 	assetName := "setip-linux-" + normArch
-	assetURL := relBase + "/" + assetName
-	csURL := relBase + "/checksums.txt"
+	assetURL := ApplyMirrorURL(relBase+"/"+assetName, mirror)
+	csURL := ApplyMirrorURL(relBase+"/checksums.txt", mirror)
 	if strings.TrimSpace(sources.SetipScriptURL) != "" && normArch == "amd64" && strings.TrimSpace(sources.ReleaseBaseURL) == "" {
-		assetURL = strings.TrimSpace(sources.SetipScriptURL)
+		assetURL = ApplyMirrorURL(strings.TrimSpace(sources.SetipScriptURL), mirror)
 	}
 	if strings.TrimSpace(sources.SetipSHA256URL) != "" && strings.TrimSpace(sources.ReleaseBaseURL) == "" {
-		csURL = strings.TrimSpace(sources.SetipSHA256URL)
+		csURL = ApplyMirrorURL(strings.TrimSpace(sources.SetipSHA256URL), mirror)
 	}
 
 	dlScript := fmt.Sprintf(`
@@ -1972,6 +1989,7 @@ func PushLatestListsOnlyWithSources(
 	// Preserve exact remote config when /opt/geoip/config.toml already exists (including empty cleared rule lists)
 	effectiveCfg := cfg
 	if base.found {
+		effectiveCfg.Mirror = base.mirror
 		effectiveCfg.Rules = base.rules
 		effectiveCfg.Forwards = base.forwards
 		effectiveCfg.NPMGroups = base.npmGroups

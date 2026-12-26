@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -29,7 +30,7 @@ const (
 	DefaultSetipScriptURL        = DefaultSetipReleaseBaseURL + "/setip-linux-amd64"
 	DefaultSetipSHA256URL        = DefaultSetipReleaseBaseURL + "/checksums.txt"
 	DefaultIPListBaseURL         = "https://metowolf.github.io/iplist/data"
-	LatestKnownSetipVersion      = "3.2.10"
+	LatestKnownSetipVersion      = "3.3.0"
 
 	maxDownloadBytes = 32 << 20 // 32 MiB per binary / list
 	downloadWorkers  = 8
@@ -154,6 +155,42 @@ func TouchUpstreamCheckedAt(cacheDir string) {
 	if b, mErr := json.Marshal(m); mErr == nil {
 		_ = writeFileAtomic(metaPath, b, 0o644)
 	}
+}
+
+// NormalizeMirrorURL validates and trims a GitHub mirror prefix URL (e.g. https://hubproxy.example.com).
+func NormalizeMirrorURL(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", nil
+	}
+	if !strings.HasPrefix(s, "https://") {
+		return "", fmt.Errorf("加速地址必须以 https:// 开头: %q", s)
+	}
+	for _, r := range s {
+		if r <= 0x20 || r == 0x7f || r == '"' || r == '\'' {
+			return "", fmt.Errorf("加速地址包含非法字符: %q", s)
+		}
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "https" || strings.TrimSpace(u.Hostname()) == "" {
+		return "", fmt.Errorf("加速地址格式无效: %q", s)
+	}
+	if u.User != nil {
+		return "", fmt.Errorf("加速地址禁止包含用户信息: %q", s)
+	}
+	return strings.TrimRight(s, "/"), nil
+}
+
+// ApplyMirrorURL prepends mirror prefix to rawURL idempotently.
+func ApplyMirrorURL(rawURL, mirror string) string {
+	m := strings.TrimRight(strings.TrimSpace(mirror), "/")
+	if m == "" {
+		return rawURL
+	}
+	if strings.HasPrefix(rawURL, m+"/") {
+		return rawURL
+	}
+	return m + "/" + rawURL
 }
 
 // NormalizeLinuxArch maps Linux uname -m output ("x86_64", "amd64", "aarch64", "arm64") to Go release arch.

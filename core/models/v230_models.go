@@ -73,6 +73,7 @@ type SetipPortForwardSpec struct {
 type SetipServerConfig struct {
 	ServerID                string                 `json:"serverId"`
 	Mode                    SetipRunMode           `json:"mode"`
+	Mirror                  string                 `json:"mirror,omitempty"`
 	Rules                   []SetipRuleSpec        `json:"rules"`
 	Forwards                []SetipPortForwardSpec `json:"forwards,omitempty"`
 	WhitelistV4             string                 `json:"whitelistV4,omitempty"`
@@ -108,6 +109,7 @@ type SetipInspectResult struct {
 	Arch                string                 `json:"arch,omitempty"`
 	Unconfirmed         bool                   `json:"unconfirmed,omitempty"`
 	Mode                SetipRunMode           `json:"mode"`
+	Mirror              string                 `json:"mirror,omitempty"`
 	Paused              bool                   `json:"paused"`
 	EnableCron          bool                   `json:"enableCron"`
 	Rules               []SetipRuleSpec        `json:"rules"`

@@ -563,6 +563,7 @@ export interface SetipPortForwardSpec {
 export interface SetipServerConfig {
   serverId: string
   mode: SetipRunMode
+  mirror?: string
   rules: SetipRuleSpec[]
   forwards?: SetipPortForwardSpec[]
   whitelistV4?: string
@@ -598,6 +599,7 @@ export interface SetipInspectResult {
   arch?: string
   unconfirmed?: boolean
   mode: SetipRunMode
+  mirror?: string
   paused: boolean
   enableCron: boolean
   rules: SetipRuleSpec[]

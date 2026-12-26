@@ -30,6 +30,7 @@ interface Props {
 const EMPTY_CONFIG = (serverId: string): SetipServerConfig => ({
   serverId,
   mode: 'local',
+  mirror: '',
   rules: [],
   whitelistV4: '',
   whitelistV6: '',
@@ -80,6 +81,9 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
           const remote = await api.setipInspect(sessionId, serverId)
           if (mountedRef.current && remote) {
             setInspectRes(remote)
+            if (remote.mirror && !nextCfg.mirror) {
+              nextCfg = { ...nextCfg, mirror: remote.mirror }
+            }
             if (
               (remote.rules && remote.rules.length > 0) ||
               (remote.forwards && remote.forwards.length > 0) ||
@@ -89,6 +93,7 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
               nextCfg = {
                 ...nextCfg,
                 mode: emptyLocalRules && remote.mode === 'server' ? 'server' : nextCfg.mode,
+                mirror: nextCfg.mirror || remote.mirror || '',
                 rules: emptyLocalRules && remote.rules && remote.rules.length > 0 ? remote.rules : nextCfg.rules,
                 forwards:
                   (!nextCfg.forwards || nextCfg.forwards.length === 0) && remote.forwards && remote.forwards.length > 0
@@ -582,7 +587,7 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
         )}
       </div>
 
-      {/* Optional Whitelist & NPM Rules + Primary Apply Button */}
+      {/* Optional Whitelist, Mirror & NPM Rules + Primary Apply Button */}
       <div className="rounded-xl bg-ag-input border border-ag-border p-3 space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
           <div>
@@ -596,20 +601,29 @@ export const SetipPanel: React.FC<Props> = ({ session, onToast }) => {
             />
           </div>
 
-          <div className="flex items-center gap-4 pt-3 sm:pt-4">
-            <label className="inline-flex items-center gap-1.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={Boolean(config.enableNpm)}
-                onChange={(e) => setConfig((prev) => ({ ...prev, enableNpm: e.target.checked }))}
-                className="w-3.5 h-3.5 accent-indigo-500"
-              />
-              <span className="text-xs text-ag-text">NPM 规则</span>
-            </label>
+          <div>
+            <label className="block text-[11px] text-ag-muted mb-1">下载加速</label>
+            <input
+              type="text"
+              value={config.mirror || ''}
+              onChange={(e) => setConfig((prev) => ({ ...prev, mirror: e.target.value }))}
+              placeholder="https://..."
+              className="w-full rounded-lg bg-ag-panel border border-ag-border px-2.5 py-1.5 text-xs font-mono text-ag-text placeholder:text-ag-subtle focus:outline-none focus:border-indigo-500/60"
+            />
           </div>
         </div>
 
-        <div className="flex justify-end pt-1">
+        <div className="flex items-center justify-between pt-1">
+          <label className="inline-flex items-center gap-1.5 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(config.enableNpm)}
+              onChange={(e) => setConfig((prev) => ({ ...prev, enableNpm: e.target.checked }))}
+              className="w-3.5 h-3.5 accent-indigo-500"
+            />
+            <span className="text-xs text-ag-text">NPM 规则</span>
+          </label>
+
           <button
             type="button"
             disabled={Boolean(busyAction) || !sessionId}
