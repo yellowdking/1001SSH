@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/BurntSushi/toml"
 	"github.com/yellowdking/1001SSH/core/models"
 )
 
@@ -527,275 +528,237 @@ func defaultParsedConfigTOML() parsedConfigTOML {
 	}
 }
 
+type setipTOMLGeneral struct {
+	Proxy   string `toml:"proxy"`
+	Mirror  string `toml:"mirror"`
+	BaseURL string `toml:"base_url"`
+}
+
+type setipTOMLFirewall struct {
+	Enabled            bool     `toml:"enabled"`
+	LocalAllow         bool     `toml:"local_allow"`
+	IPv6Mode           string   `toml:"ipv6_mode"`
+	ExtraAllow         []string `toml:"extra_allow"`
+	SSHRollback        bool     `toml:"ssh_rollback"`
+	SSHRollbackTimeout int      `toml:"ssh_rollback_timeout"`
+}
+
+type setipTOMLForward struct {
+	Enabled bool `toml:"enabled"`
+	DNSCron bool `toml:"dns_cron"`
+}
+
+type setipTOMLNPM struct {
+	Enabled       bool   `toml:"enabled"`
+	Runtime       string `toml:"runtime"`
+	Container     string `toml:"container"`
+	OutDir        string `toml:"out_dir"`
+	IncludePrefix string `toml:"include_prefix"`
+	AllProvinces  bool   `toml:"all_provinces"`
+}
+
+type setipTOMLCron struct {
+	Enabled  bool   `toml:"enabled"`
+	Schedule string `toml:"schedule"`
+}
+
+type setipTOMLFWRuleRaw struct {
+	Regions []string `toml:"regions"`
+	Ports   []string `toml:"ports"`
+	Enabled *bool    `toml:"enabled"`
+}
+
+type setipTOMLPFRuleRaw struct {
+	ListenPort string  `toml:"listen_port"`
+	TargetHost string  `toml:"target_host"`
+	TargetPort string  `toml:"target_port"`
+	Proto      *string `toml:"proto"`
+	Label      string  `toml:"label"`
+	Enabled    *bool   `toml:"enabled"`
+}
+
+type setipTOMLNPMGroupRaw struct {
+	Name    string   `toml:"name"`
+	Regions []string `toml:"regions"`
+	Enabled *bool    `toml:"enabled"`
+}
+
+type setipTOMLDecodeDoc struct {
+	SchemaVersion int                    `toml:"schema_version"`
+	General       setipTOMLGeneral       `toml:"general"`
+	Firewall      setipTOMLFirewall      `toml:"firewall"`
+	Forward       setipTOMLForward       `toml:"forward"`
+	NPM           setipTOMLNPM           `toml:"npm"`
+	Cron          setipTOMLCron          `toml:"cron"`
+	FWRules       []setipTOMLFWRuleRaw   `toml:"fw_rules"`
+	PFRules       []setipTOMLPFRuleRaw   `toml:"pf_rules"`
+	NPMGroups     []setipTOMLNPMGroupRaw `toml:"npm_groups"`
+}
+
+type setipTOMLFWRuleOut struct {
+	Regions []string `toml:"regions"`
+	Ports   []string `toml:"ports"`
+	Enabled bool     `toml:"enabled"`
+}
+
+type setipTOMLPFRuleOut struct {
+	ListenPort string `toml:"listen_port"`
+	TargetHost string `toml:"target_host"`
+	TargetPort string `toml:"target_port"`
+	Proto      string `toml:"proto"`
+	Label      string `toml:"label"`
+	Enabled    bool   `toml:"enabled"`
+}
+
+type setipTOMLNPMGroupOut struct {
+	Name    string   `toml:"name"`
+	Regions []string `toml:"regions"`
+	Enabled bool     `toml:"enabled"`
+}
+
+type setipTOMLEncodeDoc struct {
+	SchemaVersion int                    `toml:"schema_version"`
+	General       setipTOMLGeneral       `toml:"general"`
+	Firewall      setipTOMLFirewall      `toml:"firewall"`
+	Forward       setipTOMLForward       `toml:"forward"`
+	NPM           setipTOMLNPM           `toml:"npm"`
+	Cron          setipTOMLCron          `toml:"cron"`
+	FWRules       []setipTOMLFWRuleOut   `toml:"fw_rules,omitempty"`
+	PFRules       []setipTOMLPFRuleOut   `toml:"pf_rules,omitempty"`
+	NPMGroups     []setipTOMLNPMGroupOut `toml:"npm_groups,omitempty"`
+}
+
 func parseConfigTOML(raw string) parsedConfigTOML {
 	out := defaultParsedConfigTOML()
-	if strings.TrimSpace(raw) == "" {
+	text := strings.TrimPrefix(raw, "\ufeff")
+	if strings.TrimSpace(text) == "" {
 		return out
 	}
-	lines := strings.Split(strings.ReplaceAll(strings.TrimPrefix(raw, "\ufeff"), "\r\n", "\n"), "\n")
-	section := ""
-	var curFW *models.SetipRuleSpec
-	var curPF *models.SetipPortForwardSpec
-	type rawNPM struct {
-		name    string
-		regions string
-		enabled bool
-	}
-	var npmList []rawNPM
-	var curNPM *rawNPM
 
-	for _, rawLine := range lines {
-		line := strings.TrimSpace(rawLine)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if strings.HasPrefix(line, "[[") && strings.HasSuffix(line, "]]") {
-			out.found = true
-			name := strings.TrimSpace(line[2 : len(line)-2])
-			curFW, curPF, curNPM = nil, nil, nil
-			section = "[[" + name + "]]"
-			switch name {
-			case "fw_rules":
-				out.rules = append(out.rules, models.SetipRuleSpec{Enabled: true})
-				curFW = &out.rules[len(out.rules)-1]
-			case "pf_rules":
-				out.forwards = append(out.forwards, models.SetipPortForwardSpec{Proto: "tcp", Enabled: true})
-				curPF = &out.forwards[len(out.forwards)-1]
-			case "npm_groups":
-				npmList = append(npmList, rawNPM{enabled: true})
-				curNPM = &npmList[len(npmList)-1]
-			}
-			continue
-		}
-		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
-			out.found = true
-			section = strings.TrimSpace(line[1 : len(line)-1])
-			curFW, curPF, curNPM = nil, nil, nil
-			continue
-		}
-		k, v, ok := strings.Cut(line, "=")
-		if !ok {
-			continue
-		}
-		out.found = true
-		k = strings.TrimSpace(k)
-		v = stripTOMLInlineComment(strings.TrimSpace(v))
-		switch section {
-		case "general":
-			switch k {
-			case "proxy":
-				out.proxy = unquoteTOMLStr(v)
-			case "mirror":
-				out.mirror = unquoteTOMLStr(v)
-			case "base_url":
-				if s := unquoteTOMLStr(v); s != "" {
-					out.baseURL = s
-				}
-			}
-		case "firewall":
-			switch k {
-			case "enabled":
-				out.fwEnabled = v == "true"
-			case "local_allow":
-				out.localAllow = v == "true"
-			case "ipv6_mode":
-				if s := unquoteTOMLStr(v); s != "" {
-					out.ipv6Mode = s
-				}
-			case "extra_allow":
-				items := parseTOMLStrArray(v)
-				v4, v6 := splitExtraAllowV4V6(strings.Join(items, " "))
-				out.whitelistV4 = strings.Join(v4, " ")
-				out.whitelistV6 = strings.Join(v6, " ")
-			case "ssh_rollback":
-				out.sshRollback = v == "true"
-			case "ssh_rollback_timeout":
-				if n, err := strconv.Atoi(v); err == nil && n >= 15 && n <= 600 {
-					out.sshTimeout = n
-				}
-			}
-		case "forward":
-			switch k {
-			case "enabled":
-				out.pfEnabled = v == "true"
-			case "dns_cron":
-				out.pfDNSCron = v == "true"
-			}
-		case "npm":
-			switch k {
-			case "enabled":
-				out.npmEnabled = v == "true"
-			case "runtime":
-				if s := unquoteTOMLStr(v); s != "" {
-					out.npmRuntime = s
-				}
-			case "container":
-				if s := unquoteTOMLStr(v); s != "" {
-					out.npmContainer = s
-				}
-			case "out_dir":
-				if s := unquoteTOMLStr(v); s != "" {
-					out.npmOutDir = s
-				}
-			case "include_prefix":
-				if s := unquoteTOMLStr(v); s != "" {
-					out.npmIncludePref = s
-				}
-			case "all_provinces":
-				out.npmAllProv = v == "true"
-			}
-		case "cron":
-			switch k {
-			case "enabled":
-				out.cronEnabled = v == "true"
-			case "schedule":
-				if s := unquoteTOMLStr(v); s != "" {
-					out.cronSchedule = s
-				}
-			}
-		case "[[fw_rules]]":
-			if curFW != nil {
-				switch k {
-				case "regions":
-					curFW.Regions = strings.Join(parseTOMLStrArray(v), ",")
-				case "ports":
-					curFW.Ports = strings.Join(parseTOMLStrArray(v), " ")
-				case "enabled":
-					curFW.Enabled = v == "true"
-				}
-			}
-		case "[[pf_rules]]":
-			if curPF != nil {
-				switch k {
-				case "listen_port":
-					curPF.ListenPort = unquoteTOMLStr(v)
-				case "target_host":
-					curPF.TargetHost = unquoteTOMLStr(v)
-				case "target_port":
-					curPF.TargetPort = unquoteTOMLStr(v)
-				case "proto":
-					curPF.Proto = unquoteTOMLStr(v)
-				case "label":
-					curPF.Label = unquoteTOMLStr(v)
-				case "enabled":
-					curPF.Enabled = v == "true"
-				}
-			}
-		case "[[npm_groups]]":
-			if curNPM != nil {
-				switch k {
-				case "name":
-					curNPM.name = unquoteTOMLStr(v)
-				case "regions":
-					curNPM.regions = strings.Join(parseTOMLStrArray(v), ",")
-				case "enabled":
-					curNPM.enabled = v == "true"
-				}
-			}
-		}
+	doc := setipTOMLDecodeDoc{
+		SchemaVersion: 3,
+		General: setipTOMLGeneral{
+			BaseURL: out.baseURL,
+		},
+		Firewall: setipTOMLFirewall{
+			Enabled:            out.fwEnabled,
+			LocalAllow:         out.localAllow,
+			IPv6Mode:           out.ipv6Mode,
+			SSHRollback:        out.sshRollback,
+			SSHRollbackTimeout: out.sshTimeout,
+		},
+		Forward: setipTOMLForward{
+			Enabled: out.pfEnabled,
+			DNSCron: out.pfDNSCron,
+		},
+		NPM: setipTOMLNPM{
+			Enabled:       out.npmEnabled,
+			Runtime:       out.npmRuntime,
+			Container:     out.npmContainer,
+			OutDir:        out.npmOutDir,
+			IncludePrefix: out.npmIncludePref,
+			AllProvinces:  out.npmAllProv,
+		},
+		Cron: setipTOMLCron{
+			Enabled:  out.cronEnabled,
+			Schedule: out.cronSchedule,
+		},
 	}
-	for _, g := range npmList {
-		if g.name == "" || g.regions == "" {
+
+	md, err := toml.Decode(text, &doc)
+	if err != nil || len(md.Keys()) == 0 {
+		return out
+	}
+
+	out.found = true
+	out.proxy = doc.General.Proxy
+	out.mirror = doc.General.Mirror
+	if s := strings.TrimSpace(doc.General.BaseURL); s != "" {
+		out.baseURL = s
+	}
+
+	out.fwEnabled = doc.Firewall.Enabled
+	out.localAllow = doc.Firewall.LocalAllow
+	if s := strings.TrimSpace(doc.Firewall.IPv6Mode); s != "" {
+		out.ipv6Mode = s
+	}
+	if len(doc.Firewall.ExtraAllow) > 0 {
+		v4, v6 := splitExtraAllowV4V6(strings.Join(doc.Firewall.ExtraAllow, " "))
+		out.whitelistV4 = strings.Join(v4, " ")
+		out.whitelistV6 = strings.Join(v6, " ")
+	}
+	out.sshRollback = doc.Firewall.SSHRollback
+	if doc.Firewall.SSHRollbackTimeout >= 15 && doc.Firewall.SSHRollbackTimeout <= 600 {
+		out.sshTimeout = doc.Firewall.SSHRollbackTimeout
+	}
+
+	out.pfEnabled = doc.Forward.Enabled
+	out.pfDNSCron = doc.Forward.DNSCron
+
+	out.npmEnabled = doc.NPM.Enabled
+	if s := strings.TrimSpace(doc.NPM.Runtime); s != "" {
+		out.npmRuntime = s
+	}
+	if s := strings.TrimSpace(doc.NPM.Container); s != "" {
+		out.npmContainer = s
+	}
+	if s := strings.TrimSpace(doc.NPM.OutDir); s != "" {
+		out.npmOutDir = s
+	}
+	if s := strings.TrimSpace(doc.NPM.IncludePrefix); s != "" {
+		out.npmIncludePref = s
+	}
+	out.npmAllProv = doc.NPM.AllProvinces
+
+	out.cronEnabled = doc.Cron.Enabled
+	if s := strings.TrimSpace(doc.Cron.Schedule); s != "" {
+		out.cronSchedule = s
+	}
+
+	for _, r := range doc.FWRules {
+		enabled := true
+		if r.Enabled != nil {
+			enabled = *r.Enabled
+		}
+		out.rules = append(out.rules, models.SetipRuleSpec{
+			Regions: strings.Join(r.Regions, ","),
+			Ports:   strings.Join(r.Ports, " "),
+			Enabled: enabled,
+		})
+	}
+	for _, f := range doc.PFRules {
+		proto := "tcp"
+		if f.Proto != nil {
+			proto = *f.Proto
+		}
+		enabled := true
+		if f.Enabled != nil {
+			enabled = *f.Enabled
+		}
+		out.forwards = append(out.forwards, models.SetipPortForwardSpec{
+			ListenPort: f.ListenPort,
+			TargetHost: f.TargetHost,
+			TargetPort: f.TargetPort,
+			Proto:      proto,
+			Label:      f.Label,
+			Enabled:    enabled,
+		})
+	}
+	for _, g := range doc.NPMGroups {
+		if g.Name == "" || len(g.Regions) == 0 {
 			continue
 		}
-		entry := g.name + "|" + g.regions
-		if !g.enabled {
+		enabled := true
+		if g.Enabled != nil {
+			enabled = *g.Enabled
+		}
+		entry := g.Name + "|" + strings.Join(g.Regions, ",")
+		if !enabled {
 			entry += "|off"
 		}
 		out.npmGroups = append(out.npmGroups, entry)
 	}
 	return out
-}
-
-func stripTOMLInlineComment(s string) string {
-	inStr, esc := false, false
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if esc {
-			esc = false
-			continue
-		}
-		if c == '\\' && inStr {
-			esc = true
-			continue
-		}
-		if c == '"' {
-			inStr = !inStr
-			continue
-		}
-		if c == '#' && !inStr {
-			return strings.TrimSpace(s[:i])
-		}
-	}
-	return s
-}
-
-func unquoteTOMLStr(s string) string {
-	s = strings.TrimSpace(s)
-	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
-		if u, err := strconv.Unquote(s); err == nil {
-			return u
-		}
-		return s[1 : len(s)-1]
-	}
-	return s
-}
-
-func parseTOMLStrArray(s string) []string {
-	s = strings.TrimSpace(s)
-	if len(s) < 2 || s[0] != '[' || s[len(s)-1] != ']' {
-		return nil
-	}
-	inner := strings.TrimSpace(s[1 : len(s)-1])
-	if inner == "" {
-		return nil
-	}
-	var out []string
-	var cur strings.Builder
-	inStr, esc := false, false
-	for i := 0; i < len(inner); i++ {
-		c := inner[i]
-		if esc {
-			cur.WriteByte(c)
-			esc = false
-			continue
-		}
-		if c == '\\' && inStr {
-			cur.WriteByte(c)
-			esc = true
-			continue
-		}
-		if c == '"' {
-			inStr = !inStr
-			cur.WriteByte(c)
-			continue
-		}
-		if c == ',' && !inStr {
-			if tok := unquoteTOMLStr(cur.String()); tok != "" {
-				out = append(out, tok)
-			}
-			cur.Reset()
-			continue
-		}
-		cur.WriteByte(c)
-	}
-	if rem := strings.TrimSpace(cur.String()); rem != "" {
-		if tok := unquoteTOMLStr(rem); tok != "" {
-			out = append(out, tok)
-		}
-	}
-	return out
-}
-
-func formatTOMLStringArray(items []string) string {
-	if len(items) == 0 {
-		return "[]"
-	}
-	q := make([]string, len(items))
-	for i, s := range items {
-		q[i] = strconv.Quote(s)
-	}
-	return "[" + strings.Join(q, ", ") + "]"
 }
 
 var specialAllowCIDRs = []netip.Prefix{
@@ -1028,59 +991,72 @@ func buildConfigTOML(cfg models.SetipServerConfig, base parsedConfigTOML, enable
 	enablePF := len(pfRules) > 0
 	pfCron := enableCron && base.pfDNSCron
 
-	var sb strings.Builder
-	sb.WriteString("# setip v3 配置文件\n")
-	sb.WriteString("schema_version = 3\n\n")
-
-	sb.WriteString("[general]\n")
-	fmt.Fprintf(&sb, "proxy = %s\n", strconv.Quote(base.proxy))
-	fmt.Fprintf(&sb, "mirror = %s\n", strconv.Quote(mirrorNorm))
-	fmt.Fprintf(&sb, "base_url = %s\n\n", strconv.Quote(base.baseURL))
-
-	sb.WriteString("[firewall]\n")
-	fmt.Fprintf(&sb, "enabled = %t\n", enableFW)
-	fmt.Fprintf(&sb, "local_allow = %t\n", base.localAllow)
-	fmt.Fprintf(&sb, "ipv6_mode = %s\n", strconv.Quote(base.ipv6Mode))
-	fmt.Fprintf(&sb, "extra_allow = %s\n", formatTOMLStringArray(extraTokens))
-	fmt.Fprintf(&sb, "ssh_rollback = %t\n", base.sshRollback)
-	fmt.Fprintf(&sb, "ssh_rollback_timeout = %d\n\n", base.sshTimeout)
-
-	sb.WriteString("[forward]\n")
-	fmt.Fprintf(&sb, "enabled = %t\n", enablePF)
-	fmt.Fprintf(&sb, "dns_cron = %t\n\n", pfCron)
-
-	sb.WriteString("[npm]\n")
-	fmt.Fprintf(&sb, "enabled = %t\n", cfg.EnableNPM)
-	fmt.Fprintf(&sb, "runtime = %s\n", strconv.Quote(base.npmRuntime))
-	fmt.Fprintf(&sb, "container = %s\n", strconv.Quote(base.npmContainer))
-	fmt.Fprintf(&sb, "out_dir = %s\n", strconv.Quote(base.npmOutDir))
-	fmt.Fprintf(&sb, "include_prefix = %s\n", strconv.Quote(base.npmIncludePref))
-	fmt.Fprintf(&sb, "all_provinces = %t\n\n", base.npmAllProv)
-
-	sb.WriteString("[cron]\n")
-	fmt.Fprintf(&sb, "enabled = %t\n", enableCron)
-	fmt.Fprintf(&sb, "schedule = %s\n", strconv.Quote(base.cronSchedule))
-
+	if extraTokens == nil {
+		extraTokens = []string{}
+	}
+	doc := setipTOMLEncodeDoc{
+		SchemaVersion: 3,
+		General: setipTOMLGeneral{
+			Proxy:   base.proxy,
+			Mirror:  mirrorNorm,
+			BaseURL: base.baseURL,
+		},
+		Firewall: setipTOMLFirewall{
+			Enabled:            enableFW,
+			LocalAllow:         base.localAllow,
+			IPv6Mode:           base.ipv6Mode,
+			ExtraAllow:         extraTokens,
+			SSHRollback:        base.sshRollback,
+			SSHRollbackTimeout: base.sshTimeout,
+		},
+		Forward: setipTOMLForward{
+			Enabled: enablePF,
+			DNSCron: pfCron,
+		},
+		NPM: setipTOMLNPM{
+			Enabled:       cfg.EnableNPM,
+			Runtime:       base.npmRuntime,
+			Container:     base.npmContainer,
+			OutDir:        base.npmOutDir,
+			IncludePrefix: base.npmIncludePref,
+			AllProvinces:  base.npmAllProv,
+		},
+		Cron: setipTOMLCron{
+			Enabled:  enableCron,
+			Schedule: base.cronSchedule,
+		},
+	}
 	for _, r := range fwRules {
-		sb.WriteString("\n[[fw_rules]]\n")
-		fmt.Fprintf(&sb, "regions = %s\n", formatTOMLStringArray(r.regions))
-		fmt.Fprintf(&sb, "ports = %s\n", formatTOMLStringArray(r.ports))
-		fmt.Fprintf(&sb, "enabled = %t\n", r.enabled)
+		doc.FWRules = append(doc.FWRules, setipTOMLFWRuleOut{
+			Regions: r.regions,
+			Ports:   r.ports,
+			Enabled: r.enabled,
+		})
 	}
 	for _, f := range pfRules {
-		sb.WriteString("\n[[pf_rules]]\n")
-		fmt.Fprintf(&sb, "listen_port = %s\n", strconv.Quote(f.ListenPort))
-		fmt.Fprintf(&sb, "target_host = %s\n", strconv.Quote(f.TargetHost))
-		fmt.Fprintf(&sb, "target_port = %s\n", strconv.Quote(f.TargetPort))
-		fmt.Fprintf(&sb, "proto = %s\n", strconv.Quote(f.Proto))
-		fmt.Fprintf(&sb, "label = %s\n", strconv.Quote(f.Label))
-		fmt.Fprintf(&sb, "enabled = %t\n", f.Enabled)
+		doc.PFRules = append(doc.PFRules, setipTOMLPFRuleOut{
+			ListenPort: f.ListenPort,
+			TargetHost: f.TargetHost,
+			TargetPort: f.TargetPort,
+			Proto:      f.Proto,
+			Label:      f.Label,
+			Enabled:    f.Enabled,
+		})
 	}
 	for _, g := range npmGroups {
-		sb.WriteString("\n[[npm_groups]]\n")
-		fmt.Fprintf(&sb, "name = %s\n", strconv.Quote(g.name))
-		fmt.Fprintf(&sb, "regions = %s\n", formatTOMLStringArray(g.regions))
-		fmt.Fprintf(&sb, "enabled = %t\n", g.enabled)
+		doc.NPMGroups = append(doc.NPMGroups, setipTOMLNPMGroupOut{
+			Name:    g.name,
+			Regions: g.regions,
+			Enabled: g.enabled,
+		})
+	}
+
+	var sb strings.Builder
+	sb.WriteString("# setip v3 配置文件\n")
+	enc := toml.NewEncoder(&sb)
+	enc.Indent = ""
+	if err := enc.Encode(doc); err != nil {
+		return "", fmt.Errorf("编码 config.toml 失败: %w", err)
 	}
 	return sb.String(), nil
 }

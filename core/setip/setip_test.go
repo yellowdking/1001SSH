@@ -298,11 +298,11 @@ func setipTestTempDir(t *testing.T) string {
 }
 
 func TestV3ListsELFBundleAndLocalVsServerApply(t *testing.T) {
-	if LatestKnownSetipVersion != "3.3.0" {
-		t.Fatalf("expected LatestKnownSetipVersion == 3.3.0, got %q", LatestKnownSetipVersion)
+	if LatestKnownSetipVersion != "3.3.1" {
+		t.Fatalf("expected LatestKnownSetipVersion == 3.3.1, got %q", LatestKnownSetipVersion)
 	}
 	proxyCfg, proxyHits := startForwardHTTPProxy(t)
-	sources1 := startMockSetipV3Upstream(t, "14.20.0.128/25", "3.3.0")
+	sources1 := startMockSetipV3Upstream(t, "14.20.0.128/25", "3.3.1")
 	cacheDir := setipTestTempDir(t)
 
 	// Seed stale legacy cache files that must be pruned on RefreshLocalLists
@@ -319,7 +319,7 @@ func TestV3ListsELFBundleAndLocalVsServerApply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RefreshLocalListsFromSources failed: %v", err)
 	}
-	if !status.Ready || status.FileCount != 32 || status.ScriptVersion != "3.3.0" || len(status.ScriptSHA256) != 64 {
+	if !status.Ready || status.FileCount != 32 || status.ScriptVersion != "3.3.1" || len(status.ScriptSHA256) != 64 {
 		t.Fatalf("unexpected cache status: %+v", status)
 	}
 	if proxyHits.Load() < 34 {
@@ -391,8 +391,8 @@ func TestV3ListsELFBundleAndLocalVsServerApply(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ApplyConfigWithSources (local) failed: %v", err)
 	}
-	if !sawApplyCache || !sawConfirm || appliedLocal.LastPushedScriptVersion != "3.3.0" {
-		t.Fatalf("expected apply+confirm+3.3.0, got apply=%v confirm=%v cfg=%+v", sawApplyCache, sawConfirm, appliedLocal)
+	if !sawApplyCache || !sawConfirm || appliedLocal.LastPushedScriptVersion != "3.3.1" {
+		t.Fatalf("expected apply+confirm+3.3.1, got apply=%v confirm=%v cfg=%+v", sawApplyCache, sawConfirm, appliedLocal)
 	}
 
 	tarEntries := readTarGzEntries(t, pushedTar)
@@ -574,7 +574,7 @@ func TestRefreshLocalListsKeepsUpdatedAtStableWhenDatasetUnchanged(t *testing.T)
 }
 
 func TestPushArm64UpdatesStaleCachedBinaryAndPreservesClearedRemoteRules(t *testing.T) {
-	sources := startMockSetipV3Upstream(t, "14.20.0.128/25", "3.3.0")
+	sources := startMockSetipV3Upstream(t, "14.20.0.128/25", "3.3.1")
 	cacheDir := setipTestTempDir(t)
 
 	// Refresh local cache (amd64 + lists)
@@ -659,7 +659,7 @@ schedule = "30 4 * * 2"
 
 	// 1. Verify stale arm64 cached binary was replaced with the new upstream arm64 binary before bundling
 	entries := readTarGzEntries(t, pushedTar)
-	if strings.Contains(entries["setip"], "3.2.4-arm64-stale") || !strings.Contains(entries["setip"], "setip-v3.3.0-arm64") {
+	if strings.Contains(entries["setip"], "3.2.4-arm64-stale") || !strings.Contains(entries["setip"], "setip-v3.3.1-arm64") {
 		t.Fatalf("expected updated upstream arm64 ELF in bundle, got %q", entries["setip"])
 	}
 	// 2. Verify cleared remote config.toml was NOT overwritten with stale client rules/forwards/npm_groups
@@ -714,5 +714,43 @@ base_url = "https://metowolf.github.io/iplist/data"
 	got := ApplyMirrorURL(u, "https://hubproxy.wlyarlya.space/")
 	if got != "https://hubproxy.wlyarlya.space/"+u || ApplyMirrorURL(got, "https://hubproxy.wlyarlya.space") != got {
 		t.Fatalf("ApplyMirrorURL mismatch: %q", got)
+	}
+}
+
+func TestConfigTOMLV1StandardSyntaxCompatibility(t *testing.T) {
+	raw := "\ufeff# standard TOML v1.0.0\r\n" +
+		"schema_version = 3\r\n" +
+		"general.mirror = 'https://hubproxy.wlyarlya.space'\r\n" +
+		"\r\n" +
+		"[firewall]\r\n" +
+		"extra_allow = [\r\n" +
+		"  '203.0.113.5', # inline comment\r\n" +
+		"  \"2001:db8::/32\",\r\n" +
+		"]\r\n" +
+		"\r\n" +
+		"[[fw_rules]]\r\n" +
+		"regions = [\r\n" +
+		"  \"gx\",\r\n" +
+		"  \"gd\",\r\n" +
+		"]\r\n" +
+		"ports = [\"443\", \"8000-8010\",]\r\n" +
+		"\r\n" +
+		"[[pf_rules]]\r\n" +
+		"listen_port = \"40588\"\r\n" +
+		"target_host = \"192.168.5.14\"\r\n" +
+		"target_port = \"same\"\r\n"
+
+	parsed := parseConfigTOML(raw)
+	if !parsed.found || parsed.mirror != "https://hubproxy.wlyarlya.space" {
+		t.Fatalf("expected standard TOML mirror parsed, got %+v", parsed)
+	}
+	if parsed.whitelistV4 != "203.0.113.5" || parsed.whitelistV6 != "2001:db8::/32" {
+		t.Fatalf("expected multiline extra_allow parsed, got v4=%q v6=%q", parsed.whitelistV4, parsed.whitelistV6)
+	}
+	if len(parsed.rules) != 1 || parsed.rules[0].Regions != "gx,gd" || parsed.rules[0].Ports != "443 8000-8010" || !parsed.rules[0].Enabled {
+		t.Fatalf("expected multiline fw_rules parsed with default enabled=true, got %+v", parsed.rules)
+	}
+	if len(parsed.forwards) != 1 || parsed.forwards[0].Proto != "tcp" || !parsed.forwards[0].Enabled {
+		t.Fatalf("expected pf_rules default proto=tcp enabled=true, got %+v", parsed.forwards)
 	}
 }

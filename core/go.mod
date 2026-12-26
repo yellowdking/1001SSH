@@ -3,6 +3,7 @@ module github.com/yellowdking/1001SSH/core
 go 1.26.0
 
 require (
+	github.com/BurntSushi/toml v1.6.0
 	github.com/google/uuid v1.6.0
 	github.com/pkg/sftp v1.13.9
 	github.com/yellowdking/synctool v0.5.0

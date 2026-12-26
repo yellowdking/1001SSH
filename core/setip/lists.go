@@ -30,7 +30,7 @@ const (
 	DefaultSetipScriptURL        = DefaultSetipReleaseBaseURL + "/setip-linux-amd64"
 	DefaultSetipSHA256URL        = DefaultSetipReleaseBaseURL + "/checksums.txt"
 	DefaultIPListBaseURL         = "https://metowolf.github.io/iplist/data"
-	LatestKnownSetipVersion      = "3.3.0"
+	LatestKnownSetipVersion      = "3.3.1"
 
 	maxDownloadBytes = 32 << 20 // 32 MiB per binary / list
 	downloadWorkers  = 8
