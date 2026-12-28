@@ -65,6 +65,37 @@ type DockerProxyUpdateResult struct {
 	Warning           string   `json:"warning,omitempty"`
 }
 
+type ComposeImageUpdateItem struct {
+	Service       string `json:"service"`
+	Image         string `json:"image"`
+	LocalDigest   string `json:"localDigest,omitempty"`
+	RemoteDigest  string `json:"remoteDigest,omitempty"`
+	LocalCreated  string `json:"localCreated,omitempty"`
+	RemoteCreated string `json:"remoteCreated,omitempty"`
+	HasUpdate     bool   `json:"hasUpdate"`
+}
+
+type ComposeUpdatePrompt struct {
+	SessionID   string                   `json:"sessionId"`
+	ServerID    string                   `json:"serverId"`
+	Dir         string                   `json:"dir"`
+	ComposeFile string                   `json:"composeFile"`
+	Images      []ComposeImageUpdateItem `json:"images"`
+	CheckedAt   string                   `json:"checkedAt"`
+}
+
+type ComposeUpdateProgressEvent struct {
+	SessionID string `json:"sessionId"`
+	Dir       string `json:"dir"`
+	Mode      string `json:"mode"` // "direct" | "proxy"
+	Stage     string `json:"stage"`
+	Percent   int    `json:"percent"`
+	Message   string `json:"message"`
+	Done      bool   `json:"done"`
+	Error     string `json:"error,omitempty"`
+	Warning   string `json:"warning,omitempty"`
+}
+
 type OpsSnapshot struct {
 	Ports           []ListeningPortItem   `json:"ports"`
 	Processes       []ProcessItem         `json:"processes"`

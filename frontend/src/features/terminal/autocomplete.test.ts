@@ -1,3 +1,5 @@
+import React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@xterm/xterm', () => ({ Terminal: vi.fn() }))
@@ -7,12 +9,15 @@ vi.mock('@xterm/addon-search', () => ({ SearchAddon: vi.fn() }))
 vi.mock('@xterm/addon-unicode11', () => ({ Unicode11Addon: vi.fn() }))
 
 import type { Terminal } from '@xterm/xterm'
+import type { CompletionItem } from '../../types'
 import {
+  MAX_AUTOCOMPLETE_SUGGESTIONS,
   applyInputToTracker,
   applyTerminalInputToLine,
   buildBroadcastCompletionPlan,
   clearRegisteredSessionTrackers,
   computeCompletionInsert,
+  computeGhostCompletionPreview,
   computeIsTuiSuppressed,
   createInputLineState,
   formatBytes,
@@ -22,9 +27,11 @@ import {
   inspectActiveTerminalPrompt,
   isMultiplexerLaunchCommand,
   registerSessionTracker,
+  resolveCompletionCategoryBadge,
   resolveHighlightMatchLength,
   sanitizePasteText,
 } from './autocomplete'
+import { AutocompletePopup } from './AutocompletePopup'
 import { attachDecckmHandler } from './terminalHandlers'
 
 function createPromptMockTerm(fullLineText: string, cursorX: number): Pick<Terminal, 'buffer' | 'cols'> {
@@ -49,7 +56,7 @@ function createPromptMockTerm(fullLineText: string, cursorX: number): Pick<Termi
   } as unknown as Pick<Terminal, 'buffer' | 'cols'>
 }
 
-describe('autocomplete helpers & v2.2.2 stateful smart autocomplete', () => {
+describe('autocomplete helpers & stateful smart autocomplete', () => {
   afterEach(() => {
     clearRegisteredSessionTrackers()
   })
@@ -408,5 +415,69 @@ describe('autocomplete helpers & v2.2.2 stateful smart autocomplete', () => {
     const framedForPty = `\x1b[200~${sanitized.replace(/\r?\n/g, '\r')}\x1b[201~`
     expect(framedForPty).toBe('\x1b[200~    def handler():\r        if ready:\r\t\treturn 42\r    handler()\x1b[201~')
     expect(framedForPty.includes('\n')).toBe(false)
+  })
+
+  it('supports up to 8 diversity-ranked autocomplete items with concise category badges and inline ghost preview', () => {
+    expect(MAX_AUTOCOMPLETE_SUGGESTIONS).toBe(8)
+
+    const items: CompletionItem[] = [
+      { command: 'logs/', description: '', category: '目录', source: 'dir', insertText: 'cd logs/', score: 920 },
+      { command: 'docker-compose.yml', description: '', category: '文件', source: 'file', insertText: 'cat docker-compose.yml', score: 910 },
+      { command: 'nginx-proxy', description: '运行中', category: '容器', source: 'subcmd', insertText: 'docker logs nginx-proxy', score: 900 },
+      { command: 'nginx:alpine', description: '本地镜像', category: '镜像', source: 'subcmd', insertText: 'docker run nginx:alpine ', score: 880 },
+      { command: 'nginx', description: '系统服务', category: '服务', source: 'subcmd', insertText: 'systemctl restart nginx', score: 870 },
+      { command: 'web', description: '编排服务', category: 'Compose', source: 'subcmd', insertText: 'docker compose restart web', score: 860 },
+      { command: 'main', description: 'Git分支', category: '分支', source: 'subcmd', insertText: 'git checkout main', score: 850 },
+      { command: 'dcleanup --all', description: '清理', category: '快捷', source: 'shortcut', insertText: 'dcleanup --all', score: 690 },
+      { command: 'extra-9th-item', description: '', category: '历史', source: 'history', insertText: 'extra-9th-item', score: 400 },
+    ]
+
+    expect(resolveCompletionCategoryBadge(items[0])).toBe('目录')
+    expect(resolveCompletionCategoryBadge(items[1])).toBe('文件')
+    expect(resolveCompletionCategoryBadge(items[2])).toBe('容器')
+    expect(resolveCompletionCategoryBadge(items[3])).toBe('镜像')
+    expect(resolveCompletionCategoryBadge(items[4])).toBe('服务')
+    expect(resolveCompletionCategoryBadge(items[5])).toBe('编排')
+    expect(resolveCompletionCategoryBadge(items[6])).toBe('分支')
+    expect(resolveCompletionCategoryBadge(items[7])).toBe('快捷')
+    expect(resolveCompletionCategoryBadge({ source: 'subcmd', category: '地区' })).toBe('区域')
+    expect(resolveCompletionCategoryBadge({ source: 'subcmd', category: '端口' })).toBe('端口')
+    expect(resolveCompletionCategoryBadge({ source: 'subcmd', category: 'tmux会话' })).toBe('会话')
+    expect(resolveCompletionCategoryBadge({ source: 'flag', category: '参数' })).toBe('参数')
+    expect(resolveCompletionCategoryBadge({ source: 'builtin', category: '远端命令' })).toBe('远端命令')
+    expect(resolveCompletionCategoryBadge({ source: 'history_local', category: '' })).toBe('本机历史')
+    expect(resolveCompletionCategoryBadge({ source: 'history', category: '' })).toBe('历史')
+
+    // Ghost preview computation
+    expect(computeGhostCompletionPreview('cd lo', items[0])).toEqual({
+      typed: 'cd lo',
+      ghost: 'gs/',
+      replacesToken: false,
+    })
+    expect(
+      computeGhostCompletionPreview('dcu', {
+        command: 'docker compose up -d',
+        insertText: 'docker compose up -d',
+      })
+    ).toEqual({
+      typed: 'dcu',
+      ghost: ' → docker compose up -d',
+      replacesToken: true,
+    })
+
+    // Render AutocompletePopup with 9 items -> capped to 8 items + ghost preview rendered
+    const html = renderToStaticMarkup(
+      React.createElement(AutocompletePopup, {
+        suggestions: items,
+        selectedIdx: 0,
+        inputLine: 'cd lo',
+        onSelectIndex: () => {},
+        onApply: () => {},
+      })
+    )
+    expect(html).toContain('autocomplete-ghost-preview')
+    expect(html).toContain('gs/')
+    expect(html).toContain('dcleanup --all')
+    expect(html).not.toContain('extra-9th-item')
   })
 })

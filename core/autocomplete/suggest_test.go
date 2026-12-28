@@ -25,7 +25,7 @@ func buildHeavyHistory(serverID string, prefixes ...string) []models.CommandReco
 	return hist
 }
 
-func TestV230SmartCompletionsAlwaysOutrankHistoryAndEnforceDiversityQuota(t *testing.T) {
+func TestSmartCompletionsAlwaysOutrankHistoryAndEnforceDiversityQuota(t *testing.T) {
 	now := time.Now()
 	hist := make([]models.CommandRecord, 0, 80)
 	for i := 0; i < 20; i++ {
@@ -126,7 +126,7 @@ func TestV230SmartCompletionsAlwaysOutrankHistoryAndEnforceDiversityQuota(t *tes
 	}
 }
 
-func TestV230LiveSemanticArgumentsSetipEnvVarsPipesShortcutsPathBinsAndFuzzy(t *testing.T) {
+func TestLiveSemanticArgumentsSetipEnvVarsPipesShortcutsPathBinsAndFuzzy(t *testing.T) {
 	liveEnv := models.SessionAutocompleteEnv{
 		PathBins: []string{"btop-custom", "lazydocker", "docker", "git"},
 		Containers: []models.ContainerHint{
@@ -260,7 +260,7 @@ func TestV230LiveSemanticArgumentsSetipEnvVarsPipesShortcutsPathBinsAndFuzzy(t *
 	}
 }
 
-func TestV230UniversalFileDirFallbackForUnknownAndUtilityCommands(t *testing.T) {
+func TestUniversalFileDirFallbackForUnknownAndUtilityCommands(t *testing.T) {
 	cwdEntries := []models.SFTPFileEntry{
 		{Name: "config.json", Size: 512},
 		{Name: "cert.pem", Size: 1024},

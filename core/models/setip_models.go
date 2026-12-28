@@ -1,36 +1,5 @@
 package models
 
-// Smart Autocomplete Live Environment
-
-type ContainerHint struct {
-	Name  string `json:"name"`
-	State string `json:"state,omitempty"`
-	Image string `json:"image,omitempty"`
-}
-
-type SessionAutocompleteEnv struct {
-	PathBins        []string        `json:"pathBins,omitempty"`
-	Containers      []ContainerHint `json:"containers,omitempty"`
-	Images          []string        `json:"images,omitempty"`
-	Services        []string        `json:"services,omitempty"`
-	TmuxSessions    []string        `json:"tmuxSessions,omitempty"`
-	ListenPorts     []string        `json:"listenPorts,omitempty"`
-	Processes       []string        `json:"processes,omitempty"`
-	EnvVars         []string        `json:"envVars,omitempty"`
-	ComposeServices []string        `json:"composeServices,omitempty"`
-	GitBranches     []string        `json:"gitBranches,omitempty"`
-}
-
-// App Proxy Test Result
-
-type ProxyTestResult struct {
-	OK        bool   `json:"ok"`
-	LatencyMs int64  `json:"latencyMs"`
-	Message   string `json:"message"`
-}
-
-// Native setip Integration Models
-
 type SetipRunMode string
 
 const (
@@ -135,37 +104,4 @@ type SetipSyncPromptEvent struct {
 	LocalScriptVersion  string `json:"localScriptVersion,omitempty"`
 	NeedsScriptUpgrade  bool   `json:"needsScriptUpgrade"`
 	NeedsListRefresh    bool   `json:"needsListRefresh"`
-}
-
-// Compose Folder Update Watcher & Proxy Docker Update Models
-
-type ComposeImageUpdateItem struct {
-	Service       string `json:"service"`
-	Image         string `json:"image"`
-	LocalDigest   string `json:"localDigest,omitempty"`
-	RemoteDigest  string `json:"remoteDigest,omitempty"`
-	LocalCreated  string `json:"localCreated,omitempty"`
-	RemoteCreated string `json:"remoteCreated,omitempty"`
-	HasUpdate     bool   `json:"hasUpdate"`
-}
-
-type ComposeUpdatePrompt struct {
-	SessionID   string                   `json:"sessionId"`
-	ServerID    string                   `json:"serverId"`
-	Dir         string                   `json:"dir"`
-	ComposeFile string                   `json:"composeFile"`
-	Images      []ComposeImageUpdateItem `json:"images"`
-	CheckedAt   string                   `json:"checkedAt"`
-}
-
-type ComposeUpdateProgressEvent struct {
-	SessionID string `json:"sessionId"`
-	Dir       string `json:"dir"`
-	Mode      string `json:"mode"` // "direct" | "proxy"
-	Stage     string `json:"stage"`
-	Percent   int    `json:"percent"`
-	Message   string `json:"message"`
-	Done      bool   `json:"done"`
-	Error     string `json:"error,omitempty"`
-	Warning   string `json:"warning,omitempty"`
 }

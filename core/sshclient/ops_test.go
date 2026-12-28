@@ -255,3 +255,47 @@ func TestBuildOpsInspectCommandCrossDistroFallbacks(t *testing.T) {
 		}
 	}
 }
+
+func TestOpsParsersSSNetstatLsofPsAndDocker(t *testing.T) {
+	ssSample := `tcp   LISTEN 0   4096   0.0.0.0:22      0.0.0.0:*   users:(("sshd",pid=901,fd=3))
+tcp   LISTEN 0   511       [::]:443        [::]:*   users:(("nginx",pid=1024,fd=8))
+udp   UNCONN 0   0      127.0.0.53%lo:53 0.0.0.0:*  users:(("systemd-resolve",pid=410,fd=12))`
+	portsSS := parseListeningPorts(ssSample)
+	if len(portsSS) != 3 || portsSS[0].Port != 22 || portsSS[0].PID != 901 || portsSS[1].Port != 443 || portsSS[2].LocalAddr != "127.0.0.53" {
+		t.Fatalf("unexpected ss parsed ports: %+v", portsSS)
+	}
+
+	netstatSample := `Active Internet connections (only servers)
+Proto Recv-Q Send-Q Local Address           Foreign Address         State       PID/Program name
+tcp        0      0 0.0.0.0:8080            0.0.0.0:*               LISTEN      3310/node
+udp        0      0 127.0.0.1:8125          0.0.0.0:*                           4412/statsd`
+	portsNS := parseListeningPorts(netstatSample)
+	if len(portsNS) != 2 || portsNS[0].Port != 8080 || portsNS[0].Process != "node" || portsNS[1].Proto != "udp" || portsNS[1].PID != 4412 {
+		t.Fatalf("unexpected netstat parsed ports: %+v", portsNS)
+	}
+
+	lsofSample := `COMMAND   PID USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME
+ControlCe 589   me    8u  IPv4 0x1122334455667788      0t0  TCP *:7000 (LISTEN)
+postgres  992   pg    5u  IPv6 0x9988776655443322      0t0  TCP [::1]:5432 (LISTEN)`
+	portsLsof := parseListeningPorts(lsofSample)
+	if len(portsLsof) != 2 || portsLsof[0].Port != 7000 || portsLsof[0].LocalAddr != "0.0.0.0" || portsLsof[1].Port != 5432 || portsLsof[1].LocalAddr != "::1" {
+		t.Fatalf("unexpected lsof parsed ports: %+v", portsLsof)
+	}
+
+	psSample := `  1024 www-data  32.5  8.1 nginx -g daemon off;
+   901 root       0.1  0.4 sshd`
+	procs := parseProcessLines(psSample)
+	if len(procs) != 2 || procs[0].PID != 1024 || procs[0].CPUPercent != 32.5 || procs[0].Command != "nginx -g daemon off;" {
+		t.Fatalf("unexpected parsed processes: %+v", procs)
+	}
+
+	containers, avail := parseDockerLines("__DOCKER_AVAILABLE=0__\n")
+	if avail || len(containers) != 0 {
+		t.Fatalf("expected dockerAvailable=false, got avail=%v containers=%+v", avail, containers)
+	}
+
+	containers2, avail2 := parseDockerLines("__DOCKER_AVAILABLE=1__\n0123456789abcdef0123456789abcdef\tapi\tgolang:1.26\trunning\tUp 2d\t8080/tcp\n")
+	if !avail2 || len(containers2) != 1 || containers2[0].ID != "0123456789ab" {
+		t.Fatalf("expected 12-char trimmed container ID, got avail=%v %+v", avail2, containers2)
+	}
+}

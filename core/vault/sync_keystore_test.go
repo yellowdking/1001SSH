@@ -349,7 +349,7 @@ func TestSeenMsgsPruningAdvancesReplayWatermark(t *testing.T) {
 	}
 }
 
-func TestV050MinSeenAtCacheO1EvictionWatermarkAndReset(t *testing.T) {
+func TestMinSeenAtCacheO1EvictionWatermarkAndReset(t *testing.T) {
 	vp := filepath.Join(testTempDir(t), "vault_min_seen.gsv")
 	store, err := Open(vp, nil)
 	if err != nil {
@@ -539,8 +539,8 @@ func TestV050MinSeenAtCacheO1EvictionWatermarkAndReset(t *testing.T) {
 	capKS.ramMu.Unlock()
 }
 
-func TestV050DeviceCardFieldsAndManifestCacheParity(t *testing.T) {
-	vp := filepath.Join(testTempDir(t), "vault_v050_cards.gsv")
+func TestDeviceCardFieldsAndManifestCacheParity(t *testing.T) {
+	vp := filepath.Join(testTempDir(t), "vault_device_cards.gsv")
 	store, err := Open(vp, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -819,8 +819,8 @@ func TestManifestCacheAndCheckpointExpiryPruningAndCaps(t *testing.T) {
 	}
 }
 
-func TestV050MinSeenAtCacheEvictionConsistencyAndDeviceCardFields(t *testing.T) {
-	vp := filepath.Join(testTempDir(t), "v050_vault.gsv")
+func TestMinSeenAtCacheEvictionConsistencyAndDeviceCardFields(t *testing.T) {
+	vp := filepath.Join(testTempDir(t), "sync_cache_vault.gsv")
 	store, err := Open(vp, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -873,7 +873,7 @@ func TestV050MinSeenAtCacheEvictionConsistencyAndDeviceCardFields(t *testing.T) 
 	// Verify CachedManifestEntry.ManifestSHA256 preservation & expiry pruning.
 	now := time.Now().Unix()
 	if err := ks.PutCachedManifest(envelope.CachedManifestEntry{
-		ItemID:         "itm_v050",
+		ItemID:         "itm_manifest",
 		CachedAt:       now,
 		ExpiresAt:      now + 3600,
 		ManifestSHA256: strings.Repeat("7", 64),
@@ -893,7 +893,7 @@ func TestV050MinSeenAtCacheEvictionConsistencyAndDeviceCardFields(t *testing.T) 
 	}); err != nil {
 		t.Fatalf("PutCachedManifest expired failed: %v", err)
 	}
-	if gotCM, err := ks.GetCachedManifest("itm_v050"); err != nil || gotCM == nil || gotCM.ManifestSHA256 != strings.Repeat("7", 64) {
+	if gotCM, err := ks.GetCachedManifest("itm_manifest"); err != nil || gotCM == nil || gotCM.ManifestSHA256 != strings.Repeat("7", 64) {
 		t.Fatalf("expected ManifestSHA256 preserved, got %+v err=%v", gotCM, err)
 	}
 	if expCM, err := ks.GetCachedManifest("itm_expired"); err != nil || expCM != nil {

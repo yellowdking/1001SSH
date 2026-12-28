@@ -9,7 +9,7 @@ import (
 	"github.com/yellowdking/1001SSH/core/models"
 )
 
-func TestV240ThemeSettingsPersistenceAndNormalization(t *testing.T) {
+func TestThemeSettingsPersistenceAndNormalization(t *testing.T) {
 	dataDir := filepath.Join(testTempDir(t), "AppSupport")
 	tempDir := filepath.Join(testTempDir(t), "tmp")
 	eng := NewEngine()

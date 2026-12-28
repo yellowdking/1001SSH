@@ -9,7 +9,7 @@ import (
 	"github.com/yellowdking/1001SSH/core/models"
 )
 
-func TestDesktopV240BuiltinSkinsPersistenceNormalizationAndReleaseWorkflowRetention(t *testing.T) {
+func TestDesktopBuiltinSkinsPersistenceNormalizationAndReleaseWorkflowRetention(t *testing.T) {
 	app, _ := newTestAppWithVault(t)
 
 	if got := app.GetAppVersion(); got != "2.8.7" {
@@ -53,7 +53,7 @@ func TestDesktopV240BuiltinSkinsPersistenceNormalizationAndReleaseWorkflowRetent
 		}
 	}
 
-	// Ensure CI release workflow permanently preserves v2.3.0+ releases (no legacy purge step)
+	// Ensure CI release workflow permanently preserves releases (no legacy purge step)
 	workflowPath := filepath.Join(".", ".github", "workflows", "ci-release.yml")
 	rawWorkflow, err := os.ReadFile(workflowPath)
 	if err != nil {

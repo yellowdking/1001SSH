@@ -15,15 +15,15 @@ import (
 	"github.com/yellowdking/1001SSH/core/testkit"
 )
 
-// Compile-time verification of all v2.5.0 Wails App bindings.
+// Compile-time verification of session proxy Wails App bindings.
 var (
-	_ func(*App, string) (models.RemoteProxyStatus, error)                      = (*App).SessionProxyGetStatus
-	_ func(*App, string, bool, bool) (models.RemoteProxyStatus, error)          = (*App).SessionProxySetEnabled
-	_ func(*App, string, string) (models.RemoteProxyStatus, error)              = (*App).SessionProxySystemUpdate
+	_ func(*App, string) (models.RemoteProxyStatus, error)                        = (*App).SessionProxyGetStatus
+	_ func(*App, string, bool, bool) (models.RemoteProxyStatus, error)            = (*App).SessionProxySetEnabled
+	_ func(*App, string, string) (models.RemoteProxyStatus, error)                = (*App).SessionProxySystemUpdate
 	_ func(*App, models.ProxyDownloadRequest) (models.ProxyDownloadResult, error) = (*App).SessionProxyDownload
 )
 
-func TestDesktopV250SessionProxyBindingsDownloadProgressAndSetipVersionUpgradeHook(t *testing.T) {
+func TestDesktopSessionProxyBindingsDownloadProgressAndSetipVersionUpgradeHook(t *testing.T) {
 	app, store, sink := newTestAppWithEvents(t)
 	khPath := filepath.Join(testAppTempDir(t), "known_hosts")
 	app.sshMgr.SetKnownHostsPath(khPath)
@@ -34,7 +34,7 @@ func TestDesktopV250SessionProxyBindingsDownloadProgressAndSetipVersionUpgradeHo
 	app.cacheDir = cacheDir
 	app.mu.Unlock()
 
-	// Seed local setip v3 cache at v3.0.1 with fresh timestamp (< 10m old)
+	// Seed local setip v3 cache with fresh timestamp (< 10m old)
 	binDir := filepath.Join(cacheDir, "bin")
 	rawDir := filepath.Join(cacheDir, "raw")
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
@@ -61,14 +61,14 @@ func TestDesktopV250SessionProxyBindingsDownloadProgressAndSetipVersionUpgradeHo
 		}
 	}
 
-	mock := testkit.NewMockSSHServer(t, testkit.MockSSHOptions{Password: "pw-250"})
+	mock := testkit.NewMockSSHServer(t, testkit.MockSSHOptions{Password: "pw-proxy"})
 	srv, err := app.SaveServer(models.ServerSaveRequest{
 		Name:     "Proxy-Node",
 		Host:     mock.Host,
 		Port:     mock.Port,
 		Username: "root",
 		AuthType: models.AuthPassword,
-		Password: "pw-250",
+		Password: "pw-proxy",
 	})
 	if err != nil {
 		t.Fatalf("SaveServer failed: %v", err)
@@ -152,16 +152,16 @@ func TestDesktopV250SessionProxyBindingsDownloadProgressAndSetipVersionUpgradeHo
 	dlRes, err := app.SessionProxyDownload(models.ProxyDownloadRequest{
 		SessionID:         sess.SessionID,
 		URL:               fileSrv.URL + "/install.sh",
-		DestPath:          "/tmp_v250/install.sh",
+		DestPath:          "/tmp_proxy/install.sh",
 		ExecuteInTerminal: false,
 	})
 	if err != nil {
 		t.Fatalf("SessionProxyDownload failed: %v", err)
 	}
-	if dlRes.SavedPath != "/tmp_v250/install.sh" || dlRes.BytesWritten != 24 || dlRes.Executed {
+	if dlRes.SavedPath != "/tmp_proxy/install.sh" || dlRes.BytesWritten != 24 || dlRes.Executed {
 		t.Fatalf("unexpected SessionProxyDownload result: %+v", dlRes)
 	}
-	readBack, err := app.SFTPReadTextFile(sess.SessionID, "/tmp_v250/install.sh")
+	readBack, err := app.SFTPReadTextFile(sess.SessionID, "/tmp_proxy/install.sh")
 	if err != nil || !strings.Contains(readBack.Content, "hello250") {
 		t.Fatalf("expected downloaded script on server, got %+v err=%v", readBack, err)
 	}
@@ -193,8 +193,8 @@ func TestDesktopV250SessionProxyBindingsDownloadProgressAndSetipVersionUpgradeHo
 		t.Fatalf("SessionProxySetEnabled(false) failed: st=%+v err=%v", stOff, err)
 	}
 
-	// 6. Locked-vault gating for all 4 v2.5.0 Wails bindings
-	if err := store.SetPassword("", "v250-lock"); err != nil {
+	// 6. Locked-vault gating for all 4 session proxy Wails bindings
+	if err := store.SetPassword("", "proxy-lock"); err != nil {
 		t.Fatal(err)
 	}
 	if err := app.LockVault(); err != nil {

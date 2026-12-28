@@ -517,7 +517,7 @@ func TestBuildProxySystemUpdateCommandSudoSafeAndMultiDistro(t *testing.T) {
 func TestSessionRemoteProxyLifecycleSSHReverseStdioFallbackAndStreamingDownload(t *testing.T) {
 	// Target HTTP server hosting a GitHub-like install script and a binary file
 	scriptBody := "#!/usr/bin/env bash\necho 'hello from github script via proxy'\n"
-	binBody := bytes.Repeat([]byte("1001SSH-V250-DATA-"), 4096) // ~86 KiB (multiple 32KB chunks)
+	binBody := bytes.Repeat([]byte("1001SSH-PROXY-DATA-"), 4096) // ~86 KiB (multiple 32KB chunks)
 
 	originSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -540,7 +540,7 @@ func TestSessionRemoteProxyLifecycleSSHReverseStdioFallbackAndStreamingDownload(
 
 	// 1. Test SSH reverse port forwarding ("ssh-reverse") + env injection + HTTP request through remote port + Disconnect cleanup!
 	sshCli := startReverseForwardTestSSHServer(t, true, false)
-	sink := &v221EventSink{}
+	sink := &testEventSink{}
 	mgr := NewManager(nil, sink)
 	mgr.SetAllowLoopbackProxyTargetForTest(true)
 

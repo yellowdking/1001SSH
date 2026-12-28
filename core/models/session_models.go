@@ -116,3 +116,22 @@ type CompletionItem struct {
 	InsertText  string `json:"insertText"`
 	Score       int    `json:"score"`
 }
+
+type ContainerHint struct {
+	Name  string `json:"name"`
+	State string `json:"state,omitempty"`
+	Image string `json:"image,omitempty"`
+}
+
+type SessionAutocompleteEnv struct {
+	PathBins        []string        `json:"pathBins,omitempty"`
+	Containers      []ContainerHint `json:"containers,omitempty"`
+	Images          []string        `json:"images,omitempty"`
+	Services        []string        `json:"services,omitempty"`
+	TmuxSessions    []string        `json:"tmuxSessions,omitempty"`
+	ListenPorts     []string        `json:"listenPorts,omitempty"`
+	Processes       []string        `json:"processes,omitempty"`
+	EnvVars         []string        `json:"envVars,omitempty"`
+	ComposeServices []string        `json:"composeServices,omitempty"`
+	GitBranches     []string        `json:"gitBranches,omitempty"`
+}

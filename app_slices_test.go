@@ -17,7 +17,7 @@ import (
 	"github.com/yellowdking/1001SSH/core/vault"
 )
 
-// Compile-time verification of all v2.2.0 Wails App bindings.
+// Compile-time verification of Wails App slice bindings.
 var (
 	_ func(*App, string) ([]models.TunnelView, error)                                   = (*App).ListTunnels
 	_ func(*App, models.TunnelRule) (models.TunnelView, error)                          = (*App).SaveTunnel
@@ -91,7 +91,7 @@ func pickFreeLocalPort(t *testing.T) int {
 	return ln.Addr().(*net.TCPAddr).Port
 }
 
-func TestAppV220SlicesEndToEnd(t *testing.T) {
+func TestAppSlicesEndToEnd(t *testing.T) {
 	app, store, sink := newTestAppWithEvents(t)
 	khPath := filepath.Join(testAppTempDir(t), "known_hosts")
 	app.sshMgr.SetKnownHostsPath(khPath)

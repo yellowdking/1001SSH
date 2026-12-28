@@ -13,7 +13,7 @@ import (
 	"github.com/yellowdking/1001SSH/core/setip"
 )
 
-func TestV250RPCsEventEnvelopesAndSetipScriptUpgradeConnectHook(t *testing.T) {
+func TestSessionProxyRPCsEventEnvelopesAndSetipScriptUpgradeConnectHook(t *testing.T) {
 	dataDir := filepath.Join(testTempDir(t), "AppSupport")
 	tempDir := filepath.Join(testTempDir(t), "tmp")
 	eng := NewEngine()
@@ -121,7 +121,7 @@ func TestV250RPCsEventEnvelopesAndSetipScriptUpgradeConnectHook(t *testing.T) {
 		t.Fatalf("unexpected proxy:download-progress (100%%) envelope: %+v", batch[2])
 	}
 
-	// 3. Verify onSessionConnectedHook flags NeedsScriptUpgrade=true & NeedsListRefresh=true when server LastPushedScriptVersion ("2.1.2") < 3.0.1,
+	// 3. Verify onSessionConnectedHook flags NeedsScriptUpgrade=true & NeedsListRefresh=true when server LastPushedScriptVersion ("2.1.2") < latest,
 	// EVEN when LastPushedListAt >= LocalListAt!
 	cacheDir := eng.setipCacheDir()
 	binDir := filepath.Join(cacheDir, "bin")
@@ -191,7 +191,7 @@ func TestV250RPCsEventEnvelopesAndSetipScriptUpgradeConnectHook(t *testing.T) {
 		t.Fatalf("expected up-to-date NeedsScriptUpgrade=false & NeedsListRefresh=false, got %+v", sp2)
 	}
 
-	// 4. Locked-vault rejection across all v2.5.0 RPCs
+	// 4. Locked-vault rejection across all session proxy RPCs
 	_ = callRPC[bool](t, eng, "lockVault", `{}`)
 	_ = eng.WaitEvents(0, 16)
 	for _, tc := range []struct {

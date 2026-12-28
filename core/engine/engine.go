@@ -743,7 +743,7 @@ func (e *Engine) CallJSON(method, payloadJSON string) (out string) {
 	dispatchers := []func(string, string) (any, bool, error){
 		e.dispatchVaultRPC, e.dispatchSnapshotsRPC, e.dispatchHostsRPC, e.dispatchKeysRPC,
 		e.dispatchTerminalRPC, e.dispatchTunnelsRPC, e.dispatchOpsRPC, e.dispatchBatchRPC,
-		e.dispatchToolsRPC, e.dispatchSyncRPC, e.dispatchWebDAVRPC, e.dispatchV230RPC, e.dispatchV250RPC, e.dispatchDiagRPC,
+		e.dispatchToolsRPC, e.dispatchSyncRPC, e.dispatchWebDAVRPC, e.dispatchProxyRPC, e.dispatchSetipRPC, e.dispatchDockerRPC, e.dispatchDiagRPC,
 	}
 	var data any
 	var handled bool

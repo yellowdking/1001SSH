@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/testkit"
 	"github.com/yellowdking/1001SSH/core/vault"
 )
 
@@ -274,4 +276,173 @@ func TestRunShortcutDeadSessionDoesNotIncrementUseAndLockedAutocompleteEmpty(t *
 		t.Fatalf("expected empty completions while locked, got %d err=%v", len(items), err)
 	}
 	_ = filepath.Clean(vPath)
+}
+
+func TestSuggestCommandsForSessionContainerNamesAndDirWait(t *testing.T) {
+	app, _ := newTestAppWithVault(t)
+	khPath := filepath.Join(testAppTempDir(t), "known_hosts")
+	app.sshMgr.SetKnownHostsPath(khPath)
+
+	mock := testkit.NewMockSSHServer(t, testkit.MockSSHOptions{Password: "pw"})
+	srv, err := app.SaveServer(models.ServerSaveRequest{
+		Name:     "AC-Node",
+		Host:     mock.Host,
+		Port:     mock.Port,
+		Username: "root",
+		AuthType: models.AuthPassword,
+		Password: "pw",
+	})
+	if err != nil {
+		t.Fatalf("SaveServer failed: %v", err)
+	}
+	sess, err := app.ConnectServer(srv.ID, 120, 32)
+	if err != nil {
+		t.Fatalf("ConnectServer failed: %v", err)
+	}
+	defer app.DisconnectSession(sess.SessionID)
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, lErr := app.SFTPList(sess.SessionID, "/"); lErr == nil {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+
+	if err := app.SFTPMkdir(sess.SessionID, "/ac_warm_dir"); err != nil {
+		t.Fatalf("SFTPMkdir failed: %v", err)
+	}
+
+	// SuggestCommandsForSession must wait up to 180ms for cold directory warmup on path completion.
+	dirItems, err := app.SuggestCommandsForSession("cd /ac_wa", srv.ID, sess.SessionID)
+	if err != nil {
+		t.Fatalf("SuggestCommandsForSession path failed: %v", err)
+	}
+	foundDir := false
+	for _, it := range dirItems {
+		if it.Source == "dir" && it.Command == "ac_warm_dir/" {
+			foundDir = true
+			break
+		}
+	}
+	if !foundDir {
+		t.Fatalf("expected ac_warm_dir/ in path suggestions, got %+v", dirItems)
+	}
+
+	// OpsInspect populates live cached container names, which SuggestCommandsForSession must forward!
+	if _, err := app.OpsInspect(sess.SessionID, "docker"); err == nil {
+		names := app.sshMgr.PeekCachedContainerNames(sess.SessionID)
+		if len(names) > 0 {
+			cItems, cErr := app.SuggestCommandsForSession("docker logs ", srv.ID, sess.SessionID)
+			if cErr != nil {
+				t.Fatalf("SuggestCommandsForSession docker logs failed: %v", cErr)
+			}
+			want := names[0]
+			foundContainer := false
+			for _, it := range cItems {
+				if it.Command == want {
+					foundContainer = true
+					break
+				}
+			}
+			if !foundContainer {
+				t.Fatalf("expected container %q in docker logs suggestions, got %+v", want, cItems)
+			}
+		}
+	}
+}
+
+func TestDesktopSuggestCommandsLimit8DiversityShortcutsAndServerHosts(t *testing.T) {
+	app, store := newTestAppWithVault(t)
+
+	srv1, err := app.SaveServer(models.ServerSaveRequest{
+		Name:     "edge-hk-01",
+		Host:     "203.0.113.10",
+		Port:     22,
+		Username: "root",
+		AuthType: models.AuthPassword,
+		Password: "pw",
+	})
+	if err != nil {
+		t.Fatalf("SaveServer 1 failed: %v", err)
+	}
+	if _, err := app.SaveServer(models.ServerSaveRequest{
+		Name:     "Prod With Spaces",
+		Host:     "198.51.100.88",
+		Port:     22,
+		Username: "root",
+		AuthType: models.AuthPassword,
+		Password: "pw",
+	}); err != nil {
+		t.Fatalf("SaveServer 2 failed: %v", err)
+	}
+
+	if _, err := app.SaveShortcut(models.CommandShortcut{
+		Name:        "DockerPruneAll",
+		Command:     "dcleanup --all --volumes",
+		Description: "清理容器镜像",
+		Pinned:      true,
+	}); err != nil {
+		t.Fatalf("SaveShortcut failed: %v", err)
+	}
+
+	scItems, err := app.SuggestCommandsForSession("dclean", "", "")
+	if err != nil {
+		t.Fatalf("SuggestCommandsForSession('dclean') failed: %v", err)
+	}
+	foundShortcut := false
+	for _, it := range scItems {
+		if it.Source == "shortcut" && strings.Contains(it.Command, "dcleanup --all --volumes") {
+			foundShortcut = true
+			break
+		}
+	}
+	if !foundShortcut {
+		t.Fatalf("expected user shortcut in SuggestCommandsForSession('dclean'), got %+v", scItems)
+	}
+
+	for i := 0; i < 10; i++ {
+		cmd := fmt.Sprintf("docker custom-hist-cmd-%02d --flag", i)
+		for rep := 0; rep < 3; rep++ {
+			if _, rErr := store.RecordCommand(srv1.ID, srv1.Name, "sess-1", cmd); rErr != nil {
+				t.Fatal(rErr)
+			}
+		}
+	}
+
+	dockerItems, err := app.SuggestCommandsForSession("docker ", srv1.ID, "")
+	if err != nil {
+		t.Fatalf("SuggestCommandsForSession('docker ') failed: %v", err)
+	}
+	if len(dockerItems) != 8 {
+		t.Fatalf("expected Limit=8 suggestions for 'docker ', got %d: %+v", len(dockerItems), dockerItems)
+	}
+	histCount, smartCount := 0, 0
+	for _, it := range dockerItems {
+		if it.Source == "history" || it.Source == "history_local" {
+			histCount++
+		} else {
+			smartCount++
+		}
+	}
+	if histCount > 2 || smartCount < 6 {
+		t.Fatalf("expected diversity guard (hist<=2, smart>=6 out of 8), got hist=%d smart=%d", histCount, smartCount)
+	}
+
+	pingItems, err := app.SuggestCommandsForSession("ping edge-", "", "")
+	if err != nil {
+		t.Fatalf("SuggestCommandsForSession('ping edge-') failed: %v", err)
+	}
+	foundEdgeName := false
+	for _, it := range pingItems {
+		if strings.Contains(it.InsertText, "edge-hk-01") {
+			foundEdgeName = true
+		}
+		if strings.Contains(it.InsertText, "Prod With Spaces") {
+			t.Fatalf("unexpected spaced server name in ServerHosts completion: %+v", it)
+		}
+	}
+	if !foundEdgeName {
+		t.Fatalf("expected space-free server name 'edge-hk-01' in ping completion, got %+v", pingItems)
+	}
 }

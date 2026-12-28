@@ -56,7 +56,7 @@ func TestMixedProxyPlainHTTPForwardConnectAndSOCKS5h(t *testing.T) {
 		case "/pkg.deb":
 			w.Header().Set("Content-Type", "application/octet-stream")
 			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte("debian-binary-payload-v250"))
+			_, _ = w.Write([]byte("debian-binary-payload"))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -124,7 +124,7 @@ func TestMixedProxyPlainHTTPForwardConnectAndSOCKS5h(t *testing.T) {
 	}
 	debBody, _ := io.ReadAll(debResp.Body)
 	_ = debResp.Body.Close()
-	if string(debBody) != "debian-binary-payload-v250" {
+	if string(debBody) != "debian-binary-payload" {
 		t.Fatalf("unexpected plain HTTP body %q", string(debBody))
 	}
 
@@ -158,7 +158,7 @@ func TestMixedProxyPlainHTTPForwardConnectAndSOCKS5h(t *testing.T) {
 	}
 	socksBody, _ := io.ReadAll(socksResp.Body)
 	_ = socksResp.Body.Close()
-	if string(socksBody) != "debian-binary-payload-v250" {
+	if string(socksBody) != "debian-binary-payload" {
 		t.Fatalf("unexpected SOCKS5h body %q", string(socksBody))
 	}
 

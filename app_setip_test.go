@@ -15,121 +15,26 @@ import (
 	"github.com/yellowdking/1001SSH/core/setip"
 )
 
-// Compile-time verification of all v2.3.0 Wails App bindings.
+// Compile-time verification of Wails App proxy, setip, and docker bindings.
 var (
-	_ func(*App, models.ProxyConfig) (models.ProxyTestResult, error)               = (*App).TestAppProxy
-	_ func(*App) (models.SetipListCacheStatus, error)                              = (*App).SetipGetCacheStatus
-	_ func(*App) (models.SetipListCacheStatus, error)                              = (*App).SetipRefreshLists
-	_ func(*App, models.SetipComboPreset) (models.SetipComboPreset, error)         = (*App).SetipSaveCombo
-	_ func(*App, string) error                                                     = (*App).SetipDeleteCombo
-	_ func(*App, string) (models.SetipServerConfig, error)                         = (*App).SetipGetServerConfig
-	_ func(*App, models.SetipServerConfig) (models.SetipServerConfig, error)       = (*App).SetipSaveServerConfig
-	_ func(*App, string, string) (models.SetipInspectResult, error)                = (*App).SetipInspect
+	_ func(*App, models.ProxyConfig) (models.ProxyTestResult, error)                 = (*App).TestAppProxy
+	_ func(*App) (models.SetipListCacheStatus, error)                                = (*App).SetipGetCacheStatus
+	_ func(*App) (models.SetipListCacheStatus, error)                                = (*App).SetipRefreshLists
+	_ func(*App, models.SetipComboPreset) (models.SetipComboPreset, error)           = (*App).SetipSaveCombo
+	_ func(*App, string) error                                                       = (*App).SetipDeleteCombo
+	_ func(*App, string) (models.SetipServerConfig, error)                           = (*App).SetipGetServerConfig
+	_ func(*App, models.SetipServerConfig) (models.SetipServerConfig, error)         = (*App).SetipSaveServerConfig
+	_ func(*App, string, string) (models.SetipInspectResult, error)                  = (*App).SetipInspect
 	_ func(*App, string, models.SetipServerConfig) (models.SetipServerConfig, error) = (*App).SetipApply
-	_ func(*App, string, string) (models.SetipServerConfig, error)                 = (*App).SetipPushLists
-	_ func(*App, string, bool) error                                               = (*App).SetipTogglePause
-	_ func(*App, string, string) (models.ComposeUpdatePrompt, error)               = (*App).ComposeCheckDir
-	_ func(*App, string, string, string, []string) error                           = (*App).ComposeRunUpdate
-	_ func(*App, string, string) error                                             = (*App).DockerProxyPullImage
-	_ func(*App, string, string) error                                             = (*App).DockerDirectPullImage
+	_ func(*App, string, string) (models.SetipServerConfig, error)                   = (*App).SetipPushLists
+	_ func(*App, string, bool) error                                                 = (*App).SetipTogglePause
+	_ func(*App, string, string) (models.ComposeUpdatePrompt, error)                 = (*App).ComposeCheckDir
+	_ func(*App, string, string, string, []string) error                             = (*App).ComposeRunUpdate
+	_ func(*App, string, string) error                                               = (*App).DockerProxyPullImage
+	_ func(*App, string, string) error                                               = (*App).DockerDirectPullImage
 )
 
-func TestDesktopV230SuggestCommandsLimit8DiversityShortcutsAndServerHosts(t *testing.T) {
-	app, store := newTestAppWithVault(t)
-
-	srv1, err := app.SaveServer(models.ServerSaveRequest{
-		Name:     "edge-hk-01",
-		Host:     "203.0.113.10",
-		Port:     22,
-		Username: "root",
-		AuthType: models.AuthPassword,
-		Password: "pw",
-	})
-	if err != nil {
-		t.Fatalf("SaveServer 1 failed: %v", err)
-	}
-	if _, err := app.SaveServer(models.ServerSaveRequest{
-		Name:     "Prod With Spaces",
-		Host:     "198.51.100.88",
-		Port:     22,
-		Username: "root",
-		AuthType: models.AuthPassword,
-		Password: "pw",
-	}); err != nil {
-		t.Fatalf("SaveServer 2 failed: %v", err)
-	}
-
-	if _, err := app.SaveShortcut(models.CommandShortcut{
-		Name:        "DockerPruneAll",
-		Command:     "dcleanup --all --volumes",
-		Description: "清理容器镜像",
-		Pinned:      true,
-	}); err != nil {
-		t.Fatalf("SaveShortcut failed: %v", err)
-	}
-
-	scItems, err := app.SuggestCommandsForSession("dclean", "", "")
-	if err != nil {
-		t.Fatalf("SuggestCommandsForSession('dclean') failed: %v", err)
-	}
-	foundShortcut := false
-	for _, it := range scItems {
-		if it.Source == "shortcut" && strings.Contains(it.Command, "dcleanup --all --volumes") {
-			foundShortcut = true
-			break
-		}
-	}
-	if !foundShortcut {
-		t.Fatalf("expected user shortcut in SuggestCommandsForSession('dclean'), got %+v", scItems)
-	}
-
-	for i := 0; i < 10; i++ {
-		cmd := fmt.Sprintf("docker custom-hist-cmd-%02d --flag", i)
-		for rep := 0; rep < 3; rep++ {
-			if _, rErr := store.RecordCommand(srv1.ID, srv1.Name, "sess-1", cmd); rErr != nil {
-				t.Fatal(rErr)
-			}
-		}
-	}
-
-	dockerItems, err := app.SuggestCommandsForSession("docker ", srv1.ID, "")
-	if err != nil {
-		t.Fatalf("SuggestCommandsForSession('docker ') failed: %v", err)
-	}
-	if len(dockerItems) != 8 {
-		t.Fatalf("expected Limit=8 suggestions for 'docker ', got %d: %+v", len(dockerItems), dockerItems)
-	}
-	histCount, smartCount := 0, 0
-	for _, it := range dockerItems {
-		if it.Source == "history" || it.Source == "history_local" {
-			histCount++
-		} else {
-			smartCount++
-		}
-	}
-	if histCount > 2 || smartCount < 6 {
-		t.Fatalf("expected diversity guard (hist<=2, smart>=6 out of 8), got hist=%d smart=%d", histCount, smartCount)
-	}
-
-	pingItems, err := app.SuggestCommandsForSession("ping edge-", "", "")
-	if err != nil {
-		t.Fatalf("SuggestCommandsForSession('ping edge-') failed: %v", err)
-	}
-	foundEdgeName := false
-	for _, it := range pingItems {
-		if strings.Contains(it.InsertText, "edge-hk-01") {
-			foundEdgeName = true
-		}
-		if strings.Contains(it.InsertText, "Prod With Spaces") {
-			t.Fatalf("unexpected spaced server name in ServerHosts completion: %+v", it)
-		}
-	}
-	if !foundEdgeName {
-		t.Fatalf("expected space-free server name 'edge-hk-01' in ping completion, got %+v", pingItems)
-	}
-}
-
-func TestDesktopV230AppProxySetipCombosLifecycleHooksAndLockGating(t *testing.T) {
+func TestDesktopAppProxySetipCombosLifecycleHooksAndLockGating(t *testing.T) {
 	app, store, sink := newTestAppWithEvents(t)
 	cacheDir := filepath.Join(testAppTempDir(t), "setip-cache")
 	app.mu.Lock()
@@ -314,7 +219,7 @@ func TestDesktopV230AppProxySetipCombosLifecycleHooksAndLockGating(t *testing.T)
 		t.Fatal("expected tryAcquireComposeThrottle after clearComposeThrottle to succeed")
 	}
 
-	// 4. Locked-vault gating for all 14 v2.3.0 Wails methods
+	// 4. Locked-vault gating for all proxy, setip, and docker Wails methods
 	if err := store.SetPassword("", "lock-pw"); err != nil {
 		t.Fatal(err)
 	}

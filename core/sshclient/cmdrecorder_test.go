@@ -2,6 +2,7 @@ package sshclient
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -311,4 +312,24 @@ func TestCommandRecorderTmuxScreenMultiplexerVsInnerTUIEditor(t *testing.T) {
 			t.Fatalf("got %#v, want %#v", recorded, want)
 		}
 	})
+}
+
+func TestOSC7ParsingAndAuthoritativeSessionCWD(t *testing.T) {
+	var got []string
+	rec := NewCommandRecorder(nil)
+	rec.SetOSC7Handler(func(cwd string) {
+		got = append(got, cwd)
+	})
+
+	// BEL-terminated file://hostname/path, ST-terminated percent-encoded path, bare 7;/path, UTF-8 path, and oversized >2048 OSC
+	rec.FeedOutput([]byte("\x1b]7;file://prod-node-01/var/log/nginx\x07"))
+	rec.FeedOutput([]byte("\x1b]7;file:///Users/me/My%20Project/build/../dist\x1b\\"))
+	rec.FeedOutput([]byte("\x1b]7;/srv/%E4%B8%AD%E6%96%87/app\x07"))
+	rec.FeedOutput([]byte("\x1b]52;c;" + strings.Repeat("A", 2500) + "\x07"))
+	rec.FeedOutput([]byte("\x1b]7;file://host/opt/ok\x07"))
+
+	want := []string{"/var/log/nginx", "/Users/me/My Project/dist", "/srv/中文/app", "/opt/ok"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("OSC 7 parsed paths = %#v, want %#v", got, want)
+	}
 }

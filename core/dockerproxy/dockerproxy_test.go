@@ -173,7 +173,7 @@ func sha256Digest(b []byte) string {
 func startMockOCIV2RegistryWithBearerAuth(t *testing.T) mockOCIRegistryArtifacts {
 	t.Helper()
 
-	layer0Tar := makeInnerTarBytes(t, "app/bin/server", "binary-v230-arm64")
+	layer0Tar := makeInnerTarBytes(t, "app/bin/server", "binary-arm64")
 	layer1Tar := makeInnerTarBytes(t, "etc/app.conf", "mode=prod\n")
 	layer0Gz := gzipCompressBytes(t, layer0Tar)
 	layer1Gz := gzipCompressBytes(t, layer1Tar)

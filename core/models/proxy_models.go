@@ -1,5 +1,11 @@
 package models
 
+type ProxyTestResult struct {
+	OK        bool   `json:"ok"`
+	LatencyMs int64  `json:"latencyMs"`
+	Message   string `json:"message"`
+}
+
 type RemoteProxyStatus struct {
 	SessionID        string `json:"sessionId"`
 	Enabled          bool   `json:"enabled"`

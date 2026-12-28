@@ -317,7 +317,7 @@ func TestPathQualifiedCommandsAndHistoryASCIIFoldFastPath(t *testing.T) {
 	}
 }
 
-func TestV222CompoundL1TildePathTriggersCompleteAlphabetContextAndContainers(t *testing.T) {
+func TestCompoundL1TildePathTriggersCompleteAlphabetContextAndContainers(t *testing.T) {
 	// 1. 2+ char compound root + top L1 predictions (sy, do, gi, ku, tm, uf, ap, ng, pm, jo)
 	compoundCases := []struct {
 		query    string

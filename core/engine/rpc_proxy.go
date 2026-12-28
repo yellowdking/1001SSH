@@ -1,9 +1,12 @@
 package engine
 
 import (
+	"context"
 	"strings"
+	"time"
 
 	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/netproxy"
 	"github.com/yellowdking/1001SSH/core/vault"
 )
 
@@ -25,8 +28,24 @@ func isSettingsAppProxyActive(store *vault.Store) bool {
 	return settings.AppProxyEnabled && strings.TrimSpace(eff.Host) != "" && eff.Port > 0 && eff.Type != models.ProxyNone
 }
 
-func (e *Engine) dispatchV250RPC(method, payloadJSON string) (any, bool, error) {
+func (e *Engine) dispatchProxyRPC(method, payloadJSON string) (any, bool, error) {
 	switch method {
+	case "testAppProxy":
+		store, err := e.unlockedStore()
+		if err != nil {
+			return nil, true, err
+		}
+		var cfg models.ProxyConfig
+		if err := decodePayload(payloadJSON, &cfg); err != nil {
+			return nil, true, err
+		}
+		if strings.TrimSpace(cfg.Host) == "" {
+			cfg = store.GetSettings().EffectiveAppProxy()
+		}
+		ctx, cancel := context.WithTimeout(e.bgContext(), 12*time.Second)
+		defer cancel()
+		return netproxy.TestConnectivity(ctx, cfg, ""), true, nil
+
 	case "sessionProxyGetStatus":
 		store, sshMgr, err := e.unlockedDeps()
 		if err != nil {

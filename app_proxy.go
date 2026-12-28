@@ -1,9 +1,12 @@
 package main
 
 import (
+	"context"
 	"strings"
+	"time"
 
 	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/netproxy"
 	"github.com/yellowdking/1001SSH/core/vault"
 )
 
@@ -23,6 +26,19 @@ func isSettingsAppProxyActive(store *vault.Store) bool {
 	settings := store.GetSettings()
 	eff := settings.EffectiveAppProxy()
 	return settings.AppProxyEnabled && strings.TrimSpace(eff.Host) != "" && eff.Port > 0 && eff.Type != models.ProxyNone
+}
+
+func (a *App) TestAppProxy(cfg models.ProxyConfig) (models.ProxyTestResult, error) {
+	store, _, _, err := a.unlockedDeps()
+	if err != nil {
+		return models.ProxyTestResult{}, err
+	}
+	if strings.TrimSpace(cfg.Host) == "" {
+		cfg = store.GetSettings().EffectiveAppProxy()
+	}
+	ctx, cancel := context.WithTimeout(a.bgContext(), 12*time.Second)
+	defer cancel()
+	return netproxy.TestConnectivity(ctx, cfg, ""), nil
 }
 
 func (a *App) SessionProxyGetStatus(sessionID string) (models.RemoteProxyStatus, error) {

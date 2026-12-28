@@ -769,7 +769,7 @@ func TestFormatSyncErrorMinimalistCopyAndRedaction(t *testing.T) {
 			want: "同步传输中断，请重试",
 		},
 		{
-			err:  envelope.NewError("ERR_FUTURE_V060_WIRE", false, 500, "internal synctool-v1 protocol debug #k=SUPER_SECRET_KEY", nil),
+			err:  envelope.NewError("ERR_FUTURE_WIRE", false, 500, "internal synctool-v1 protocol debug #k=SUPER_SECRET_KEY", nil),
 			want: "同步操作失败",
 		},
 	}
@@ -785,7 +785,7 @@ func TestFormatSyncErrorMinimalistCopyAndRedaction(t *testing.T) {
 		}
 	}
 
-	allV050Codes := []string{
+	allSyncErrorCodes := []string{
 		envelope.ErrCodeBadRequest,
 		envelope.ErrCodeReplayDetected,
 		envelope.ErrCodeUnauthorizedToken,
@@ -822,7 +822,7 @@ func TestFormatSyncErrorMinimalistCopyAndRedaction(t *testing.T) {
 		envelope.ErrCodeStorageIO,
 		envelope.ErrCodeCancelled,
 	}
-	for _, code := range allV050Codes {
+	for _, code := range allSyncErrorCodes {
 		got := FormatSyncError(envelope.NewError(code, false, 0, "raw wire debug #k=SEC_KEY", nil)).Error()
 		if got == "" || got == "同步操作失败" || strings.Contains(got, "ERR_") || strings.Contains(got, "SEC_KEY") || strings.Contains(got, "raw wire") {
 			t.Fatalf("code %s was not mapped cleanly to minimalist Chinese copy: %q", code, got)

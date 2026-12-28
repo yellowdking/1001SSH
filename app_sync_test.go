@@ -11,6 +11,7 @@ import (
 
 	"github.com/yellowdking/1001SSH/core/models"
 	"github.com/yellowdking/1001SSH/core/sshkey"
+	"github.com/yellowdking/1001SSH/core/testkit"
 )
 
 func TestApplySyncReceiveCloneZeroAndKeepOnError(t *testing.T) {
@@ -259,5 +260,73 @@ func TestLockVaultCancelsShortcutsSyncSessionsAndGatesSessionRPCs(t *testing.T) 
 	keys, err := app.ListSSHKeys()
 	if err != nil || len(keys) != 1 || keys[0].Fingerprint != parsed.Fingerprint {
 		t.Fatalf("expected key restored after unlock, got %+v err=%v", keys, err)
+	}
+}
+
+func TestCloneSyncBundleTunnelsTombstonesAndReconcile(t *testing.T) {
+	app, store, _ := newTestAppWithEvents(t)
+	khPath := filepath.Join(testAppTempDir(t), "known_hosts")
+	app.sshMgr.SetKnownHostsPath(khPath)
+
+	mock := testkit.NewMockSSHServer(t, testkit.MockSSHOptions{Password: "pw"})
+	srv, err := app.SaveServer(models.ServerSaveRequest{
+		Name:     "Node-1",
+		Host:     mock.Host,
+		Port:     mock.Port,
+		Username: "root",
+		AuthType: models.AuthPassword,
+		Password: "pw",
+	})
+	if err != nil {
+		t.Fatalf("SaveServer failed: %v", err)
+	}
+	tun, err := app.SaveTunnel(models.TunnelRule{
+		ServerID:   srv.ID,
+		Name:       "Dyn-SOCKS",
+		Mode:       models.TunnelModeDynamic,
+		ListenPort: 0,
+	})
+	if err != nil {
+		t.Fatalf("SaveTunnel failed: %v", err)
+	}
+	if _, err := app.StartTunnel(tun.ID); err != nil {
+		t.Fatalf("StartTunnel failed: %v", err)
+	}
+
+	// Build a SyncBundle containing Tunnels + Tombstones (deleting tun.ID and adding tun-new)
+	bundle := models.SyncBundle{
+		SchemaVersion:  1,
+		SourcePlatform: "android",
+		SourceDevice:   "Pixel",
+		Servers: []models.ServerConfig{
+			{ID: srv.ID, Name: "Node-1", Host: mock.Host, Port: mock.Port, Username: "root", AuthType: models.AuthPassword, Password: "pw"},
+		},
+		Tunnels: []models.TunnelRule{
+			{ID: "tun-new", ServerID: srv.ID, Name: "New-Local", Mode: models.TunnelModeLocal, ListenPort: 0, TargetHost: "127.0.0.1", TargetPort: 8080},
+		},
+		Tombstones: map[string]string{
+			tun.ID: "2099-01-01T00:00:00Z",
+		},
+	}
+
+	preview := app.buildSyncPreview(bundle)
+	if preview.PreviewID == "" || preview.TunnelCount != 1 {
+		t.Fatalf("expected TunnelCount=1 in preview, got %+v", preview)
+	}
+
+	// ApplySyncReceive must preserve Tunnels & Tombstones and call ReconcileTunnels!
+	sum, err := app.ApplySyncReceive(preview.PreviewID, "merge")
+	if err != nil {
+		t.Fatalf("ApplySyncReceive failed: %v", err)
+	}
+	if sum.TunnelsAdded != 1 {
+		t.Fatalf("expected TunnelsAdded=1, got %+v", sum)
+	}
+	if len(store.ListTunnels("")) != 1 || store.ListTunnels("")[0].ID != "tun-new" {
+		t.Fatalf("expected old tunnel tombstoned and new tunnel imported, got %+v", store.ListTunnels(""))
+	}
+	views, err := app.ListTunnels("")
+	if err != nil || len(views) != 1 || views[0].ID != "tun-new" {
+		t.Fatalf("expected active deleted tunnel reconciled away, got %+v err=%v", views, err)
 	}
 }

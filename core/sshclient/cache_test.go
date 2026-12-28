@@ -353,3 +353,38 @@ func TestMigrateKnownHostPortPreservesWildcardsAndPrunesExactHashed(t *testing.T
 		t.Fatalf("expected stale exact/hashed newPort entries to be pruned, got:\n%s", after)
 	}
 }
+
+func TestSSHCacheClearResultRemovedTotalConsistency(t *testing.T) {
+	khPath := filepath.Join(t.TempDir(), "known_hosts")
+	content := "10.1.1.1 ssh-ed25519 AAAA1\n10.2.2.2 ssh-ed25519 AAAA2\n10.3.3.3 ssh-ed25519 AAAA3\n"
+	if err := os.WriteFile(khPath, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mgr := NewManager(nil, nil)
+	mgr.SetKnownHostsPath(khPath)
+	mgr.sessions["s1"] = &sessionState{
+		info:     models.SessionInfo{SessionID: "s1", Host: "10.1.1.1", Port: 22},
+		dirCache: map[string]dirCacheEntry{"/": {fetchedAt: time.Now()}, "/var": {fetchedAt: time.Now()}},
+	}
+	mgr.sessions["s2"] = &sessionState{
+		info:     models.SessionInfo{SessionID: "s2", Host: "10.2.2.2", Port: 22},
+		dirCache: map[string]dirCacheEntry{"/": {fetchedAt: time.Now()}},
+	}
+	mgr.sessions["s3"] = &sessionState{
+		info:     models.SessionInfo{SessionID: "s3", Host: "10.3.3.3", Port: 22},
+		dirCache: map[string]dirCacheEntry{"/": {fetchedAt: time.Now()}, "/etc": {fetchedAt: time.Now()}},
+	}
+
+	r1, err := mgr.ClearKnownHosts("10.1.1.1", 22)
+	if err != nil || r1.RemovedKnownHosts != 1 || r1.ClearedDirCaches != 2 || r1.Removed != 3 {
+		t.Fatalf("ClearKnownHosts inconsistent Removed: %+v err=%v", r1, err)
+	}
+	r2, err := mgr.DeleteKnownHost("10.2.2.2:22")
+	if err != nil || r2.RemovedKnownHosts != 1 || r2.ClearedDirCaches != 1 || r2.Removed != 2 {
+		t.Fatalf("DeleteKnownHost inconsistent Removed: %+v err=%v", r2, err)
+	}
+	r3, err := mgr.ClearSSHCache()
+	if err != nil || r3.RemovedKnownHosts != 1 || r3.ClearedDirCaches != 2 || r3.Removed != 3 {
+		t.Fatalf("ClearSSHCache inconsistent Removed: %+v err=%v", r3, err)
+	}
+}

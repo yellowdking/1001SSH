@@ -245,7 +245,7 @@ func TestProbeSessionEnvAsyncAndCWDContextProbe(t *testing.T) {
 				_, _ = io.WriteString(stdout, strings.Join([]string{
 					cwdMarkGitBranches,
 					"main",
-					"feat/v230-ac",
+					"feat/smart-ac",
 					"origin/HEAD",
 					"origin/main",
 					"origin/release-2.3",
@@ -314,7 +314,7 @@ func TestProbeSessionEnvAsyncAndCWDContextProbe(t *testing.T) {
 	if !reflect.DeepEqual(env2.ComposeServices, []string{"web-gateway", "api_worker", "redis-cache"}) {
 		t.Fatalf("ComposeServices = %#v", env2.ComposeServices)
 	}
-	if !reflect.DeepEqual(env2.GitBranches, []string{"main", "feat/v230-ac", "origin/main", "origin/release-2.3"}) {
+	if !reflect.DeepEqual(env2.GitBranches, []string{"main", "feat/smart-ac", "origin/main", "origin/release-2.3"}) {
 		t.Fatalf("GitBranches = %#v", env2.GitBranches)
 	}
 

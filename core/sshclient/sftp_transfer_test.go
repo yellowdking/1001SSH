@@ -2,6 +2,7 @@ package sshclient
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -9,11 +10,13 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/pkg/sftp"
 	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/vault"
 )
 
 type memRWNode struct {
@@ -630,5 +633,266 @@ func TestCancelSFTPTransferUploadDownloadAndPackedPreservesSession(t *testing.T)
 	defer sink.mu.Unlock()
 	if len(sink.canceled) != 3 {
 		t.Fatalf("expected 3 cancelled transfers, got %v", sink.canceled)
+	}
+}
+
+type dirListingFS struct {
+	*memRWFS
+}
+
+func (d *dirListingFS) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
+	if r.Method == "List" {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		clean := path.Clean(r.Filepath)
+		if _, ok := d.nodes[clean]; !ok {
+			return nil, os.ErrNotExist
+		}
+		var out fiList
+		for p, node := range d.nodes {
+			if p != clean && path.Dir(p) == clean {
+				out = append(out, node)
+			}
+		}
+		return out, nil
+	}
+	return d.memRWFS.Filelist(r)
+}
+
+func newInMemorySFTPClient(t *testing.T, fs *memRWFS) *sftp.Client {
+	t.Helper()
+	lfs := &dirListingFS{memRWFS: fs}
+	c2sR, c2sW := io.Pipe()
+	s2cR, s2cW := io.Pipe()
+	srv := sftp.NewRequestServer(rwPipe{c2sR, s2cW}, sftp.Handlers{
+		FileGet:  lfs,
+		FilePut:  lfs,
+		FileCmd:  lfs,
+		FileList: lfs,
+	})
+	go func() { _ = srv.Serve() }()
+	cli, err := sftp.NewClientPipe(
+		s2cR, c2sW,
+		sftp.UseConcurrentReads(true),
+		sftp.UseConcurrentWrites(true),
+		sftp.MaxConcurrentRequestsPerFile(sftpMaxConcurrentRequestsPerFile),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = c2sW.Close()
+		_ = srv.Close()
+		_ = s2cW.Close()
+		_ = cli.Close()
+		_ = c2sR.Close()
+		_ = s2cR.Close()
+	})
+	return cli
+}
+
+func TestCancelSFTPTransferByTransferIDAndSessionID(t *testing.T) {
+	mgr := NewManager(nil, nil)
+	var c1, c2, c3 atomic.Bool
+	mgr.registerTransfer("xfer-1", "sess-A", func() { c1.Store(true) })
+	mgr.registerPeerTransfer("xfer-2", "sess-A", "sess-B", func() { c2.Store(true) })
+	mgr.registerTransfer("xfer-3", "sess-C", func() { c3.Store(true) })
+
+	if !mgr.CancelSFTPTransfer("xfer-3") || !c3.Load() || c1.Load() || c2.Load() {
+		t.Fatal("exact transferId cancel failed")
+	}
+	mgr.unregisterTransfer("xfer-3")
+
+	// Cancel by dstSessionID
+	if !mgr.CancelSFTPTransfer("sess-B") || !c2.Load() || c1.Load() {
+		t.Fatal("dstSessionId cancel failed")
+	}
+	c2.Store(false)
+
+	// Cancel all transfers for sess-A
+	if !mgr.CancelSFTPTransfer("sess-A") || !c1.Load() || !c2.Load() {
+		t.Fatal("session-wide cancel failed")
+	}
+}
+
+type blockingReadFS struct {
+	*memRWFS
+	started chan struct{}
+	unblock chan struct{}
+	once    sync.Once
+}
+
+func (b *blockingReadFS) Fileread(r *sftp.Request) (io.ReaderAt, error) {
+	return &slowReaderAt{
+		data:    bytes.Repeat([]byte("X"), 512*1024),
+		started: b.started,
+		unblock: b.unblock,
+		once:    &b.once,
+	}, nil
+}
+
+type slowReaderAt struct {
+	data    []byte
+	started chan struct{}
+	unblock chan struct{}
+	once    *sync.Once
+}
+
+func (s *slowReaderAt) ReadAt(p []byte, off int64) (int, error) {
+	s.once.Do(func() { close(s.started) })
+	if off > 0 {
+		select {
+		case <-s.unblock:
+		case <-time.After(3 * time.Second):
+		}
+	}
+	if off >= int64(len(s.data)) {
+		return 0, io.EOF
+	}
+	n := copy(p, s.data[off:])
+	return n, nil
+}
+
+func TestPeerSFTPAtomicTempCleanupOnCancelAndPeerDoneEvent(t *testing.T) {
+	vp := filepath.Join(t.TempDir(), "vault.gsv")
+	st, err := vault.Open(vp, testNoopProtector{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	srcFS := &memRWFS{
+		nodes: map[string]*memRWNode{
+			"/":         {name: "/", mode: os.ModeDir | 0o755},
+			"/data.bin": {name: "data.bin", mode: 0o640, data: bytes.Repeat([]byte("PEER-PIPE-"), 8192)},
+		},
+	}
+	dstFS := &memRWFS{
+		nodes: map[string]*memRWNode{
+			"/":    {name: "/", mode: os.ModeDir | 0o755},
+			"/dst": {name: "dst", mode: os.ModeDir | 0o755},
+		},
+	}
+	srcSC := newInMemorySFTPClient(t, srcFS)
+	dstSC := newInMemorySFTPClient(t, dstFS)
+
+	sink := &testEventSink{}
+	mgr := NewManager(st, sink)
+	mgr.sessions["src-1"] = &sessionState{
+		info:       models.SessionInfo{SessionID: "src-1", ServerID: "srv-1", Host: "10.0.0.1", Port: 22, Username: "root"},
+		sftpClient: srcSC,
+		stopCh:     make(chan struct{}),
+		dirCache:   make(map[string]dirCacheEntry),
+	}
+	mgr.sessions["dst-2"] = &sessionState{
+		info:       models.SessionInfo{SessionID: "dst-2", ServerID: "srv-2", Host: "10.0.0.2", Port: 22, Username: "root"},
+		sftpClient: dstSC,
+		stopCh:     make(chan struct{}),
+		dirCache:   map[string]dirCacheEntry{"/dst": {fetchedAt: time.Now()}},
+	}
+
+	res, err := mgr.SFTPTransferBetweenServers(context.Background(), models.SFTPPeerTransferRequest{
+		SrcSessionID: "src-1",
+		SrcPaths:     []string{"/data.bin"},
+		DstSessionID: "dst-2",
+		DstDir:       "/dst",
+	})
+	if err != nil || res.FilesTransferred != 1 || res.BytesTransferred != int64(len(srcFS.nodes["/data.bin"].data)) {
+		t.Fatalf("peer transfer failed: res=%+v err=%v", res, err)
+	}
+	dstFS.mu.Lock()
+	gotNode := dstFS.nodes["/dst/data.bin"]
+	for k := range dstFS.nodes {
+		if strings.Contains(k, ".gssh-tmp-") {
+			dstFS.mu.Unlock()
+			t.Fatalf("leftover temp file on destination: %s", k)
+		}
+	}
+	dstFS.mu.Unlock()
+	if gotNode == nil || !bytes.Equal(gotNode.data, srcFS.nodes["/data.bin"].data) {
+		t.Fatal("destination file payload mismatch")
+	}
+	if sink.count("sftp:peer-done") != 1 {
+		t.Fatalf("expected sftp:peer-done event, count=%d", sink.count("sftp:peer-done"))
+	}
+
+	// Verify mid-stream CancelSFTPTransfer(sessionId) removes .gssh-tmp-* on destination!
+	started := make(chan struct{})
+	unblock := make(chan struct{})
+	var closeUnblockOnce sync.Once
+	releaseUnblock := func() {
+		closeUnblockOnce.Do(func() {
+			close(unblock)
+		})
+	}
+	defer releaseUnblock()
+	slowSrc := &blockingReadFS{
+		memRWFS: &memRWFS{
+			nodes: map[string]*memRWNode{
+				"/":         {name: "/", mode: os.ModeDir | 0o755},
+				"/huge.bin": {name: "huge.bin", mode: 0o644, data: bytes.Repeat([]byte("Z"), 512*1024)},
+			},
+		},
+		started: started,
+		unblock: unblock,
+	}
+	c2sR, c2sW := io.Pipe()
+	s2cR, s2cW := io.Pipe()
+	slowSrv := sftp.NewRequestServer(rwPipe{c2sR, s2cW}, sftp.Handlers{
+		FileGet:  slowSrc,
+		FilePut:  slowSrc.memRWFS,
+		FileCmd:  slowSrc.memRWFS,
+		FileList: slowSrc.memRWFS,
+	})
+	go func() { _ = slowSrv.Serve() }()
+	slowCli, err := sftp.NewClientPipe(s2cR, c2sW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		releaseUnblock()
+		_ = c2sW.Close()
+		_ = slowSrv.Close()
+		_ = s2cW.Close()
+		_ = slowCli.Close()
+		_ = c2sR.Close()
+		_ = s2cR.Close()
+	}()
+	mgr.sessions["src-slow"] = &sessionState{
+		info:       models.SessionInfo{SessionID: "src-slow", ServerID: "srv-slow", Host: "10.0.0.9", Port: 22, Username: "root"},
+		sftpClient: slowCli,
+		stopCh:     make(chan struct{}),
+		dirCache:   make(map[string]dirCacheEntry),
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		_, pErr := mgr.SFTPTransferBetweenServers(context.Background(), models.SFTPPeerTransferRequest{
+			SrcSessionID: "src-slow",
+			SrcPaths:     []string{"/huge.bin"},
+			DstSessionID: "dst-2",
+			DstDir:       "/dst",
+		})
+		errCh <- pErr
+	}()
+
+	<-started
+	if !mgr.CancelSFTPTransfer("src-slow") {
+		t.Fatal("expected CancelSFTPTransfer(src-slow) to return true")
+	}
+	cancelErr := <-errCh
+	releaseUnblock()
+	if !errors.Is(cancelErr, errTransferCanceled) {
+		t.Fatalf("expected errTransferCanceled, got %v", cancelErr)
+	}
+	dstFS.mu.Lock()
+	defer dstFS.mu.Unlock()
+	if _, exists := dstFS.nodes["/dst/huge.bin"]; exists {
+		t.Fatal("canceled peer transfer must NOT leave partial /dst/huge.bin")
+	}
+	for k := range dstFS.nodes {
+		if strings.Contains(k, ".gssh-tmp-") {
+			t.Fatalf("canceled peer transfer left temporary file %s", k)
+		}
 	}
 }
