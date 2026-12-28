@@ -32,7 +32,7 @@ type Manager struct {
 	lastError string
 	cancelCur context.CancelFunc
 
-	syncMu sync.Mutex
+	syncSem chan struct{}
 }
 
 func NewManager(storeFn func() *vault.Store, appVersion string, emitStatus func(models.WebDAVSyncView)) *Manager {
@@ -41,7 +41,21 @@ func NewManager(storeFn func() *vault.Store, appVersion string, emitStatus func(
 		appVersion:    strings.TrimSpace(appVersion),
 		emitStatus:    emitStatus,
 		debounceDelay: defaultAutoSyncDebounce,
+		syncSem:       make(chan struct{}, 1),
 	}
+}
+
+func (m *Manager) lockSync(ctx context.Context) error {
+	select {
+	case m.syncSem <- struct{}{}:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (m *Manager) unlockSync() {
+	<-m.syncSem
 }
 
 func (m *Manager) SetAppVersion(v string) {
@@ -188,7 +202,11 @@ func (m *Manager) ShutdownFlush(timeout time.Duration) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	_ = m.runUpload(ctx, true, false)
+	if err := m.runUpload(ctx, true, false); err != nil {
+		m.stateMu.Lock()
+		m.pending = true
+		m.stateMu.Unlock()
+	}
 }
 
 func (m *Manager) TestConnection(ctx context.Context, req models.WebDAVSyncSaveRequest) (models.WebDAVTestResult, error) {
@@ -231,8 +249,10 @@ func (m *Manager) SyncNow(ctx context.Context, forceOverwriteEmpty bool) (models
 }
 
 func (m *Manager) runUpload(parentCtx context.Context, isAuto bool, forceOverwriteEmpty bool) error {
-	m.syncMu.Lock()
-	defer m.syncMu.Unlock()
+	if err := m.lockSync(parentCtx); err != nil {
+		return err
+	}
+	defer m.unlockSync()
 
 	if m.storeFn == nil {
 		return errors.New("应用尚未初始化完成")
@@ -242,6 +262,7 @@ func (m *Manager) runUpload(parentCtx context.Context, isAuto bool, forceOverwri
 		return errors.New("配置文件已锁定")
 	}
 
+	targetGen := store.WebDAVTargetGen()
 	payload, cfg, digest, err := store.ExportWebDAVArchive(m.currentAppVersion())
 	if err != nil {
 		return err
@@ -277,11 +298,16 @@ func (m *Manager) runUpload(parentCtx context.Context, isAuto bool, forceOverwri
 	proxyCfg := payload.Settings.EffectiveAppProxy()
 
 	// Safety guard: never allow an uninitialized blank local vault to silently
-	// overwrite an existing remote backup on WebDAV.
+	// overwrite an existing remote backup on WebDAV — fail closed if lookup fails.
 	isBlankInitial := len(payload.Servers) == 0 && len(payload.SSHKeys) == 0 && cfg.LastSyncDigest == ""
 	if isBlankInitial && !forceOverwriteEmpty {
 		exists, existErr := RemoteFileExists(ctx, cfg, proxyCfg)
-		if existErr == nil && exists {
+		if existErr != nil {
+			errMsg := "无法确认云端备份状态，已中止空库上传: " + existErr.Error()
+			m.setSyncState(false, errMsg)
+			return errors.New(errMsg)
+		}
+		if exists {
 			if isAuto {
 				m.setSyncState(false, "云端已有备份，请先恢复")
 				return errors.New("云端已有备份，请先恢复")
@@ -307,7 +333,7 @@ func (m *Manager) runUpload(parentCtx context.Context, isAuto bool, forceOverwri
 	}
 
 	nowStr := time.Now().UTC().Format(time.RFC3339)
-	if err := store.UpdateWebDAVSyncMeta(nowStr, digest); err != nil {
+	if _, err := store.UpdateWebDAVSyncMetaIfMatching(targetGen, cfg, nowStr, digest); err != nil {
 		m.setSyncState(false, err.Error())
 		return err
 	}
@@ -318,6 +344,7 @@ func (m *Manager) runUpload(parentCtx context.Context, isAuto bool, forceOverwri
 
 func (m *Manager) Restore(ctx context.Context, req models.WebDAVSyncSaveRequest) (models.WebDAVRestoreResult, error) {
 	m.stateMu.Lock()
+	hadPending := m.pending
 	if m.timer != nil {
 		m.timer.Stop()
 		m.timer = nil
@@ -325,8 +352,32 @@ func (m *Manager) Restore(ctx context.Context, req models.WebDAVSyncSaveRequest)
 	m.pending = false
 	m.stateMu.Unlock()
 
-	m.syncMu.Lock()
-	defer m.syncMu.Unlock()
+	restored := false
+	defer func() {
+		if restored || !hadPending {
+			return
+		}
+		if m.storeFn == nil {
+			return
+		}
+		st := m.storeFn()
+		if st == nil || st.IsLocked() {
+			return
+		}
+		curCfg, err := st.GetWebDAVConfig()
+		if err != nil || !curCfg.Enabled || strings.TrimSpace(curCfg.URL) == "" || curCfg.SyncPassword == "" {
+			return
+		}
+		if digest, dErr := st.ContentSyncDigest(); dErr == nil && digest != "" && digest == curCfg.LastSyncDigest {
+			return
+		}
+		m.ScheduleAutoSync()
+	}()
+
+	if err := m.lockSync(ctx); err != nil {
+		return models.WebDAVRestoreResult{}, err
+	}
+	defer m.unlockSync()
 
 	if m.storeFn == nil {
 		return models.WebDAVRestoreResult{}, errors.New("应用尚未初始化完成")
@@ -382,6 +433,7 @@ func (m *Manager) Restore(ctx context.Context, req models.WebDAVSyncSaveRequest)
 		return models.WebDAVRestoreResult{}, err
 	}
 
+	restored = true
 	m.setSyncState(false, "")
 	return res, nil
 }

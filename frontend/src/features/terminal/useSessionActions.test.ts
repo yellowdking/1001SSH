@@ -346,4 +346,21 @@ describe('useSessionActions', () => {
     expect(h.reloadServers).toHaveBeenCalledTimes(1)
     expect(resolvedRefresh).toBe(true)
   })
+
+  it('replaces disconnected session in-place on reconnect without stealing focus from another tab', async () => {
+    const ConnectServer = vi.fn().mockResolvedValue(makeSession('sess-new', 'srv-1'))
+    const DisconnectSession = vi.fn().mockResolvedValue(undefined)
+    const h = createHarness({ ConnectServer, DisconnectSession })
+
+    const s1 = { ...makeSession('sess-old', 'srv-1'), status: 'disconnected' as const }
+    const s2 = makeSession('sess-other', 'srv-2')
+    h.setSessions([s1, s2])
+    h.setActiveSessionId('sess-old')
+
+    await h.actions.handleConnectServer(makeServer('srv-1'), 'sess-old')
+
+    expect(h.getState().sessions.map((s) => s.sessionId)).toEqual(['sess-new', 'sess-other'])
+    expect(h.getState().activeSessionId).toBe('sess-new')
+    expect(DisconnectSession).toHaveBeenCalledWith('sess-old')
+  })
 })

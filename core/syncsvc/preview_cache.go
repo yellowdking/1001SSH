@@ -1,4 +1,4 @@
-package engine
+package syncsvc
 
 import (
 	"strings"
@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/yellowdking/1001SSH/core/models"
-	"github.com/yellowdking/1001SSH/core/syncsvc"
 )
 
 const (
@@ -15,10 +14,11 @@ const (
 	maxSyncPreviewEntries = 8
 )
 
-type syncPreviewEntry struct {
+type previewEntry struct {
 	bundle    models.SyncBundle
 	expiresAt time.Time
 	seq       uint64
+	inUse     bool
 }
 
 func cloneSyncBundle(b models.SyncBundle) models.SyncBundle {
@@ -58,29 +58,28 @@ func cloneSyncBundle(b models.SyncBundle) models.SyncBundle {
 	return cp
 }
 
-func zeroSyncBundle(b *models.SyncBundle) {
-	syncsvc.ZeroSyncBundle(b)
-}
-
-type syncPreviewCache struct {
+// PreviewCache holds decrypted incoming sync bundles in RAM with TTL expiration,
+// bounded capacity, defensive cloning, zeroization, and exclusive claim semantics
+// so the same preview cannot be imported concurrently twice.
+type PreviewCache struct {
 	mu      sync.Mutex
-	entries map[string]syncPreviewEntry
+	entries map[string]previewEntry
 	nextSeq uint64
 	timer   *time.Timer
 	closed  bool
 }
 
-func newSyncPreviewCache() *syncPreviewCache {
-	return &syncPreviewCache{
-		entries: make(map[string]syncPreviewEntry),
+func NewPreviewCache() *PreviewCache {
+	return &PreviewCache{
+		entries: make(map[string]previewEntry),
 	}
 }
 
-func (c *syncPreviewCache) put(bundle models.SyncBundle) string {
+func (c *PreviewCache) Put(bundle models.SyncBundle) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
-		zeroSyncBundle(&bundle)
+		ZeroSyncBundle(&bundle)
 		return ""
 	}
 	now := time.Now()
@@ -90,6 +89,9 @@ func (c *syncPreviewCache) put(bundle models.SyncBundle) string {
 		var oldestExp time.Time
 		var oldestSeq uint64
 		for k, v := range c.entries {
+			if v.inUse {
+				continue
+			}
 			if oldestKey == "" || v.expiresAt.Before(oldestExp) || (v.expiresAt.Equal(oldestExp) && v.seq < oldestSeq) {
 				oldestKey = k
 				oldestExp = v.expiresAt
@@ -97,25 +99,35 @@ func (c *syncPreviewCache) put(bundle models.SyncBundle) string {
 			}
 		}
 		if oldestKey == "" {
+			// Fallback if all entries are somehow inUse.
+			for k, v := range c.entries {
+				if oldestKey == "" || v.expiresAt.Before(oldestExp) || (v.expiresAt.Equal(oldestExp) && v.seq < oldestSeq) {
+					oldestKey = k
+					oldestExp = v.expiresAt
+					oldestSeq = v.seq
+				}
+			}
+		}
+		if oldestKey == "" {
 			break
 		}
 		victim := c.entries[oldestKey]
-		zeroSyncBundle(&victim.bundle)
+		ZeroSyncBundle(&victim.bundle)
 		delete(c.entries, oldestKey)
 	}
 	c.nextSeq++
 	id := uuid.NewString()
-	c.entries[id] = syncPreviewEntry{
+	c.entries[id] = previewEntry{
 		bundle:    cloneSyncBundle(bundle),
 		expiresAt: now.Add(syncPreviewTTL),
 		seq:       c.nextSeq,
 	}
-	zeroSyncBundle(&bundle)
+	ZeroSyncBundle(&bundle)
 	c.rescheduleLocked(now)
 	return id
 }
 
-func (c *syncPreviewCache) peekClone(id string) (models.SyncBundle, bool) {
+func (c *PreviewCache) PeekClone(id string) (models.SyncBundle, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
@@ -128,23 +140,60 @@ func (c *syncPreviewCache) peekClone(id string) (models.SyncBundle, bool) {
 	return cloneSyncBundle(entry.bundle), true
 }
 
-func (c *syncPreviewCache) clear(id string) {
+// Claim atomically marks a preview as in-progress and returns a defensive clone.
+// If another import is already running for the same preview, inProgress is true.
+func (c *PreviewCache) Claim(id string) (bundle models.SyncBundle, ok bool, inProgress bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := time.Now()
+	c.pruneLocked(now)
+	cleanID := strings.TrimSpace(id)
+	entry, exists := c.entries[cleanID]
+	c.rescheduleLocked(now)
+	if !exists {
+		return models.SyncBundle{}, false, false
+	}
+	if entry.inUse {
+		return models.SyncBundle{}, false, true
+	}
+	entry.inUse = true
+	c.entries[cleanID] = entry
+	return cloneSyncBundle(entry.bundle), true, false
+}
+
+// Release clears the in-progress mark after a failed import so the caller may retry
+// within the same unlock session before TTL expiration. If the preview was cleared
+// (e.g., on lock) or expired, Release is a no-op.
+func (c *PreviewCache) Release(id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := time.Now()
+	c.pruneLocked(now)
+	cleanID := strings.TrimSpace(id)
+	if entry, exists := c.entries[cleanID]; exists {
+		entry.inUse = false
+		c.entries[cleanID] = entry
+	}
+	c.rescheduleLocked(now)
+}
+
+func (c *PreviewCache) Clear(id string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	cleanID := strings.TrimSpace(id)
 	if cleanID == "" {
 		for k, e := range c.entries {
-			zeroSyncBundle(&e.bundle)
+			ZeroSyncBundle(&e.bundle)
 			delete(c.entries, k)
 		}
 	} else if e, ok := c.entries[cleanID]; ok {
-		zeroSyncBundle(&e.bundle)
+		ZeroSyncBundle(&e.bundle)
 		delete(c.entries, cleanID)
 	}
 	c.rescheduleLocked(time.Now())
 }
 
-func (c *syncPreviewCache) close() {
+func (c *PreviewCache) Close() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.closed = true
@@ -153,21 +202,21 @@ func (c *syncPreviewCache) close() {
 		c.timer = nil
 	}
 	for k, e := range c.entries {
-		zeroSyncBundle(&e.bundle)
+		ZeroSyncBundle(&e.bundle)
 		delete(c.entries, k)
 	}
 }
 
-func (c *syncPreviewCache) pruneLocked(now time.Time) {
-	for k, v := range c.entries {
-		if !now.Before(v.expiresAt) {
-			zeroSyncBundle(&v.bundle)
+func (c *PreviewCache) pruneLocked(now time.Time) {
+	for k, e := range c.entries {
+		if !now.Before(e.expiresAt) {
+			ZeroSyncBundle(&e.bundle)
 			delete(c.entries, k)
 		}
 	}
 }
 
-func (c *syncPreviewCache) rescheduleLocked(now time.Time) {
+func (c *PreviewCache) rescheduleLocked(now time.Time) {
 	if c.timer != nil {
 		c.timer.Stop()
 		c.timer = nil
@@ -176,26 +225,23 @@ func (c *syncPreviewCache) rescheduleLocked(now time.Time) {
 		return
 	}
 	var earliest time.Time
-	for _, v := range c.entries {
-		if earliest.IsZero() || v.expiresAt.Before(earliest) {
-			earliest = v.expiresAt
+	for _, e := range c.entries {
+		if earliest.IsZero() || e.expiresAt.Before(earliest) {
+			earliest = e.expiresAt
 		}
 	}
-	delay := max(time.Millisecond, earliest.Sub(now))
-	var t *time.Timer
-	t = time.AfterFunc(delay, func() {
+	d := time.Until(earliest)
+	if d < 10*time.Millisecond {
+		d = 10 * time.Millisecond
+	}
+	c.timer = time.AfterFunc(d, func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		if c.timer != t {
-			return
-		}
-		c.timer = nil
 		if c.closed {
 			return
 		}
-		cur := time.Now()
-		c.pruneLocked(cur)
-		c.rescheduleLocked(cur)
+		now := time.Now()
+		c.pruneLocked(now)
+		c.rescheduleLocked(now)
 	})
-	c.timer = t
 }

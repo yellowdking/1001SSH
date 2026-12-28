@@ -40,9 +40,12 @@ func (e *Engine) dispatchSnapshotsRPC(method, payloadJSON string) (any, bool, er
 		if err != nil {
 			return nil, true, err
 		}
-		sshMgr.StopAllTunnels()
 		info, err := store.RestoreSnapshot(req.ID)
-		return info, true, err
+		if err != nil {
+			return info, true, err
+		}
+		sshMgr.StopAllTunnels()
+		return info, true, nil
 
 	case "deleteVaultSnapshot":
 		var req struct {

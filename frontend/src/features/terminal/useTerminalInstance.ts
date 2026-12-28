@@ -65,6 +65,7 @@ interface UseTerminalOptions {
   onApplySelected: () => void
   onOpenSearch: () => void
   onPasteGuard: (t: string, bracketedPasteActive: boolean) => void
+  onToast?: (msg: string, type?: 'info' | 'warning' | 'error') => void
   getBroadcastSessionIds?: () => string[]
 }
 
@@ -80,6 +81,7 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
   const isMultiplexerAltRef = useRef<boolean>(Boolean(tmuxAutoAttach))
   const appCursorKeysRef = useRef<boolean>(false)
   const lastSubmittedCmdRef = useRef<string>('')
+  const lastWriteErrAtRef = useRef<number>(0)
   const sRef = useRef(settings)
   sRef.current = settings
   const cRef = useRef(opts)
@@ -120,17 +122,34 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
     return computeIsTuiSuppressed(t.buffer?.active?.type, isMultiplexerAltRef.current, appCursor)
   }, [])
 
+  const notifyWriteError = useCallback((msg: string, type: 'warning' | 'error' = 'error') => {
+    const now = Date.now()
+    if (now - lastWriteErrAtRef.current < 2500) return
+    lastWriteErrAtRef.current = now
+    cRef.current.onToast?.(msg, type)
+  }, [])
+
   const enqueueWrite = useCallback((d: string, isUserInput = true) => {
     if (!d) return
     if (isUserInput && cRef.current.active) {
       const targets = cRef.current.getBroadcastSessionIds?.()
       if (targets && targets.length >= 2 && targets.includes(sessionId)) {
-        void api.broadcastTerminalInput(targets, d).catch(() => {})
+        void api.broadcastTerminalInput(targets, d).then((written) => {
+          if (typeof written === 'number' && written < targets.length) {
+            notifyWriteError(`部分终端写入失败 (${targets.length - written}/${targets.length})`, 'warning')
+          }
+        }).catch(() => {
+          notifyWriteError('广播写入失败')
+        })
         return
       }
     }
-    void api.writeTerminal(sessionId, d).catch(() => {})
-  }, [sessionId])
+    void api.writeTerminal(sessionId, d).catch(() => {
+      if (isUserInput) {
+        notifyWriteError('终端写入失败')
+      }
+    })
+  }, [sessionId, notifyWriteError])
 
   const sendResize = useCallback((cols: number, rows: number) => {
     if (cols <= 0 || rows <= 0) return

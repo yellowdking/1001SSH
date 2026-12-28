@@ -6,6 +6,7 @@ import (
 
 	"github.com/yellowdking/1001SSH/core/models"
 	"github.com/yellowdking/1001SSH/core/sshclient"
+	"github.com/yellowdking/1001SSH/core/syncsvc"
 	"github.com/yellowdking/1001SSH/core/vault"
 )
 
@@ -26,14 +27,14 @@ func (a *App) cancelAllSyncOnLock() {
 		a.syncMgr.CloseAllOnLock()
 	}
 	if a.syncCache != nil {
-		a.syncCache.clear("")
+		a.syncCache.Clear("")
 	}
 }
 
 func (a *App) buildSyncPreview(bundle models.SyncBundle) models.SyncReceivePreview {
 	store, _, _, err := a.unlockedDeps()
 	if err != nil || store == nil || a.isAppLocked(store) || a.syncCache == nil {
-		zeroSyncBundle(&bundle)
+		syncsvc.ZeroSyncBundle(&bundle)
 		return models.SyncReceivePreview{}
 	}
 	sc := len(bundle.Servers)
@@ -45,12 +46,12 @@ func (a *App) buildSyncPreview(bundle models.SyncBundle) models.SyncReceivePrevi
 	exp := bundle.ExportedAt
 	plat := bundle.SourcePlatform
 	dev := bundle.SourceDevice
-	id := a.syncCache.put(bundle)
+	id := a.syncCache.Put(bundle)
 	if id == "" {
 		return models.SyncReceivePreview{}
 	}
 	if a.isAppLocked(store) {
-		a.syncCache.clear(id)
+		a.syncCache.Clear(id)
 		return models.SyncReceivePreview{}
 	}
 	return models.SyncReceivePreview{
@@ -258,17 +259,21 @@ func (a *App) ApplySyncReceive(previewID string, mode string) (models.SyncImport
 	if a.syncCache == nil {
 		return models.SyncImportSummary{}, errors.New("同步缓存未初始化")
 	}
-	bundle, ok := a.syncCache.peekClone(previewID)
+	bundle, ok, inProgress := a.syncCache.Claim(previewID)
+	if inProgress {
+		return models.SyncImportSummary{}, errors.New("同步预览正在导入，请勿重复提交")
+	}
 	if !ok {
 		return models.SyncImportSummary{}, errors.New("预览已过期或已导入，请重新接收")
 	}
-	defer zeroSyncBundle(&bundle)
+	defer syncsvc.ZeroSyncBundle(&bundle)
 
 	summary, err := store.ImportSyncBundle(bundle, mode)
 	if err != nil {
+		a.syncCache.Release(previewID)
 		return models.SyncImportSummary{}, err
 	}
-	a.syncCache.clear(previewID)
+	a.syncCache.Clear(previewID)
 	reconcileAppTunnels(store, sshMgr)
 	return summary, nil
 }
@@ -276,6 +281,6 @@ func (a *App) ApplySyncReceive(previewID string, mode string) (models.SyncImport
 // ClearSyncPreview discards a pending decrypted sync preview from memory (or all when previewID is empty).
 func (a *App) ClearSyncPreview(previewID string) {
 	if a.syncCache != nil {
-		a.syncCache.clear(previewID)
+		a.syncCache.Clear(previewID)
 	}
 }

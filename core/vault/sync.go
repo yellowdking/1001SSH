@@ -98,7 +98,13 @@ func (s *Store) ImportSyncBundle(bundle models.SyncBundle, mode string) (models.
 		return models.SyncImportSummary{}, fmt.Errorf("无效的同步模式: %s", mode)
 	}
 
-	s.autoSnapshotBeforeMutationLocked("同步导入前备份")
+	if mode == "overwrite" {
+		if err := s.ensurePreRestoreSnapshotLocked("同步导入前备份"); err != nil {
+			return models.SyncImportSummary{}, fmt.Errorf("覆盖导入前创建本地备份失败，已保留原数据: %w", err)
+		}
+	} else {
+		s.autoSnapshotBeforeMutationLocked("同步导入前备份")
+	}
 	prevServers := cloneServers(s.data.Servers)
 	prevKeys := cloneSSHKeys(s.data.SSHKeys)
 	prevShortcuts := cloneShortcuts(s.data.Shortcuts)

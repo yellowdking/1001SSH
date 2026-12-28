@@ -112,6 +112,11 @@ export function createSftpActions(d: SftpActionDeps) {
     handleSaveFile: async (content: string) => {
       const currentFile = d.getEditingFile()
       if (!currentFile) return
+      const byteLen = new TextEncoder().encode(content).byteLength
+      if (byteLen > 1024 * 1024) {
+        d.onToast('文件内容超过 1 MB，无法保存', 'error')
+        return
+      }
       const editorToken = currentFile.token
       if (!d.beginSaving(editorToken)) return
       try {

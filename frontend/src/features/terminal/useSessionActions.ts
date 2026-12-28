@@ -43,13 +43,52 @@ export function createSessionActions(d: ActionDeps) {
   const getActiveSessionId = () => (d.activeSessionIdRef ? d.activeSessionIdRef.current : d.activeSessionId)
   const getSettings = () => (d.settingsRef ? d.settingsRef.current : d.settings)
 
-  const handleConnectServer = async (srv: ServerView) => {
+  const reconnectingIds = new Set<string>()
+
+  const handleConnectServer = async (srv: ServerView, replaceSessionId?: string) => {
+    if (replaceSessionId) {
+      if (reconnectingIds.has(replaceSessionId)) return
+      reconnectingIds.add(replaceSessionId)
+    }
     try {
       d.setActiveNav('servers')
       const { cols, rows } = d.estimatePty()
       const sess = await api.connectServer(srv.id, cols, rows)
       if (d.closedSessionIdsRef.current.has(sess.sessionId)) {
         discardTerminalBuffer(sess.sessionId)
+        return
+      }
+      if (replaceSessionId) {
+        const closed = d.closedSessionIdsRef.current
+        if (closed.has(replaceSessionId)) {
+          // User closed the disconnected tab while reconnect was in flight.
+          void api.disconnectSession(sess.sessionId).catch(() => {})
+          discardTerminalBuffer(sess.sessionId)
+          return
+        }
+        closed.add(replaceSessionId)
+        if (closed.size > 200) {
+          const oldest = closed.values().next().value
+          if (oldest) closed.delete(oldest)
+        }
+        discardTerminalBuffer(replaceSessionId)
+        d.setSessions((prev) => {
+          const idx = prev.findIndex((s) => s.sessionId === replaceSessionId)
+          if (idx < 0) return prev.some((s) => s.sessionId === sess.sessionId) ? prev : [...prev, sess]
+          const next = [...prev]
+          next[idx] = sess
+          return next
+        })
+        d.setSftpOpenBySession((prev) => {
+          const prevOpen = prev[replaceSessionId]
+          const next = { ...prev }
+          delete next[replaceSessionId]
+          if (prevOpen !== undefined) next[sess.sessionId] = prevOpen
+          else if (getSettings().autoOpenSftp) next[sess.sessionId] = true
+          return next
+        })
+        d.setActiveSessionId((cur) => (cur === replaceSessionId ? sess.sessionId : cur))
+        void api.disconnectSession(replaceSessionId).catch(() => {})
         return
       }
       d.setSessions((prev) => (prev.some((s) => s.sessionId === sess.sessionId) ? prev : [...prev, sess]))
@@ -59,6 +98,8 @@ export function createSessionActions(d: ActionDeps) {
       }
     } catch (err) {
       d.showToast(`发起连接失败: ${errMsg(err)}`, 'error')
+    } finally {
+      if (replaceSessionId) reconnectingIds.delete(replaceSessionId)
     }
   }
 

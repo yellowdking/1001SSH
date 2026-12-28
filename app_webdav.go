@@ -68,7 +68,7 @@ func (a *App) SyncWebDAVNow(req models.WebDAVSyncSaveRequest, forceOverwriteEmpt
 }
 
 func (a *App) RestoreWebDAVSync(req models.WebDAVSyncSaveRequest) (models.WebDAVRestoreResult, error) {
-	store, _, _, err := a.unlockedDeps()
+	store, sshMgr, _, err := a.unlockedDeps()
 	if err != nil {
 		return models.WebDAVRestoreResult{}, err
 	}
@@ -79,6 +79,7 @@ func (a *App) RestoreWebDAVSync(req models.WebDAVSyncSaveRequest) (models.WebDAV
 	if err != nil {
 		return models.WebDAVRestoreResult{}, err
 	}
+	reconcileAppTunnels(store, sshMgr)
 	a.syncCachedSettings(store)
 	return res, nil
 }

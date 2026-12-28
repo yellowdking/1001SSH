@@ -58,7 +58,7 @@ type App struct {
 	cacheDir        string
 	initErr         error
 	closing         bool
-	syncCache       *syncPreviewCache
+	syncCache       *syncsvc.PreviewCache
 	syncMgr         *syncsvc.Manager
 	webdavMgr       *webdavsync.Manager
 	shortcutMu      sync.Mutex
@@ -77,7 +77,7 @@ type App struct {
 
 func NewApp() *App {
 	app := &App{
-		syncCache:       newSyncPreviewCache(),
+		syncCache:       syncsvc.NewPreviewCache(),
 		shortcutRunners: make(map[string]*sessionShortcutRunner),
 		composeChecked:  make(map[string]time.Time),
 	}
@@ -216,7 +216,7 @@ func (a *App) shutdown(ctx context.Context) {
 		sshMgr.CloseAll()
 	}
 	if syncCache != nil {
-		syncCache.close()
+		syncCache.Close()
 	}
 	if webdavMgr != nil {
 		webdavMgr.ShutdownFlush(4 * time.Second)
@@ -273,11 +273,6 @@ func (a *App) unlockedDeps() (*vault.Store, *sshclient.Manager, context.Context,
 		return nil, nil, nil, errors.New("配置文件已锁定，请先输入解锁密码")
 	}
 	return store, sshMgr, ctx, nil
-}
-
-func (a *App) ensureReady() error {
-	_, _, _, err := a.readyDeps()
-	return err
 }
 
 func (a *App) ensureUnlocked() error {

@@ -3,6 +3,7 @@ package webdavsync
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
@@ -391,7 +392,7 @@ func putBytes(ctx context.Context, client *http.Client, targetURL string, cfg mo
 	return errors.New(classifyHTTPStatus(resp.StatusCode))
 }
 
-// UploadAtomic writes data to <fileURL>.tmp and atomically commits it via WebDAV MOVE
+// UploadAtomic writes data to a unique per-upload temp object and atomically commits it via WebDAV MOVE
 // (falling back cleanly to direct PUT if a reverse proxy disallows MOVE).
 func UploadAtomic(ctx context.Context, cfg models.WebDAVSyncConfig, proxyCfg models.ProxyConfig, data []byte) error {
 	dirURL, fileURL, err := ResolveTargetURLs(cfg.URL)
@@ -408,13 +409,28 @@ func UploadAtomic(ctx context.Context, cfg models.WebDAVSyncConfig, proxyCfg mod
 		return err
 	}
 
-	tmpURL := fileURL + ".tmp"
+	var randBytes [8]byte
+	_, _ = rand.Read(randBytes[:])
+	tmpURL := fmt.Sprintf("%s.tmp.%x", fileURL, randBytes)
+	cleanupTmp := func() {
+		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cleanCancel()
+		if delReq, dErr := http.NewRequestWithContext(cleanCtx, http.MethodDelete, tmpURL, nil); dErr == nil {
+			applyBasicAuth(delReq, cfg)
+			if delResp, dDoErr := client.Do(delReq); dDoErr == nil {
+				_, _ = io.Copy(io.Discard, io.LimitReader(delResp.Body, 512))
+				_ = delResp.Body.Close()
+			}
+		}
+	}
+
 	if err := putBytes(reqCtx, client, tmpURL, cfg, data); err != nil {
 		return err
 	}
 
 	moveReq, err := http.NewRequestWithContext(reqCtx, "MOVE", tmpURL, nil)
 	if err != nil {
+		cleanupTmp()
 		return err
 	}
 	applyBasicAuth(moveReq, cfg)
@@ -430,21 +446,17 @@ func UploadAtomic(ctx context.Context, cfg models.WebDAVSyncConfig, proxyCfg mod
 			return nil
 		}
 		if code != http.StatusMethodNotAllowed && code != http.StatusNotImplemented && code != http.StatusBadGateway && code != http.StatusBadRequest {
+			cleanupTmp()
 			return errors.New(classifyHTTPStatus(code))
 		}
 	}
 
 	// Fallback when a reverse proxy in front of WebDAV rejects MOVE or rewrites Destination scheme.
 	if err := putBytes(reqCtx, client, fileURL, cfg, data); err != nil {
+		cleanupTmp()
 		return err
 	}
-	if delReq, dErr := http.NewRequestWithContext(reqCtx, http.MethodDelete, tmpURL, nil); dErr == nil {
-		applyBasicAuth(delReq, cfg)
-		if delResp, dDoErr := client.Do(delReq); dDoErr == nil {
-			_, _ = io.Copy(io.Discard, io.LimitReader(delResp.Body, 512))
-			_ = delResp.Body.Close()
-		}
-	}
+	cleanupTmp()
 	return nil
 }
 

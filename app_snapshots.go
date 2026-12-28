@@ -29,11 +29,11 @@ func (a *App) RestoreVaultSnapshot(id string) (models.VaultSnapshotInfo, error) 
 	if err != nil {
 		return models.VaultSnapshotInfo{}, err
 	}
-	sshMgr.StopAllTunnels()
 	info, err := store.RestoreSnapshot(id)
 	if err != nil {
 		return models.VaultSnapshotInfo{}, err
 	}
+	sshMgr.StopAllTunnels()
 	a.syncCachedSettings(store)
 	return info, nil
 }

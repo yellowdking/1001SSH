@@ -896,3 +896,88 @@ func TestPeerSFTPAtomicTempCleanupOnCancelAndPeerDoneEvent(t *testing.T) {
 		}
 	}
 }
+
+type denyStageRWFS struct{ *memRWFS }
+
+func (f *denyStageRWFS) Filewrite(r *sftp.Request) (io.WriterAt, error) {
+	if path.Clean(r.Filepath) != "/notes.txt" {
+		return nil, os.ErrPermission
+	}
+	return f.memRWFS.Filewrite(r)
+}
+
+func TestSFTPEditorLimitAndPreservationOnFailure(t *testing.T) {
+	// 1. Editor write must reject content > maxEditableFileSize before modifying remote file.
+	fs := &memRWFS{nodes: map[string]*memRWNode{
+		"/":         {name: "/", mode: os.ModeDir | 0o755},
+		"/test.txt": {name: "test.txt", mode: 0o644, data: []byte("old")},
+	}}
+	m := NewManager(nil, nil)
+	m.sessions["local"] = &sessionState{sftpClient: newPipeConcurrentSFTPClient(t, fs), stopCh: make(chan struct{}), dirCache: map[string]dirCacheEntry{}}
+
+	exact := strings.Repeat("x", maxEditableFileSize)
+	if err := m.SFTPWriteTextFile("local", "/test.txt", exact); err != nil {
+		t.Fatalf("exact maxEditableFileSize write failed: %v", err)
+	}
+	got, err := m.SFTPReadTextFile("local", "/test.txt")
+	if err != nil || len(got.Content) != maxEditableFileSize {
+		t.Fatalf("exact maxEditableFileSize read failed: len=%d err=%v", len(got.Content), err)
+	}
+	if err := m.SFTPWriteTextFile("local", "/test.txt", exact+"!"); err == nil {
+		t.Fatal("expected >maxEditableFileSize write to be rejected")
+	}
+	fs.mu.Lock()
+	unchanged := len(fs.nodes["/test.txt"].data) == maxEditableFileSize
+	fs.mu.Unlock()
+	if !unchanged {
+		t.Fatal("existing remote file was modified on oversized write rejection")
+	}
+
+	// 2. Mid-write failure on edit and denied staging on upload must preserve original bytes.
+	for _, action := range []string{"edit", "upload"} {
+		t.Run(action, func(t *testing.T) {
+			rfs := &memRWFS{
+				nodes: map[string]*memRWNode{
+					"/":          {name: "/", mode: os.ModeDir | 0o755},
+					"/notes.txt": {name: "notes.txt", mode: 0o640, data: []byte("keep")},
+				},
+				failMidWrite: true,
+			}
+			var writer sftp.FileWriter = rfs
+			if action == "upload" {
+				writer = &denyStageRWFS{rfs}
+			}
+			c2sR, c2sW := io.Pipe()
+			s2cR, s2cW := io.Pipe()
+			srv := sftp.NewRequestServer(rwPipe{c2sR, s2cW}, sftp.Handlers{FileGet: rfs, FilePut: writer, FileCmd: rfs, FileList: rfs})
+			go func() { _ = srv.Serve() }()
+			c, err := sftp.NewClientPipe(s2cR, c2sW)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = c2sW.Close(); _ = srv.Close(); _ = s2cW.Close(); _ = c.Close() }()
+
+			mgr := NewManager(nil, nil)
+			mgr.sessions["local"] = &sessionState{sftpClient: c, stopCh: make(chan struct{}), dirCache: map[string]dirCacheEntry{}}
+			text := strings.Repeat("A", 64)
+			if action == "edit" {
+				err = mgr.SFTPWriteTextFile("local", "/notes.txt", text)
+			} else {
+				f := filepath.Join(t.TempDir(), "notes.txt")
+				if wErr := os.WriteFile(f, []byte(text), 0o600); wErr != nil {
+					t.Fatal(wErr)
+				}
+				err = mgr.SFTPUpload("local", f, "/")
+			}
+			if err == nil {
+				t.Fatal("expected write failure")
+			}
+			rfs.mu.Lock()
+			defer rfs.mu.Unlock()
+			n := rfs.nodes["/notes.txt"]
+			if n == nil || string(n.data) != "keep" || n.mode.Perm() != 0o640 {
+				t.Fatalf("existing remote file altered on failed %s: node=%+v", action, n)
+			}
+		})
+	}
+}

@@ -105,9 +105,9 @@ export function useTerminalController(p: Params) {
   )
 
   const handleToggleAutocomplete = useCallback(() => { void act.handleToggleAutocomplete() }, [act])
-  const reconnect = useCallback((id: string) => {
+  const reconnect = useCallback((id: string, replaceSessionId?: string) => {
     const t = serversRef.current.find((s) => s.id === id)
-    if (t) void act.handleConnectServer(t)
+    if (t) void act.handleConnectServer(t, replaceSessionId)
     else notify('该服务器已被删除，无法重新连接', 'error')
   }, [act, notify])
 

@@ -228,37 +228,62 @@ func unpackTarStreamWithProgress(r io.Reader, destRoot string, tracker *progress
 				if info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
 					return count, fmt.Errorf("目标路径已存在同名目录: %s", target)
 				}
-				if rmErr := os.Remove(target); rmErr != nil {
-					return count, rmErr
-				}
 			}
 			perm := os.FileMode(0o644)
 			if hdr.Mode&0o111 != 0 {
 				perm = 0o755
 			}
-			f, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+			tmpFile, err := os.CreateTemp(filepath.Dir(target), ".gssh-unpack-*")
 			if err != nil {
 				return count, err
 			}
-			dst := io.Writer(f)
+			tmpPath := tmpFile.Name()
+			dst := io.Writer(tmpFile)
 			if tracker != nil {
-				dst = &progressWriter{w: f, tracker: tracker}
+				dst = &progressWriter{w: tmpFile, tracker: tracker}
 			}
 			_, cpErr := io.Copy(dst, tr)
-			closeErr := f.Close()
+			closeErr := tmpFile.Close()
+			if cpErr == nil && closeErr == nil && tracker != nil {
+				cpErr = tracker.checkCanceled()
+			}
 			if cpErr != nil {
-				_ = os.Remove(target)
+				_ = os.Remove(tmpPath)
 				return count, cpErr
 			}
 			if closeErr != nil {
-				_ = os.Remove(target)
+				_ = os.Remove(tmpPath)
 				return count, closeErr
+			}
+			_ = os.Chmod(tmpPath, perm)
+			if info, lErr := os.Lstat(target); lErr == nil {
+				if info.IsDir() && info.Mode()&os.ModeSymlink == 0 {
+					_ = os.Remove(tmpPath)
+					return count, fmt.Errorf("目标路径已存在同名目录: %s", target)
+				}
+				if info.Mode()&os.ModeSymlink != 0 {
+					if rmErr := os.Remove(target); rmErr != nil {
+						_ = os.Remove(tmpPath)
+						return count, rmErr
+					}
+				}
+			}
+			if err := os.Rename(tmpPath, target); err != nil {
+				_ = os.Remove(tmpPath)
+				return count, err
 			}
 			count++
 		}
 	}
 	if gzr != nil {
-		_, _ = io.Copy(io.Discard, io.LimitReader(gzr, 64*1024))
+		const maxGzipTrailerBytes = 64 * 1024
+		n, drainErr := io.Copy(io.Discard, io.LimitReader(gzr, maxGzipTrailerBytes+1))
+		if drainErr != nil {
+			return count, fmt.Errorf("压缩流不完整或已损坏: %w", drainErr)
+		}
+		if n > maxGzipTrailerBytes {
+			return count, fmt.Errorf("压缩流尾部数据异常")
+		}
 		if err := gzr.Close(); err != nil {
 			return count, err
 		}
@@ -279,16 +304,12 @@ func ensureSafeDirNoSymlinks(absRoot, targetDir string) error {
 		cur = filepath.Join(cur, part)
 		if info, lErr := os.Lstat(cur); lErr == nil {
 			if info.Mode()&os.ModeSymlink != 0 {
-				if rmErr := os.Remove(cur); rmErr != nil {
-					return rmErr
-				}
-			} else if !info.IsDir() {
-				if rmErr := os.Remove(cur); rmErr != nil {
-					return rmErr
-				}
-			} else {
-				continue
+				return fmt.Errorf("目标路径存在符号链接冲突: %s", cur)
 			}
+			if !info.IsDir() {
+				return fmt.Errorf("目标路径已存在同名文件: %s", cur)
+			}
+			continue
 		}
 		if mkErr := os.Mkdir(cur, 0o755); mkErr != nil && !os.IsExist(mkErr) {
 			return mkErr

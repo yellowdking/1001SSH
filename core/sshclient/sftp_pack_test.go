@@ -3,6 +3,7 @@ package sshclient
 import (
 	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -311,5 +312,84 @@ func TestSFTPCompressEmptyDirAndExtractTreeCacheInvalidation(t *testing.T) {
 	}
 	if _, ok := s.dirCache["/other"]; !ok {
 		t.Fatal("expected unrelated /other cache entry preserved")
+	}
+}
+
+func TestUnpackTarStreamPreservesExistingFileOnShortReadAndCollisions(t *testing.T) {
+	// 1. Short read must preserve existing regular file byte-for-byte without leaving temp files.
+	dest := t.TempDir()
+	existing := filepath.Join(dest, "notes.txt")
+	if err := os.WriteFile(existing, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var shortBuf bytes.Buffer
+	tw := tar.NewWriter(&shortBuf)
+	if err := tw.WriteHeader(&tar.Header{Name: "notes.txt", Mode: 0o644, Size: 1024}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write([]byte("abc")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := unpackTarStream(&shortBuf, dest); err == nil {
+		t.Fatal("expected short read error")
+	}
+	data, err := os.ReadFile(existing)
+	if err != nil || string(data) != "original" {
+		t.Fatalf("existing file not preserved on short read: data=%q err=%v", string(data), err)
+	}
+	ents, _ := os.ReadDir(dest)
+	for _, e := range ents {
+		if strings.HasPrefix(e.Name(), ".gssh-unpack-") {
+			t.Fatalf("leftover temp file after short read: %s", e.Name())
+		}
+	}
+
+	// 2. Directory collision with existing regular file must fail and preserve the regular file.
+	colDest := t.TempDir()
+	colFile := filepath.Join(colDest, "project")
+	if err := os.WriteFile(colFile, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var dirBuf bytes.Buffer
+	twDir := tar.NewWriter(&dirBuf)
+	if err := twDir.WriteHeader(&tar.Header{Name: "project/", Mode: 0o755, Typeflag: tar.TypeDir}); err != nil {
+		t.Fatal(err)
+	}
+	if err := twDir.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := unpackTarStream(&dirBuf, colDest); err == nil {
+		t.Fatal("expected directory collision error")
+	}
+	st, statErr := os.Stat(colFile)
+	if statErr != nil || st.IsDir() {
+		t.Fatalf("expected existing regular file preserved, st=%+v err=%v", st, statErr)
+	}
+	if got, err := os.ReadFile(colFile); err != nil || string(got) != "original" {
+		t.Fatalf("existing regular file content changed: %q err=%v", string(got), err)
+	}
+
+	// 3. Truncated gzip trailer must fail rather than reporting success.
+	var gzBuf bytes.Buffer
+	gz := gzip.NewWriter(&gzBuf)
+	twGz := tar.NewWriter(gz)
+	if err := twGz.WriteHeader(&tar.Header{Name: "report.txt", Mode: 0o644, Size: 3}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := twGz.Write([]byte("abc")); err != nil {
+		t.Fatal(err)
+	}
+	if err := twGz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := unpackTarStream(bytes.NewReader(gzBuf.Bytes()), t.TempDir()); err != nil || n != 1 {
+		t.Fatalf("control complete gzip failed: n=%d err=%v", n, err)
+	}
+	truncated := bytes.Clone(gzBuf.Bytes()[:gzBuf.Len()-4])
+	if n, err := unpackTarStream(bytes.NewReader(truncated), t.TempDir()); err == nil {
+		t.Fatalf("expected incomplete gzip trailer to fail, got count=%d", n)
 	}
 }

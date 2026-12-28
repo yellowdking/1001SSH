@@ -8,6 +8,7 @@ import (
 
 	"github.com/yellowdking/1001SSH/core/diag"
 	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/syncsvc"
 	"github.com/yellowdking/1001SSH/core/vault"
 )
 
@@ -81,7 +82,7 @@ func (a *App) LockVault() error {
 		sshMgr.CloseAll()
 	}
 	if a.syncCache != nil {
-		a.syncCache.clear("")
+		a.syncCache.Clear("")
 	}
 	diag.DefaultRecorder().Clear()
 	a.emitEvent("vault:locked", a.currentLockState(store))
@@ -139,14 +140,14 @@ func (a *App) ResetVaultWithBackup() (string, error) {
 	oldCache := a.syncCache
 	a.sshMgr = nil
 	a.store = nil
-	a.syncCache = newSyncPreviewCache()
+	a.syncCache = syncsvc.NewPreviewCache()
 	a.mu.Unlock()
 
 	if oldSSH != nil {
 		oldSSH.CloseAll()
 	}
 	if oldCache != nil {
-		oldCache.close()
+		oldCache.Close()
 	}
 	if oldStore != nil {
 		_ = oldStore.Close()

@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/yellowdking/1001SSH/core/autocomplete"
 	"github.com/yellowdking/1001SSH/core/models"
 	"github.com/yellowdking/1001SSH/core/sshclient"
 )
@@ -185,96 +184,11 @@ func (e *Engine) dispatchToolsRPC(method, payloadJSON string) (any, bool, error)
 }
 
 func (e *Engine) suggestCommands(input, serverID, sessionID string) ([]models.CompletionItem, error) {
-	store, sshMgr, err := e.unlockedDeps()
+	_, sshMgr, err := e.unlockedDeps()
 	if err != nil {
 		return nil, err
 	}
-	settings := store.GetSettings()
-	if !settings.AutocompleteEnabled {
-		return []models.CompletionItem{}, nil
-	}
-
-	var cwd, homeDir string
-	var cwdEntries, targetEntries []models.SFTPFileEntry
-	var containerNames []string
-	var env models.SessionAutocompleteEnv
-	if sessionID != "" {
-		cwd = sshMgr.GetSessionCWD(sessionID)
-		homeDir = sshMgr.GetSessionHomeDir(sessionID)
-		cwdEntries = sshMgr.PeekCachedDirEntries(sessionID, cwd)
-		containerNames = sshMgr.PeekCachedContainerNames(sessionID)
-		env = sshMgr.GetSessionAutocompleteEnv(sessionID)
-	}
-	parsed := autocomplete.ParseLine(input, cwd, homeDir)
-	if sessionID != "" && parsed.PathActive {
-		if parsed.TargetDir == cwd {
-			if len(cwdEntries) == 0 {
-				cwdEntries = sshMgr.WaitCachedDirEntries(sessionID, cwd, 180*time.Millisecond)
-			}
-			targetEntries = cwdEntries
-		} else {
-			targetEntries = sshMgr.WaitCachedDirEntries(sessionID, parsed.TargetDir, 180*time.Millisecond)
-		}
-	}
-
-	var history []models.CommandRecord
-	if settings.AutocompleteFromHistory {
-		history = store.ListHistory(serverID, 150)
-		if serverID != "" && len(history) < 200 {
-			for _, rec := range store.ListHistory("", 200) {
-				if rec.ServerID == serverID {
-					continue
-				}
-				history = append(history, rec)
-				if len(history) >= 200 {
-					break
-				}
-			}
-		}
-	}
-
-	servers := store.ListServers()
-	serverHosts := make([]string, 0, len(servers)*2)
-	seenHosts := make(map[string]bool, len(servers)*2)
-	addHost := func(raw string) {
-		val := strings.TrimSpace(raw)
-		if val == "" {
-			return
-		}
-		key := strings.ToLower(val)
-		if !seenHosts[key] {
-			seenHosts[key] = true
-			serverHosts = append(serverHosts, val)
-		}
-	}
-	for _, srv := range servers {
-		addHost(srv.Host)
-		name := strings.TrimSpace(srv.Name)
-		if name != "" && !strings.ContainsAny(name, " \t\r\n") {
-			addHost(name)
-		}
-	}
-
-	items := autocomplete.SuggestWithContext(autocomplete.SuggestRequest{
-		Input:          input,
-		CWD:            cwd,
-		HomeDir:        homeDir,
-		ServerID:       serverID,
-		Parsed:         &parsed,
-		CWDEntries:     cwdEntries,
-		TargetEntries:  targetEntries,
-		ContainerNames: containerNames,
-		Env:            env,
-		Shortcuts:      store.ListShortcuts(),
-		ServerHosts:    serverHosts,
-		History:        history,
-		IncludeHistory: settings.AutocompleteFromHistory,
-		Limit:          8,
-	})
-	if items == nil {
-		return []models.CompletionItem{}, nil
-	}
-	return items, nil
+	return sshMgr.SuggestCommandCompletions(sessionID, serverID, input), nil
 }
 
 func stripBracketedPasteMarkers(s string) string {

@@ -27,7 +27,7 @@ interface TerminalPaneProps {
   onToggleSftp: () => void
   onToggleRightDrawer: (mode: 'history' | 'shortcuts') => void
   onToggleAutocomplete: () => void
-  onReconnect: (serverId: string) => void
+  onReconnect: (serverId: string, replaceSessionId?: string) => void
   onOpenTunnels?: (serverId: string) => void
   onOpenOps?: () => void
   onOpenDockerOps?: () => void
@@ -167,6 +167,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
     onOpenSearch: openSearch,
     onPasteGuard: (text, bracketedPasteActive) =>
       setPendingPaste({ text, bracketedPasteActive }),
+    onToast,
     getBroadcastSessionIds,
   })
   resetTrackerRef.current = resetTracker
@@ -251,7 +252,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
           </div>
           <button
             type="button"
-            onClick={() => onReconnect(session.serverId)}
+            onClick={() => onReconnect(session.serverId, session.sessionId)}
             className="shrink-0 px-2 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/35 text-rose-100 text-[11px] transition"
           >
             重试连接

@@ -11,6 +11,7 @@ import (
 	"github.com/yellowdking/1001SSH/core/models"
 	"github.com/yellowdking/1001SSH/core/schema"
 	"github.com/yellowdking/1001SSH/core/sshclient"
+	"github.com/yellowdking/1001SSH/core/syncsvc"
 	"github.com/yellowdking/1001SSH/core/updater"
 	"github.com/yellowdking/1001SSH/core/vault"
 )
@@ -181,7 +182,7 @@ func (e *Engine) lockVaultInternal() error {
 	sc := e.syncCache
 	e.mu.RUnlock()
 	if sc != nil {
-		sc.clear("")
+		sc.Clear("")
 	}
 	diag.DefaultRecorder().Clear()
 	e.events.pushEnvelope(CoreEventEnvelope{Type: "vault:locked"})
@@ -215,7 +216,7 @@ func (e *Engine) resetVaultWithBackup() (string, error) {
 	e.bgCtx = nil
 	e.sshMgr = nil
 	e.store = nil
-	e.syncCache = newSyncPreviewCache()
+	e.syncCache = syncsvc.NewPreviewCache()
 	e.mu.Unlock()
 
 	if oldCancel != nil {
@@ -226,7 +227,7 @@ func (e *Engine) resetVaultWithBackup() (string, error) {
 		oldSSH.CloseAll()
 	}
 	if oldCache != nil {
-		oldCache.close()
+		oldCache.Close()
 	}
 	if oldStore != nil {
 		_ = oldStore.Close()

@@ -6,6 +6,7 @@ import (
 
 	"github.com/yellowdking/1001SSH/core/models"
 	"github.com/yellowdking/1001SSH/core/sshclient"
+	"github.com/yellowdking/1001SSH/core/syncsvc"
 	"github.com/yellowdking/1001SSH/core/vault"
 )
 
@@ -30,7 +31,7 @@ func (e *Engine) cancelAllSyncOnLock() {
 	sc := e.syncCache
 	e.mu.RUnlock()
 	if sc != nil {
-		sc.clear("")
+		sc.Clear("")
 	}
 }
 
@@ -43,20 +44,20 @@ func (e *Engine) clearStagedSyncPreview(previewID string) {
 	scCache := e.syncCache
 	e.mu.RUnlock()
 	if scCache != nil {
-		scCache.clear(id)
+		scCache.Clear(id)
 	}
 }
 
 func (e *Engine) buildSyncPreview(bundle models.SyncBundle) models.SyncReceivePreview {
 	if _, err := e.unlockedStore(); err != nil {
-		zeroSyncBundle(&bundle)
+		syncsvc.ZeroSyncBundle(&bundle)
 		return models.SyncReceivePreview{}
 	}
 	e.mu.RLock()
 	scCache := e.syncCache
 	e.mu.RUnlock()
 	if scCache == nil {
-		zeroSyncBundle(&bundle)
+		syncsvc.ZeroSyncBundle(&bundle)
 		return models.SyncReceivePreview{}
 	}
 	sc := len(bundle.Servers)
@@ -68,7 +69,7 @@ func (e *Engine) buildSyncPreview(bundle models.SyncBundle) models.SyncReceivePr
 	exp := bundle.ExportedAt
 	plat := bundle.SourcePlatform
 	dev := bundle.SourceDevice
-	id := scCache.put(bundle)
+	id := scCache.Put(bundle)
 	if id == "" {
 		return models.SyncReceivePreview{}
 	}
@@ -368,17 +369,21 @@ func (e *Engine) dispatchSyncRPC(method, payloadJSON string) (any, bool, error) 
 		if scCache == nil {
 			return nil, true, errors.New("同步缓存未初始化")
 		}
-		bundle, ok := scCache.peekClone(req.PreviewID)
+		bundle, ok, inProgress := scCache.Claim(req.PreviewID)
+		if inProgress {
+			return nil, true, errors.New("同步预览正在导入，请勿重复提交")
+		}
 		if !ok {
 			return nil, true, errors.New("预览已过期或已导入，请重新接收")
 		}
-		defer zeroSyncBundle(&bundle)
+		defer syncsvc.ZeroSyncBundle(&bundle)
 
 		sum, err := store.ImportSyncBundle(bundle, req.Mode)
 		if err != nil {
+			scCache.Release(req.PreviewID)
 			return nil, true, err
 		}
-		scCache.clear(req.PreviewID)
+		scCache.Clear(req.PreviewID)
 		reconcileEngineTunnels(store, sshMgr)
 		return sum, true, nil
 
@@ -393,7 +398,7 @@ func (e *Engine) dispatchSyncRPC(method, payloadJSON string) (any, bool, error) 
 		scCache := e.syncCache
 		e.mu.RUnlock()
 		if scCache != nil {
-			scCache.clear(req.PreviewID)
+			scCache.Clear(req.PreviewID)
 		}
 		return true, true, nil
 

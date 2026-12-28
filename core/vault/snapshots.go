@@ -315,13 +315,20 @@ func (s *Store) ListSnapshots() ([]models.VaultSnapshotInfo, error) {
 	return infos, nil
 }
 
-func (s *Store) isIdenticalToLatestSnapshotLocked() bool {
+func (s *Store) hasSnapshotableUserDataLocked() bool {
+	return len(s.data.Servers) > 0 ||
+		len(s.data.SSHKeys) > 0 ||
+		len(s.data.Tunnels) > 0 ||
+		len(s.data.Shortcuts) > 0 ||
+		len(s.data.Templates) > 0 ||
+		len(s.data.SetipProfiles) > 0 ||
+		len(s.data.SetipCombos) > 0
+}
+
+func (s *Store) hasReadableIdenticalSnapshotLocked() bool {
 	curDigest := vaultContentDigest(s.data)
 	if curDigest == ([32]byte{}) {
 		return false
-	}
-	if curDigest == s.lastSnapDigest {
-		return true
 	}
 	infos, paths := s.listSnapshotsInternalLocked()
 	if len(infos) == 0 || len(paths) == 0 {
@@ -340,6 +347,28 @@ func (s *Store) isIdenticalToLatestSnapshotLocked() bool {
 	latestDigest := vaultContentDigest(loaded)
 	s.lastSnapDigest = latestDigest
 	return curDigest == latestDigest
+}
+
+func (s *Store) ensurePreRestoreSnapshotLocked(reason string) error {
+	if !s.hasSnapshotableUserDataLocked() {
+		return nil
+	}
+	if s.hasReadableIdenticalSnapshotLocked() {
+		return nil
+	}
+	_, err := s.createSnapshotLocked(reason)
+	return err
+}
+
+func (s *Store) isIdenticalToLatestSnapshotLocked() bool {
+	curDigest := vaultContentDigest(s.data)
+	if curDigest == ([32]byte{}) {
+		return false
+	}
+	if curDigest == s.lastSnapDigest {
+		return true
+	}
+	return s.hasReadableIdenticalSnapshotLocked()
 }
 
 func (s *Store) RestoreSnapshot(id string) (models.VaultSnapshotInfo, error) {
@@ -371,8 +400,8 @@ func (s *Store) RestoreSnapshot(id string) (models.VaultSnapshotInfo, error) {
 	}
 	info.ID = cleanID
 
-	if !s.isIdenticalToLatestSnapshotLocked() {
-		_, _ = s.createSnapshotLocked("恢复前备份")
+	if err := s.ensurePreRestoreSnapshotLocked("恢复前备份"); err != nil {
+		return models.VaultSnapshotInfo{}, recErr("snapshot-restore", start, diag.Wrap(diag.ErrVaultSnapshot, diagDomain, "snapshot-restore", "恢复前创建本地备份失败，已保留原数据", err))
 	}
 
 	liveSync := cloneVaultSyncState(s.data.Sync)

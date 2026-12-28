@@ -1,8 +1,11 @@
 package engine
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -10,8 +13,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/yellowdking/1001SSH/core/models"
+	"github.com/yellowdking/1001SSH/core/sshkey"
+	"github.com/yellowdking/1001SSH/core/webdavsync"
+	"golang.org/x/crypto/ssh"
 )
 
 func newWebDAVTestEngine(t *testing.T) *Engine {
@@ -150,5 +157,187 @@ func TestEngineWebDAVRPCRedactionSyncRestoreAndClear(t *testing.T) {
 	cleared := callRPC[models.WebDAVSyncView](t, engA, "clearWebDAVConfig", `{}`)
 	if cleared.Configured || cleared.Enabled || cleared.HasURL || cleared.HasUsername || cleared.HasPassword || cleared.HasSyncPassword {
 		t.Fatalf("clearWebDAVConfig did not reset view: %+v", cleared)
+	}
+}
+
+func startGatedSSHServerForTunnelTest(t *testing.T, began, gate chan struct{}, credential string) (string, int) {
+	t.Helper()
+	hostPEM, _, err := sshkey.GenerateKeyPair("ed25519", "host", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.ParsePrivateKey([]byte(hostPEM))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &ssh.ServerConfig{
+		PasswordCallback: func(c ssh.ConnMetadata, pass []byte) (*ssh.Permissions, error) {
+			if c.User() == "test" && string(pass) == credential {
+				return nil, nil
+			}
+			return nil, errors.New("bad auth")
+		},
+	}
+	cfg.AddHostKey(signer)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	var beganOnce sync.Once
+	t.Cleanup(func() {
+		close(done)
+		_ = ln.Close()
+	})
+	go func() {
+		for {
+			c, aErr := ln.Accept()
+			if aErr != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer conn.Close()
+				beganOnce.Do(func() { close(began) })
+				select {
+				case <-gate:
+				case <-done:
+					return
+				case <-time.After(8 * time.Second):
+					return
+				}
+				sc, chans, reqs, hErr := ssh.NewServerConn(conn, cfg)
+				if hErr != nil {
+					return
+				}
+				defer sc.Close()
+				go func() {
+					for r := range reqs {
+						if r.WantReply {
+							_ = r.Reply(true, nil)
+						}
+					}
+				}()
+				for nc := range chans {
+					if nc.ChannelType() != "session" {
+						_ = nc.Reject(ssh.UnknownChannelType, "no")
+						continue
+					}
+					ch, chReqs, cErr := nc.Accept()
+					if cErr != nil {
+						continue
+					}
+					go func() {
+						for req := range chReqs {
+							if req.WantReply {
+								_ = req.Reply(true, nil)
+							}
+						}
+					}()
+					go func() {
+						_, _ = io.Copy(io.Discard, ch)
+						_ = ch.Close()
+					}()
+				}
+			}(c)
+		}
+	}()
+	ta := ln.Addr().(*net.TCPAddr)
+	return ta.IP.String(), ta.Port
+}
+
+func TestEngineTunnelLifecycleStopDeleteWebDAVAndInvalidSnapshot(t *testing.T) {
+	for _, scenario := range []string{"stop", "delete", "webdav", "invalidSnapshot"} {
+		t.Run(scenario, func(t *testing.T) {
+			started, gate := make(chan struct{}), make(chan struct{})
+			credential := newTestDeviceKeyHex(t)
+			host, port := startGatedSSHServerForTunnelTest(t, started, gate, credential)
+			eng := newWebDAVTestEngine(t)
+			st, m, err := eng.unlockedDeps()
+			if err != nil {
+				t.Fatal(err)
+			}
+			payload, _, _, err := st.ExportWebDAVArchive("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv, err := st.SaveServer(models.ServerSaveRequest{Name: "local", Host: host, Port: port, Username: "test", AuthType: models.AuthPassword, Password: credential})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rule, err := st.SaveTunnel(models.TunnelRule{ServerID: srv.ID, Mode: models.TunnelModeDynamic, BindHost: "127.0.0.1", ListenPort: 0})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer m.StopAllTunnels()
+
+			type outcome struct {
+				v   models.TunnelView
+				err error
+			}
+			done := make(chan outcome, 1)
+			go func() { v, err := m.StartTunnel(context.Background(), rule.ID); done <- outcome{v, err} }()
+			select {
+			case <-started:
+			case first := <-done:
+				t.Fatalf("precondition failed: %v", first.err)
+			case <-time.After(6 * time.Second):
+				t.Fatal("setup timeout")
+			}
+
+			if scenario == "stop" || scenario == "delete" {
+				raw, _ := json.Marshal(map[string]string{"id": rule.ID})
+				if !strings.Contains(eng.CallJSON(scenario+"Tunnel", string(raw)), `"ok":true`) {
+					t.Fatalf("%sTunnel failed", scenario)
+				}
+			}
+			close(gate)
+			ret := <-done
+			if scenario == "stop" || scenario == "delete" {
+				if ret.err == nil && ret.v.Status == models.TunnelStatusRunning {
+					t.Fatalf("start committed after %s: visible=%d status=%s", scenario, len(m.ListTunnels("")), ret.v.Status)
+				}
+				return
+			}
+			if ret.err != nil || ret.v.Status != models.TunnelStatusRunning {
+				t.Fatalf("setup tunnel start failed: %v", ret.err)
+			}
+
+			if scenario == "invalidSnapshot" {
+				raw := eng.CallJSON("restoreVaultSnapshot", `{"id":"missing"}`)
+				if !strings.Contains(raw, `"ok":false`) {
+					t.Fatalf("expected restore failure, got %s", raw)
+				}
+				list := m.ListTunnels("")
+				if len(list) != 1 || list[0].Status != models.TunnelStatusRunning {
+					t.Fatalf("invalid snapshot restore disrupted running tunnel: %+v", list)
+				}
+				return
+			}
+
+			sealed, err := webdavsync.SealArchive(payload, credential)
+			if err != nil {
+				t.Fatal(err)
+			}
+			httpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodGet {
+					w.WriteHeader(http.StatusMethodNotAllowed)
+					return
+				}
+				_, _ = w.Write(sealed)
+			}))
+			defer httpSrv.Close()
+			j, _ := json.Marshal(models.WebDAVSyncSaveRequest{URL: httpSrv.URL + "/data", SyncPassword: credential, Enabled: false})
+			if !strings.Contains(eng.CallJSON("restoreWebDAVSync", string(j)), `"ok":true`) {
+				t.Fatal("restoreWebDAVSync failed")
+			}
+			if len(m.ListTunnels("")) != 0 {
+				t.Fatal("expected restored vault with no tunnels")
+			}
+			c, err := net.DialTimeout("tcp", ret.v.ListenAddr, time.Second)
+			if err == nil {
+				_ = c.Close()
+				t.Fatal("restored vault empty but old tunnel listener still accepted TCP connection")
+			}
+		})
 	}
 }

@@ -23,7 +23,7 @@ interface SessionWorkspaceProps {
   onToggleSftp: (sessionId: string) => void
   onToggleRightDrawer: (mode: 'history' | 'shortcuts') => void
   onToggleAutocomplete: () => void
-  onReconnect: (serverId: string) => void
+  onReconnect: (serverId: string, replaceSessionId?: string) => void
   onOpenTunnels: (serverId: string) => void
   onOpenOps: (sessionId: string, initialTab?: OpsTab) => void
   getBroadcastSessionIds?: () => string[]

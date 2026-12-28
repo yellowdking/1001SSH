@@ -113,15 +113,25 @@ func (m *Manager) SFTPUpload(sessionID, localPath, remoteDir string) error {
 		existingMode os.FileMode
 	)
 	err = m.withSFTP(sessionID, func(sc *sftp.Client) error {
-		if existingSt, statErr := sc.Lstat(remotePath); statErr == nil && existingSt.Mode().IsRegular() {
-			existingMode = existingSt.Mode().Perm()
+		targetExists := false
+		if existingSt, statErr := sc.Lstat(remotePath); statErr == nil {
+			targetExists = true
+			if existingSt.Mode().IsRegular() {
+				existingMode = existingSt.Mode().Perm()
+			}
+		} else if isSFTPConnError(statErr) {
+			return statErr
 		}
 		f, oErr := sc.OpenFile(tmpPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
 		if oErr != nil {
 			if isSFTPConnError(oErr) {
 				return oErr
 			}
-			// Fallback to in-place open when hidden temp file creation is disallowed.
+			// Never fall back to O_TRUNC on an existing file when temp staging cannot be created.
+			if targetExists {
+				return oErr
+			}
+			// Safe to open directly when creating a brand-new file.
 			f2, oErr2 := sc.OpenFile(remotePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
 			if oErr2 != nil {
 				return oErr2

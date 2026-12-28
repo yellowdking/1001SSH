@@ -75,27 +75,27 @@ func (m *Manager) SFTPReadTextFile(sessionID, remotePath string) (models.RemoteF
 	return res, err
 }
 
-func writeRemoteFileContent(sc *sftp.Client, target string, data []byte, mode os.FileMode) error {
+func writeRemoteFileContent(sc *sftp.Client, target string, data []byte, mode os.FileMode) (opened bool, err error) {
 	f, err := sc.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if _, err := f.Write(data); err != nil {
 		_ = f.Close()
-		return err
+		return true, err
 	}
 	if err := f.Close(); err != nil {
-		return err
+		return true, err
 	}
 	if mode != 0 {
 		_ = sc.Chmod(target, mode)
 	}
-	return nil
+	return true, nil
 }
 
 // SFTPWriteTextFile writes edited text back to remotePath atomically via a temp file + rename
-// (resolving symlinks via RealPath so symlinks are preserved, and falling back to in-place write
-// when directory permissions or target semantics disallow rename), preserving existing file permissions.
+// (resolving symlinks via RealPath so symlinks are preserved, and refusing destructive in-place
+// fallback when temp-file staging fails on an existing file), preserving existing file permissions.
 func (m *Manager) SFTPWriteTextFile(sessionID, remotePath, content string) error {
 	clean := path.Clean(strings.TrimSpace(remotePath))
 	if clean == "" || clean == "/" || clean == "." {
@@ -103,6 +103,9 @@ func (m *Manager) SFTPWriteTextFile(sessionID, remotePath, content string) error
 	}
 
 	data := []byte(content)
+	if len(data) > maxEditableFileSize {
+		return fmt.Errorf("文件内容过大（超过 1 MB），内置编辑器仅支持 1 MB 以内的文本文件")
+	}
 	writeTarget := clean
 	err := m.withSFTP(sessionID, func(sc *sftp.Client) error {
 		target := clean
@@ -131,11 +134,13 @@ func (m *Manager) SFTPWriteTextFile(sessionID, remotePath, content string) error
 		}
 
 		var existingMode os.FileMode
+		targetExists := false
 		if st, statErr := sc.Stat(target); statErr == nil {
 			if st.IsDir() {
 				return fmt.Errorf("无法编辑目录")
 			}
 			existingMode = st.Mode().Perm()
+			targetExists = true
 		} else if isSFTPConnError(statErr) {
 			return statErr
 		}
@@ -143,7 +148,8 @@ func (m *Manager) SFTPWriteTextFile(sessionID, remotePath, content string) error
 		writeTarget = target
 		if allowAtomicRename {
 			tmpPath := path.Join(path.Dir(target), fmt.Sprintf(".%s.gssh-tmp-%s", path.Base(target), uuid.NewString()[:8]))
-			if wErr := writeRemoteFileContent(sc, tmpPath, data, existingMode); wErr == nil {
+			opened, wErr := writeRemoteFileContent(sc, tmpPath, data, existingMode)
+			if wErr == nil {
 				if rErr := renameRemote(sc, tmpPath, target, true); rErr == nil {
 					return nil
 				} else {
@@ -151,16 +157,24 @@ func (m *Manager) SFTPWriteTextFile(sessionID, remotePath, content string) error
 					if isSFTPConnError(rErr) {
 						return rErr
 					}
+					// Temp file wrote & closed cleanly (disk space & write path verified);
+					// fall back to in-place write only when rename itself is disallowed.
 				}
 			} else {
-				_ = sc.Remove(tmpPath)
+				if opened {
+					_ = sc.Remove(tmpPath)
+				}
 				if isSFTPConnError(wErr) {
 					return wErr
+				}
+				// Never truncate an existing file after a write failure or when staging is disallowed.
+				if opened || targetExists {
+					return fmt.Errorf("保存远程文件失败: %w", wErr)
 				}
 			}
 		}
 
-		if err := writeRemoteFileContent(sc, target, data, existingMode); err != nil {
+		if _, err := writeRemoteFileContent(sc, target, data, existingMode); err != nil {
 			if isSFTPConnError(err) {
 				return err
 			}

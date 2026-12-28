@@ -92,14 +92,19 @@ func (e *Engine) dispatchWebDAVRPC(method, payloadJSON string) (any, bool, error
 		if err := decodePayload(payloadJSON, &req); err != nil {
 			return nil, true, err
 		}
-		if _, err := e.unlockedStore(); err != nil {
+		store, sshMgr, err := e.unlockedDeps()
+		if err != nil {
 			return nil, true, err
 		}
 		if e.webdavMgr == nil {
 			return nil, true, errors.New("WebDAV 同步未初始化")
 		}
 		res, err := e.webdavMgr.Restore(e.bgContext(), req)
-		return res, true, err
+		if err != nil {
+			return res, true, err
+		}
+		reconcileEngineTunnels(store, sshMgr)
+		return res, true, nil
 
 	case "clearWebDAVConfig":
 		store, err := e.unlockedStore()

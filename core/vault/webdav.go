@@ -184,12 +184,16 @@ func (s *Store) SaveWebDAVConfig(req models.WebDAVSyncSaveRequest) (models.WebDA
 	}
 
 	prev := s.data.WebDAV
-	if next.URL != prev.URL || next.SyncPassword != prev.SyncPassword {
+	prevGen := s.webdavTargetGen
+	if next.URL != prev.URL || next.Username != prev.Username || next.SyncPassword != prev.SyncPassword {
 		next.LastSyncDigest = ""
+		next.LastSyncAt = ""
+		s.webdavTargetGen++
 	}
 	s.data.WebDAV = next
 	if err := s.saveLockedInternal(false); err != nil {
 		s.data.WebDAV = prev
+		s.webdavTargetGen = prevGen
 		return models.WebDAVSyncConfig{}, false, err
 	}
 
@@ -208,12 +212,21 @@ func (s *Store) ClearWebDAVConfig() (models.WebDAVSyncView, error) {
 		return models.WebDAVSyncView{}, errVaultLocked
 	}
 	prev := s.data.WebDAV
+	prevGen := s.webdavTargetGen
 	s.data.WebDAV = models.WebDAVSyncConfig{}
+	s.webdavTargetGen++
 	if err := s.saveLockedInternal(false); err != nil {
 		s.data.WebDAV = prev
+		s.webdavTargetGen = prevGen
 		return models.WebDAVSyncView{}, err
 	}
 	return webDAVViewFromConfig(s.data.WebDAV), nil
+}
+
+func (s *Store) WebDAVTargetGen() uint64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.webdavTargetGen
 }
 
 func (s *Store) UpdateWebDAVSyncMeta(lastSyncAt, lastSyncDigest string) error {
@@ -233,6 +246,32 @@ func (s *Store) UpdateWebDAVSyncMeta(lastSyncAt, lastSyncDigest string) error {
 		return err
 	}
 	return nil
+}
+
+func (s *Store) UpdateWebDAVSyncMetaIfMatching(expectedGen uint64, expectedCfg models.WebDAVSyncConfig, lastSyncAt, lastSyncDigest string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return false, errVaultClosed
+	}
+	if s.locked {
+		return false, errVaultLocked
+	}
+	cur := s.data.WebDAV
+	if s.webdavTargetGen != expectedGen ||
+		cur.URL != expectedCfg.URL ||
+		cur.Username != expectedCfg.Username ||
+		cur.SyncPassword != expectedCfg.SyncPassword {
+		return false, nil
+	}
+	prev := s.data.WebDAV
+	s.data.WebDAV.LastSyncAt = strings.TrimSpace(lastSyncAt)
+	s.data.WebDAV.LastSyncDigest = strings.TrimSpace(lastSyncDigest)
+	if err := s.saveLockedInternal(false); err != nil {
+		s.data.WebDAV = prev
+		return false, err
+	}
+	return true, nil
 }
 
 func (s *Store) ExportWebDAVArchive(appVersion string) (models.WebDAVArchivePayload, models.WebDAVSyncConfig, string, error) {
@@ -275,10 +314,8 @@ func (s *Store) ApplyWebDAVRestore(payload models.WebDAVArchivePayload, cfg mode
 		return models.WebDAVRestoreResult{}, fmt.Errorf("不支持的备份格式版本: %d", payload.SchemaVersion)
 	}
 
-	if len(s.data.Servers) > 0 || len(s.data.SSHKeys) > 0 || len(s.data.Tunnels) > 0 {
-		if !s.isIdenticalToLatestSnapshotLocked() {
-			_, _ = s.createSnapshotLocked("WebDAV 恢复前备份")
-		}
+	if err := s.ensurePreRestoreSnapshotLocked("WebDAV 恢复前备份"); err != nil {
+		return models.WebDAVRestoreResult{}, fmt.Errorf("恢复前创建本地备份失败，已保留原数据: %w", err)
 	}
 
 	prev := cloneVaultData(s.data)
@@ -328,9 +365,12 @@ func (s *Store) ApplyWebDAVRestore(payload models.WebDAVArchivePayload, cfg mode
 	next.WebDAV.LastSyncAt = strings.TrimSpace(syncedAt)
 	next.WebDAV.LastSyncDigest = vaultSyncableDigestLocked(next)
 
+	prevGen := s.webdavTargetGen
 	s.data = next
+	s.webdavTargetGen++
 	if err := s.saveLockedInternal(false); err != nil {
 		s.data = prev
+		s.webdavTargetGen = prevGen
 		return models.WebDAVRestoreResult{}, err
 	}
 	s.lastSnapDigest = vaultContentDigest(s.data)

@@ -2,6 +2,8 @@ package webdavsync
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -368,5 +371,199 @@ func TestWebDAVAutoSyncEmptyGuardAndRestoreAcrossMachines(t *testing.T) {
 	internalB, err := storeB.GetServerInternal(srvsB[0].ID)
 	if err != nil || internalB.Password != "root-password-1" {
 		t.Fatalf("restored server password mismatch: %+v err=%v", internalB, err)
+	}
+}
+
+func newWebDAVGuardStore(t *testing.T, addr string) (*vault.Store, *Manager, models.WebDAVSyncSaveRequest) {
+	t.Helper()
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	prot, err := crypto.NewRawKeyProtector(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := vault.Open(filepath.Join(t.TempDir(), "test.gsv"), prot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager(func() *vault.Store { return st }, "", nil)
+	t.Cleanup(func() { m.CancelOnLock(); _ = st.Close() })
+	req := models.WebDAVSyncSaveRequest{Enabled: true, URL: addr, SyncPassword: hex.EncodeToString(key)}
+	if _, _, err := st.SaveWebDAVConfig(req); err != nil {
+		t.Fatal(err)
+	}
+	return st, m, req
+}
+
+func TestWebDAVBlankVaultFailClosedOnLookupError(t *testing.T) {
+	for _, mode := range []string{"manual", "auto"} {
+		t.Run(mode, func(t *testing.T) {
+			mock := newMockWebDAVServer("", "")
+			var fail atomic.Bool
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodHead && fail.Load() {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					return
+				}
+				mock.ServeHTTP(w, r)
+			}))
+			defer srv.Close()
+			_, m, req := newWebDAVGuardStore(t, srv.URL+"/copy")
+			_, target, err := ResolveTargetURLs(req.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			u, _ := url.Parse(target)
+			original, err := SealArchive(models.WebDAVArchivePayload{SchemaVersion: 1, Servers: []models.ServerConfig{{Name: "original"}}}, req.SyncPassword)
+			if err != nil {
+				t.Fatal(err)
+			}
+			mock.files[u.Path] = original
+
+			fail.Store(true)
+			err = m.runUpload(context.Background(), mode == "auto", false)
+			mock.mu.Lock()
+			defer mock.mu.Unlock()
+			if err == nil || mock.putCount != 0 || string(mock.files[u.Path]) != string(original) {
+				t.Fatalf("blank vault overwrote backup on lookup 503: puts=%d moves=%d err=%v", mock.putCount, mock.moveCnt, err)
+			}
+		})
+	}
+}
+
+func TestWebDAVConcurrentUploadTempIsolation(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	mock := newMockWebDAVServer("", "")
+	var puts atomic.Int32
+	first := make(chan struct{})
+	second := make(chan struct{})
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			n := puts.Add(1)
+			mock.ServeHTTP(w, r)
+			if n == 1 {
+				close(first)
+				select {
+				case <-second:
+				case <-ctx.Done():
+				}
+			}
+			if n == 2 {
+				close(second)
+				select {
+				case <-release:
+				case <-ctx.Done():
+				}
+			}
+			return
+		}
+		mock.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+
+	cfg := models.WebDAVSyncConfig{URL: srv.URL + "/copy"}
+	_, u, err := ResolveTargetURLs(cfg.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest, _ := url.Parse(u)
+	a := make(chan error, 1)
+	b := make(chan error, 1)
+	go func() { a <- UploadAtomic(ctx, cfg, models.ProxyConfig{}, []byte("A")) }()
+	<-first
+	go func() { b <- UploadAtomic(ctx, cfg, models.ProxyConfig{}, []byte("B")) }()
+	e1 := <-a
+	mock.mu.Lock()
+	seen := string(mock.files[dest.Path])
+	mock.mu.Unlock()
+	close(release)
+	e2 := <-b
+	if e1 != nil || seen != "A" || e2 != nil {
+		t.Fatalf("concurrent temp collision: e1=%v seen=%q e2=%v", e1, seen, e2)
+	}
+}
+
+func TestWebDAVTargetChangeIgnoresStaleUploadMeta(t *testing.T) {
+	mock := newMockWebDAVServer("", "")
+	reached := make(chan struct{})
+	release := make(chan struct{})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "MOVE" {
+			close(reached)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return
+			}
+		}
+		mock.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+
+	st, m, req := newWebDAVGuardStore(t, srv.URL+"/first")
+	done := make(chan error, 1)
+	go func() { done <- m.runUpload(ctx, false, false) }()
+	<-reached
+	req.URL = srv.URL + "/second"
+	_, _, err := st.SaveWebDAVConfig(req)
+	close(release)
+	uploadErr := <-done
+	if err != nil || uploadErr != nil {
+		t.Fatalf("setup failed: save=%v upload=%v", err, uploadErr)
+	}
+	cfg, err := st.GetWebDAVConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.LastSyncDigest != "" || cfg.LastSyncAt != "" {
+		t.Fatalf("stale upload marked new target synced: digest=%q at=%q", cfg.LastSyncDigest, cfg.LastSyncAt)
+	}
+}
+
+func TestWebDAVRestoreFailurePreservesPendingAndShutdownFlushBounded(t *testing.T) {
+	mock := newMockWebDAVServer("", "")
+	srv := httptest.NewServer(mock)
+	defer srv.Close()
+
+	st, m, req := newWebDAVGuardStore(t, srv.URL+"/empty")
+	m.SetDebounceDelayForTest(time.Hour)
+	signal := make(chan struct{}, 1)
+	st.SetConfigMutationHook(func() { m.ScheduleAutoSync(); select { case signal <- struct{}{}: default: } })
+	if _, err := st.SaveServer(models.ServerSaveRequest{Name: "local", Host: "127.0.0.1", Port: 22, Username: "test", AuthType: models.AuthPassword, Password: req.SyncPassword}); err != nil {
+		t.Fatal(err)
+	}
+	<-signal
+	if _, err := m.Restore(context.Background(), req); err == nil {
+		t.Fatal("expected restore failure on empty remote")
+	}
+	m.stateMu.Lock()
+	pendingAfterFail := m.pending && m.timer != nil
+	m.stateMu.Unlock()
+	if !pendingAfterFail {
+		t.Fatal("failed restore cleared pending auto-sync")
+	}
+
+	// Bounded ShutdownFlush while another sync holds the lock.
+	m2 := NewManager(nil, "", nil)
+	m2.SetDebounceDelayForTest(time.Hour)
+	m2.ScheduleAutoSync()
+	if err := m2.lockSync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { m2.ShutdownFlush(30 * time.Millisecond); close(done) }()
+	select {
+	case <-done:
+		m2.unlockSync()
+	case <-time.After(500 * time.Millisecond):
+		m2.unlockSync()
+		<-done
+		t.Fatal("ShutdownFlush exceeded timeout while waiting for sync lock")
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yellowdking/1001SSH/core/autocomplete"
 	"github.com/yellowdking/1001SSH/core/models"
 	"golang.org/x/crypto/ssh"
 )
@@ -309,6 +310,101 @@ func isEnvVarKey(s string) bool {
 		}
 	}
 	return true
+}
+
+// SuggestCommandCompletions gathers session CWD/dir cache, environment probes,
+// history, shortcuts, and known server hosts to build unified command completions
+// shared across desktop and mobile engines.
+func (m *Manager) SuggestCommandCompletions(sessionID, serverID, input string) []models.CompletionItem {
+	if m == nil || m.store == nil {
+		return []models.CompletionItem{}
+	}
+	settings := m.store.GetSettings()
+	if !settings.AutocompleteEnabled {
+		return []models.CompletionItem{}
+	}
+
+	var cwd, homeDir string
+	var cwdEntries, targetEntries []models.SFTPFileEntry
+	var containerNames []string
+	var env models.SessionAutocompleteEnv
+	if sessionID != "" {
+		cwd = m.GetSessionCWD(sessionID)
+		homeDir = m.GetSessionHomeDir(sessionID)
+		cwdEntries = m.PeekCachedDirEntries(sessionID, cwd)
+		containerNames = m.PeekCachedContainerNames(sessionID)
+		env = m.GetSessionAutocompleteEnv(sessionID)
+	}
+	parsed := autocomplete.ParseLine(input, cwd, homeDir)
+	if sessionID != "" && parsed.PathActive {
+		if parsed.TargetDir == cwd {
+			if len(cwdEntries) == 0 {
+				cwdEntries = m.WaitCachedDirEntries(sessionID, cwd, 180*time.Millisecond)
+			}
+			targetEntries = cwdEntries
+		} else {
+			targetEntries = m.WaitCachedDirEntries(sessionID, parsed.TargetDir, 180*time.Millisecond)
+		}
+	}
+
+	var history []models.CommandRecord
+	if settings.AutocompleteFromHistory {
+		history = m.store.ListHistory(serverID, 150)
+		if serverID != "" && len(history) < 200 {
+			for _, rec := range m.store.ListHistory("", 200) {
+				if rec.ServerID == serverID {
+					continue
+				}
+				history = append(history, rec)
+				if len(history) >= 200 {
+					break
+				}
+			}
+		}
+	}
+
+	servers := m.store.ListServers()
+	serverHosts := make([]string, 0, len(servers)*2)
+	seenHosts := make(map[string]bool, len(servers)*2)
+	addHost := func(raw string) {
+		val := strings.TrimSpace(raw)
+		if val == "" {
+			return
+		}
+		key := strings.ToLower(val)
+		if !seenHosts[key] {
+			seenHosts[key] = true
+			serverHosts = append(serverHosts, val)
+		}
+	}
+	for _, srv := range servers {
+		addHost(srv.Host)
+		name := strings.TrimSpace(srv.Name)
+		if name != "" && !strings.ContainsAny(name, " \t\r\n") {
+			addHost(name)
+		}
+	}
+
+	items := autocomplete.SuggestWithContext(autocomplete.SuggestRequest{
+		Input:          input,
+		CWD:            cwd,
+		HomeDir:        homeDir,
+		ServerID:       serverID,
+		Parsed:         &parsed,
+		CWDEntries:     cwdEntries,
+		TargetEntries:  targetEntries,
+		ContainerNames: containerNames,
+		Env:            env,
+		Shortcuts:      m.store.ListShortcuts(),
+		ServerHosts:    serverHosts,
+		History:        history,
+		IncludeHistory: settings.AutocompleteFromHistory,
+		Limit:          8,
+	})
+	if items == nil {
+		return []models.CompletionItem{}
+	}
+	return items
 }
 
 func parseSessionEnvProbeOutput(raw string) models.SessionAutocompleteEnv {

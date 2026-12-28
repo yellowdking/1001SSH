@@ -20,7 +20,7 @@ interface Props {
   proxyStatus?: RemoteProxyStatus | null
   proxyBusy?: boolean
   onToggleProxy?: () => void
-  onReconnect: (serverId: string) => void
+  onReconnect: (serverId: string, replaceSessionId?: string) => void
   onToggleAutocomplete: () => void
   onToggleSearch: () => void
   onToggleSftp: () => void
@@ -97,7 +97,7 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
       <div className="flex items-center gap-1 shrink-0">
         {(session.status === 'disconnected' || session.status === 'error') && (
           <button
-            onClick={() => onReconnect(session.serverId)}
+            onClick={() => onReconnect(session.serverId, session.sessionId)}
             className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-indigo-500/20 text-indigo-300 hover:bg-indigo-500/30 border border-indigo-500/30 transition"
           >
             <RefreshCw className="w-3 h-3" />

@@ -73,6 +73,17 @@ func TestFormatShortcutFillInputSafety(t *testing.T) {
 	}
 }
 
+func runShortcutPayload(
+	ctxDone <-chan struct{},
+	getStopCh func() <-chan struct{},
+	command string,
+	execute bool,
+	writeInput func(string) error,
+) error {
+	var runner sessionShortcutRunner
+	return runner.run(ctxDone, getStopCh, command, execute, writeInput)
+}
+
 func TestRunShortcutPayloadFillVsExecute(t *testing.T) {
 	// Single-line execute=false writes plain command without CR/LF.
 	var writes []string

@@ -11,8 +11,44 @@ import (
 
 	"github.com/yellowdking/1001SSH/core/models"
 	"github.com/yellowdking/1001SSH/core/sshkey"
+	"github.com/yellowdking/1001SSH/core/syncsvc"
 	"github.com/yellowdking/1001SSH/core/testkit"
 )
+
+func sampleTestBundle() models.SyncBundle {
+	now := time.Now().UTC()
+	return models.SyncBundle{
+		SchemaVersion:  1,
+		ExportedAt:     now.Format(time.RFC3339),
+		SourcePlatform: "windows",
+		SourceDevice:   "test-host",
+		Servers: []models.ServerConfig{
+			{
+				ID:              "srv-1",
+				Name:            "prod-1",
+				Host:            "10.0.0.1",
+				Port:            22,
+				Username:        "root",
+				Password:        "s3cr3t-password",
+				LastConnectedAt: &now,
+			},
+		},
+		SSHKeys: []models.SSHKeyRecord{
+			{
+				ID:            "key-1",
+				Name:          "prod-key",
+				PrivateKeyPEM: "-----BEGIN OPENSSH PRIVATE KEY-----\nSECRET\n-----END OPENSSH PRIVATE KEY-----",
+				Passphrase:    "key-pass",
+			},
+		},
+		Shortcuts: []models.CommandShortcut{
+			{ID: "sc-1", Name: "top", Command: "htop"},
+		},
+		Templates: []models.BuiltinTemplate{
+			{ID: "tpl-1", Name: "disk", Command: "df -h"},
+		},
+	}
+}
 
 func TestApplySyncReceiveCloneZeroAndKeepOnError(t *testing.T) {
 	app, store := newTestAppWithVault(t)
@@ -52,12 +88,12 @@ func TestApplySyncReceiveCloneZeroAndKeepOnError(t *testing.T) {
 	if _, err := app.ApplySyncReceive(preview.PreviewID, "unsupported-mode"); err == nil {
 		t.Fatal("expected invalid mode error")
 	}
-	peeked, ok := app.syncCache.peekClone(preview.PreviewID)
+	peeked, ok := app.syncCache.PeekClone(preview.PreviewID)
 	if !ok || len(peeked.Servers) != 1 || peeked.Servers[0].Password != "top-secret-password" ||
 		len(peeked.SSHKeys) != 1 || peeked.SSHKeys[0].PrivateKeyPEM != pemStr {
 		t.Fatalf("cached preview corrupted after error: ok=%v bundle=%+v", ok, peeked)
 	}
-	zeroSyncBundle(&peeked)
+	syncsvc.ZeroSyncBundle(&peeked)
 
 	// Valid apply succeeds and deletes preview from cache.
 	sum, err := app.ApplySyncReceive(preview.PreviewID, "merge")
@@ -67,7 +103,7 @@ func TestApplySyncReceiveCloneZeroAndKeepOnError(t *testing.T) {
 	if sum.ServersAdded != 1 || sum.KeysAdded != 1 {
 		t.Fatalf("unexpected import summary: %+v", sum)
 	}
-	if _, ok := app.syncCache.peekClone(preview.PreviewID); ok {
+	if _, ok := app.syncCache.PeekClone(preview.PreviewID); ok {
 		t.Fatal("expected preview removed from cache after successful apply")
 	}
 	srv, err := store.GetServerInternal("srv-sync-1")
@@ -205,7 +241,7 @@ func TestLockVaultCancelsShortcutsSyncSessionsAndGatesSessionRPCs(t *testing.T) 
 	if writes.Load() != writesAtLock {
 		t.Fatalf("shortcut runner continued writing after LockVault: before=%d after=%d", writesAtLock, writes.Load())
 	}
-	if _, ok := app.syncCache.peekClone(pv.PreviewID); ok {
+	if _, ok := app.syncCache.PeekClone(pv.PreviewID); ok {
 		t.Fatal("expected pending sync preview wiped on LockVault")
 	}
 
@@ -328,5 +364,43 @@ func TestCloneSyncBundleTunnelsTombstonesAndReconcile(t *testing.T) {
 	views, err := app.ListTunnels("")
 	if err != nil || len(views) != 1 || views[0].ID != "tun-new" {
 		t.Fatalf("expected active deleted tunnel reconciled away, got %+v err=%v", views, err)
+	}
+}
+
+func TestApplySyncReceivePreservesPreviewOnErrorAndDeletesOnSuccess(t *testing.T) {
+	app, store := newTestAppWithVault(t)
+
+	bundle := models.SyncBundle{
+		SchemaVersion:  1,
+		ExportedAt:     time.Now().UTC().Format(time.RFC3339),
+		SourcePlatform: "android",
+		SourceDevice:   "Pixel",
+		Servers: []models.ServerConfig{
+			{ID: "sync-srv-1", Name: "Synced", Host: "10.8.0.1", Port: 22, Username: "root", Password: "secret"},
+		},
+	}
+	previewID := app.syncCache.Put(bundle)
+
+	// Invalid mode fails ImportSyncBundle -> preview MUST remain intact for retry.
+	if _, err := app.ApplySyncReceive(previewID, "invalid-mode"); err == nil {
+		t.Fatal("expected error for invalid import mode")
+	}
+
+	// Retry with valid mode MUST succeed using preserved preview.
+	sum, err := app.ApplySyncReceive(previewID, "merge")
+	if err != nil || sum.ServersAdded != 1 || len(store.ListServers()) != 1 {
+		t.Fatalf("expected retry ApplySyncReceive to succeed, sum=%+v err=%v", sum, err)
+	}
+
+	// Second apply after success must fail because preview was deleted & zeroed on success.
+	if _, err := app.ApplySyncReceive(previewID, "merge"); err == nil {
+		t.Fatal("expected preview to be removed after successful import")
+	}
+
+	// ClearSyncPreview("") safely clears remaining previews without error.
+	p2 := app.syncCache.Put(sampleTestBundle())
+	app.ClearSyncPreview("")
+	if _, ok := app.syncCache.PeekClone(p2); ok {
+		t.Fatal("expected ClearSyncPreview('') to wipe all previews")
 	}
 }

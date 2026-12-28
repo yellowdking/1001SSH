@@ -103,7 +103,7 @@ type Engine struct {
 	sshMgr            *sshclient.Manager
 	syncMgr           *syncsvc.Manager
 	webdavMgr         *webdavsync.Manager
-	syncCache         *syncPreviewCache
+	syncCache         *syncsvc.PreviewCache
 	events            *eventQueue
 	inboxMu           sync.Mutex
 	inboxFetchRunning bool
@@ -121,7 +121,7 @@ type Engine struct {
 func NewEngine() *Engine {
 	e := &Engine{
 		events:          newEventQueue(),
-		syncCache:       newSyncPreviewCache(),
+		syncCache:       syncsvc.NewPreviewCache(),
 		shortcutRunners: make(map[string]*sessionShortcutRunner),
 		composeChecked:  make(map[string]time.Time),
 	}
@@ -300,7 +300,7 @@ func (e *Engine) initInternal(cfg InitConfig) string {
 	e.bgCtx = bgCtx
 	e.bgCancel = bgCancel
 	if e.syncCache == nil {
-		e.syncCache = newSyncPreviewCache()
+		e.syncCache = syncsvc.NewPreviewCache()
 	}
 	e.mu.Unlock()
 
@@ -395,7 +395,7 @@ func (e *Engine) teardownExistingLocked() {
 	e.sshMgr = nil
 	e.store = nil
 	e.overrodeTmpDir = false
-	e.syncCache = newSyncPreviewCache()
+	e.syncCache = syncsvc.NewPreviewCache()
 	e.initialized = false
 	e.mu.Unlock()
 
@@ -411,7 +411,7 @@ func (e *Engine) teardownExistingLocked() {
 		oldSSH.CloseAll()
 	}
 	if oldCache != nil {
-		oldCache.close()
+		oldCache.Close()
 	}
 	if oldStore != nil {
 		_ = oldStore.Close()
