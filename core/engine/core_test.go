@@ -76,8 +76,8 @@ func TestCoreEngineVaultLifecycleLockUnlockResetAndBiometricLock(t *testing.T) {
 	if err := json.Unmarshal([]byte(initRaw), &initResp); err != nil || !initResp.OK {
 		t.Fatalf("Init failed: %s (err=%v)", initRaw, err)
 	}
-	if gotVer := eng.getAppVersion(); gotVer != "2.8.7" {
-		t.Fatalf("expected default getAppVersion() == 2.8.7, got %q", gotVer)
+	if gotVer := eng.getAppVersion(); gotVer != defaultAppVersion {
+		t.Fatalf("expected default getAppVersion() == %s, got %q", defaultAppVersion, gotVer)
 	}
 	if initResp.Data.Locked || initResp.Data.HasPassword {
 		t.Fatalf("expected fresh vault unlocked without password, got %+v", initResp.Data)
@@ -541,8 +541,8 @@ func TestEngineLockDiagWipeVaultSecurityInfoSessionCWDAndCancelTransfer(t *testi
 	if raw := eng.InitSimple(dataDir, tempDir, "", "", keyHex, ""); !strings.Contains(raw, `"ok":true`) {
 		t.Fatalf("Init failed: %s", raw)
 	}
-	if gotVer := eng.getAppVersion(); gotVer != "2.8.7" {
-		t.Fatalf("expected defaultAppVersion 2.8.7, got %q", gotVer)
+	if gotVer := eng.getAppVersion(); gotVer != defaultAppVersion {
+		t.Fatalf("expected defaultAppVersion %s, got %q", defaultAppVersion, gotVer)
 	}
 
 	// Create 1 server + 1 tunnel -> verify getVaultSecurityInfo & getSyncOverview report accurate counts
