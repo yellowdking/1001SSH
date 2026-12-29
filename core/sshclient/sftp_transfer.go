@@ -214,11 +214,8 @@ func uploadConcurrency(size int64) int {
 
 // SFTPDownload streams a remote file directly to localPath (rebuilding a stale SFTP client on open error).
 func (m *Manager) SFTPDownload(sessionID, remotePath, localPath string) error {
-	if strings.TrimSpace(remotePath) == "" || strings.ContainsRune(remotePath, 0) {
-		return fmt.Errorf("无效的远程文件路径")
-	}
-	cleanRemote := path.Clean(strings.TrimSpace(remotePath))
-	if cleanRemote == "/" || cleanRemote == "." || cleanRemote == ".." {
+	cleanRemote, ok := cleanRemoteFilePath(remotePath)
+	if !ok {
 		return fmt.Errorf("无效的远程文件路径")
 	}
 	fileName := path.Base(cleanRemote)

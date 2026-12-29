@@ -17,8 +17,8 @@ import (
 
 // Chmod updates POSIX permissions on remotePath via SFTP and invalidates its parent directory cache.
 func (m *Manager) Chmod(sessionID, remotePath string, mode os.FileMode) error {
-	clean := path.Clean(strings.TrimSpace(remotePath))
-	if clean == "" || clean == "/" || clean == "." {
+	clean, ok := cleanRemoteFilePath(remotePath)
+	if !ok {
 		return fmt.Errorf("无效的远程路径")
 	}
 	if err := m.withSFTP(sessionID, func(sc *sftp.Client) error {
@@ -42,8 +42,8 @@ func (m *Manager) DownloadFolderTarGz(sessionID, remotePath, localDestPath strin
 	if err != nil {
 		return err
 	}
-	clean := path.Clean(strings.TrimSpace(remotePath))
-	if clean == "" || clean == "/" || clean == "." {
+	clean, ok := cleanRemoteFilePath(remotePath)
+	if !ok {
 		return fmt.Errorf("无效的远程目录路径")
 	}
 	if strings.TrimSpace(localDestPath) == "" {

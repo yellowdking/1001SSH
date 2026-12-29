@@ -424,3 +424,42 @@ func TestBuildSFTPEntriesPropagatesConnError(t *testing.T) {
 		t.Fatalf("expected SFTP connection error propagated from buildSFTPEntries, got %v", bErr)
 	}
 }
+
+func TestSFTPEditorTrailingSpaceAndUTF8Guard(t *testing.T) {
+	gbkBytes := []byte{0xD6, 0xD0, 0xCE, 0xC4} // "中文" in GBK (invalid UTF-8)
+	fs := &memRWFS{
+		nodes: map[string]*memRWNode{
+			"/":           {name: "/", mode: os.ModeDir | 0o755},
+			"/notes.txt":  {name: "notes.txt", mode: 0o644, data: []byte("plain")},
+			"/notes.txt ": {name: "notes.txt ", mode: 0o644, data: []byte("trailing")},
+			"/gbk.txt":    {name: "gbk.txt", mode: 0o644, data: gbkBytes},
+		},
+	}
+	cli := newPipeConcurrentSFTPClient(t, fs)
+	m := NewManager(nil, nil)
+	m.sessions["s1"] = &sessionState{sftpClient: cli, dirCache: map[string]dirCacheEntry{}}
+
+	// 1. Reading & writing a filename with trailing space must NOT hit sibling "notes.txt".
+	got, err := m.SFTPReadTextFile("s1", "/notes.txt ")
+	if err != nil {
+		t.Fatalf("read trailing-space file failed: %v", err)
+	}
+	if got.Path != "/notes.txt " || got.Content != "trailing" {
+		t.Fatalf("unexpected trailing-space read: %+v", got)
+	}
+	if err := m.SFTPWriteTextFile("s1", "/notes.txt ", "updated-trailing"); err != nil {
+		t.Fatalf("write trailing-space file failed: %v", err)
+	}
+	fs.mu.Lock()
+	plainData := string(fs.nodes["/notes.txt"].data)
+	spaceData := string(fs.nodes["/notes.txt "].data)
+	fs.mu.Unlock()
+	if plainData != "plain" || spaceData != "updated-trailing" {
+		t.Fatalf("wrong file modified: plain=%q space=%q", plainData, spaceData)
+	}
+
+	// 2. Non-UTF-8 file (e.g. GBK) must be rejected before editing.
+	if _, err := m.SFTPReadTextFile("s1", "/gbk.txt"); err == nil || !strings.Contains(err.Error(), "UTF-8") {
+		t.Fatalf("expected UTF-8 rejection error for GBK file, got %v", err)
+	}
+}

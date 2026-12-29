@@ -78,8 +78,8 @@ func (m *Manager) SFTPRename(sessionID, oldPath, newPath string) error {
 // SFTPAlignPermissions aligns remotePath's permissions (and best-effort uid/gid)
 // to match sibling files/directories in its parent directory.
 func (m *Manager) SFTPAlignPermissions(sessionID, remotePath string) (string, error) {
-	clean := path.Clean(strings.TrimSpace(remotePath))
-	if clean == "" || clean == "/" || clean == "." {
+	clean, ok := cleanRemoteFilePath(remotePath)
+	if !ok {
 		return "", fmt.Errorf("无效的目标路径")
 	}
 

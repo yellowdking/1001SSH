@@ -28,8 +28,8 @@ func (m *Manager) SFTPDownloadPacked(sessionID, remotePath, localDir string) (in
 	if err != nil {
 		return 0, err
 	}
-	clean := path.Clean(strings.TrimSpace(remotePath))
-	if clean == "" || clean == "/" || clean == "." {
+	clean, ok := cleanRemoteFilePath(remotePath)
+	if !ok {
 		return 0, fmt.Errorf("无效的远程目录路径")
 	}
 	if err := m.ensureSSHMatchesSFTPRoot(sessionID); err != nil {

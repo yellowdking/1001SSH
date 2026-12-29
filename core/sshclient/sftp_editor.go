@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/pkg/sftp"
@@ -15,10 +16,21 @@ import (
 
 const maxEditableFileSize = 1024 * 1024 // 1 MB
 
+func cleanRemoteFilePath(remotePath string) (string, bool) {
+	if strings.TrimSpace(remotePath) == "" || strings.ContainsRune(remotePath, 0) {
+		return "", false
+	}
+	clean := path.Clean(remotePath)
+	if clean == "" || clean == "/" || clean == "." || clean == ".." {
+		return "", false
+	}
+	return clean, true
+}
+
 // SFTPReadTextFile reads a remote text/config file for the built-in editor.
 func (m *Manager) SFTPReadTextFile(sessionID, remotePath string) (models.RemoteFileContent, error) {
-	clean := path.Clean(strings.TrimSpace(remotePath))
-	if clean == "" || clean == "/" || clean == "." {
+	clean, ok := cleanRemoteFilePath(remotePath)
+	if !ok {
 		return models.RemoteFileContent{}, fmt.Errorf("无效的文件路径")
 	}
 
@@ -64,6 +76,9 @@ func (m *Manager) SFTPReadTextFile(sessionID, remotePath string) (models.RemoteF
 		if bytes.IndexByte(raw[:probeLen], 0x00) >= 0 {
 			return fmt.Errorf("检测到二进制文件，请直接下载查看")
 		}
+		if !utf8.Valid(raw) {
+			return fmt.Errorf("暂不支持编辑非 UTF-8 编码文件，请下载到本地编辑")
+		}
 
 		res = models.RemoteFileContent{
 			Path:    clean,
@@ -97,8 +112,8 @@ func writeRemoteFileContent(sc *sftp.Client, target string, data []byte, mode os
 // (resolving symlinks via RealPath so symlinks are preserved, and refusing destructive in-place
 // fallback when temp-file staging fails on an existing file), preserving existing file permissions.
 func (m *Manager) SFTPWriteTextFile(sessionID, remotePath, content string) error {
-	clean := path.Clean(strings.TrimSpace(remotePath))
-	if clean == "" || clean == "/" || clean == "." {
+	clean, ok := cleanRemoteFilePath(remotePath)
+	if !ok {
 		return fmt.Errorf("无效的文件路径")
 	}
 
@@ -124,8 +139,7 @@ func (m *Manager) SFTPWriteTextFile(sessionID, remotePath, content string) error
 				// Do not rename over an unresolved symlink; write in-place to follow the link.
 				allowAtomicRename = false
 			} else {
-				realClean := path.Clean(strings.TrimSpace(realTarget))
-				if realClean != "" && realClean != "/" && realClean != "." && realClean != clean {
+				if realClean, ok := cleanRemoteFilePath(realTarget); ok && realClean != clean {
 					target = realClean
 				} else {
 					allowAtomicRename = false

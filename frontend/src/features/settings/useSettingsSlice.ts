@@ -5,15 +5,6 @@ import { DEFAULT_TERMINAL_FONT } from '../terminal/terminalTheme'
 import { applyDomSkin, normalizeSkinId, readStoredSkinId } from '../../shared/theme/skins'
 import type { SliceContext } from '../../shared/hooks/sliceContext'
 
-export function sameSettings(a: AppSettings, b: AppSettings): boolean {
-  const keys = Object.keys(a) as Array<keyof AppSettings>
-  if (keys.length !== Object.keys(b).length) return false
-  for (const k of keys) {
-    if (a[k] !== b[k]) return false
-  }
-  return true
-}
-
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'jade_ice',
   autocompleteEnabled: true,

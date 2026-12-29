@@ -67,16 +67,6 @@ func sanitizeServers(in []models.ServerConfig, defaultKeepAlive int) []models.Se
 	return out
 }
 
-func sanitizeServersWithMaps(
-	in []models.ServerConfig,
-	defaultKeepAlive int,
-	keyMap map[string]string,
-	validKeyIDs map[string]bool,
-) []models.ServerConfig {
-	out, _, _ := sanitizeServersWithMapsAndIDs(in, defaultKeepAlive, keyMap, validKeyIDs)
-	return out
-}
-
 func sanitizeServersWithMapsAndIDs(
 	in []models.ServerConfig,
 	defaultKeepAlive int,

@@ -16,8 +16,8 @@ func (m *Manager) SFTPExtractArchive(sessionID, remotePath string) (string, erro
 	if err != nil {
 		return "", err
 	}
-	clean := path.Clean(strings.TrimSpace(remotePath))
-	if clean == "" || clean == "/" || clean == "." {
+	clean, ok := cleanRemoteFilePath(remotePath)
+	if !ok {
 		return "", fmt.Errorf("无效的压缩包路径")
 	}
 	if err := m.ensureSSHMatchesSFTPRoot(sessionID); err != nil {

@@ -11,10 +11,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// getKeyDeployPostProbeDialTimeout/setKeyDeployPostProbeDialTimeout alias the post-hardening
-// verification dial timeout knob (shared with getKeyDeployVerifyTimeout).
-func getKeyDeployPostProbeDialTimeout() time.Duration { return getKeyDeployVerifyTimeout() }
-
+// setKeyDeployPostProbeDialTimeout aliases the post-hardening verification dial timeout knob.
 func setKeyDeployPostProbeDialTimeout(d time.Duration) time.Duration {
 	return setKeyDeployVerifyTimeout(d)
 }
@@ -71,10 +68,6 @@ func briefVerifyErrorReason(err error) string {
 	}
 }
 
-func formatPostProbeRollbackMessage(newPort, oldPort int, rbOut []byte, rbErr error) string {
-	return formatPostProbeRollbackMessageWithReason(newPort, oldPort, nil, rbOut, rbErr)
-}
-
 func formatPostProbeRollbackMessageWithReason(newPort, oldPort int, verifyErr error, rbOut []byte, rbErr error) string {
 	portChanged := newPort > 0 && newPort != oldPort
 	if rbErr == nil {
@@ -95,15 +88,4 @@ func formatPostProbeRollbackMessageWithReason(newPort, oldPort int, verifyErr er
 // probeKeyAuthOnce performs one fresh key-auth dial against host:port pinned to expectedHostKey.
 func (m *Manager) probeKeyAuthOnce(ctx context.Context, srv *models.ServerConfig, keyID string, port int, expectedHostKey ssh.PublicKey, dialTimeout time.Duration) error {
 	return m.probeDeployedKey(ctx, srv, port, keyID, expectedHostKey, dialTimeout)
-}
-
-// probePostHardening verifies key login on the final port with retries.
-func (m *Manager) probePostHardening(ctx context.Context, srv *models.ServerConfig, keyID string, finalPort int, expectedHostKey ssh.PublicKey) error {
-	if m.verifyHardenedEndpoint(ctx, srv, finalPort, keyID, expectedHostKey) {
-		return nil
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	return fmt.Errorf("端口 %d 密钥复核失败", finalPort)
 }
