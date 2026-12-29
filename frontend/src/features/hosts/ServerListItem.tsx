@@ -2,7 +2,7 @@ import React from 'react'
 import { Activity, Edit3, Globe, KeyRound, Lock, Trash2, Waypoints } from 'lucide-react'
 import type { ServerLatencyResult, ServerView } from '../../types'
 import { formatLatencyBadge } from './useHostsSlice'
-import { formatOsDisplayName, OsIcon } from './OsIcon'
+import { hasKnownOsIcon, OsIcon } from './OsIcon'
 
 export function formatAuthTypeBadge(authType: ServerView['authType']): { label: string; kind: 'key' | 'password' | 'both' } {
   switch (authType) {
@@ -42,7 +42,7 @@ export const ServerListItem: React.FC<Props> = React.memo(({
   const hasJump = server.jumpHost?.mode && server.jumpHost.mode !== 'none'
   const authBadge = formatAuthTypeBadge(server.authType)
   const latencyLabel = formatLatencyBadge(latency)
-  const osLabel = formatOsDisplayName(server.detectedOs)
+  const hasKnownOs = hasKnownOsIcon(server.detectedOs)
 
   return (
     <div
@@ -60,15 +60,17 @@ export const ServerListItem: React.FC<Props> = React.memo(({
       className="group relative rounded-lg px-2.5 py-2 bg-transparent hover:bg-ag-elevated/90 border border-transparent hover:border-ag-border focus:outline-none focus-visible:bg-ag-elevated/90 focus-visible:border-indigo-500/50 focus-visible:ring-1 focus-visible:ring-indigo-500/60 transition cursor-pointer"
     >
       <div className="flex items-start justify-between gap-1.5">
-        <div className="flex items-start gap-2 min-w-0 flex-1">
-          <span
-            className="relative mt-0.5 w-4 h-4 shrink-0 inline-flex items-center justify-center text-ag-muted"
-            title={osLabel || undefined}
-          >
-            <OsIcon osId={server.detectedOs} className="w-4 h-4" />
-            {server.color && (
+        <div className="flex items-start gap-2.5 min-w-0 flex-1">
+          <span className="relative mt-0.5 shrink-0 inline-flex">
+            <OsIcon
+              osId={server.detectedOs}
+              fallbackBg={server.color || undefined}
+              className="w-8 h-8 rounded-[9px]"
+              iconClassName="w-[18px] h-[18px]"
+            />
+            {server.color && hasKnownOs && (
               <span
-                className="absolute -bottom-0.5 -right-0.5 w-1.5 h-1.5 rounded-full ring-[1.5px] ring-ag-sidebar"
+                className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full ring-[1.5px] ring-ag-sidebar"
                 style={{ backgroundColor: server.color }}
                 aria-hidden="true"
               />
