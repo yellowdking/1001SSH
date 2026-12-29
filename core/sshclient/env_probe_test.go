@@ -469,7 +469,6 @@ func TestOSDetectionParsingAndLocalCacheIsolation(t *testing.T) {
 		{"almalinux", "__GSSH_OS__\nLinux\nID=\"almalinux\"\n__GSSH_BINS__\n", "alma"},
 		{"alpine", "__GSSH_OS__\nLinux\nID=alpine\n__GSSH_BINS__\n", "alpine"},
 		{"openwrt", "__GSSH_OS__\nLinux\nID=\"openwrt\"\n__GSSH_BINS__\n", "openwrt"},
-		{"synology", "__GSSH_OS__\nLinux\n__SYNO__\nID=linux\n__GSSH_BINS__\n", "synology"},
 		{"macos", "__GSSH_OS__\nDarwin\n__GSSH_BINS__\n", "macos"},
 		{"freebsd", "__GSSH_OS__\nFreeBSD\n__GSSH_BINS__\n", "freebsd"},
 		{"windows", "__GSSH_OS__\nMINGW64_NT-10.0\n__GSSH_BINS__\n", "windows"},

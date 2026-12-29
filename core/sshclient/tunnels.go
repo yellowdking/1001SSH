@@ -14,7 +14,6 @@ import (
 )
 
 type tunnelStartFlight struct {
-	gen      uint64
 	serverID string
 	rule     models.TunnelRule
 	cancel   context.CancelFunc
@@ -27,31 +26,6 @@ func tunnelRuleConfigEqual(a, b models.TunnelRule) bool {
 		a.ListenPort == b.ListenPort &&
 		a.TargetHost == b.TargetHost &&
 		a.TargetPort == b.TargetPort
-}
-
-func tunnelServerEndpoint(srv *models.ServerConfig) string {
-	if srv == nil {
-		return ""
-	}
-	return fmt.Sprintf("%s:%d|%s|%s|%s|%s:%d",
-		strings.TrimSpace(srv.Host), srv.Port,
-		strings.TrimSpace(srv.Username),
-		string(srv.JumpHost.Mode),
-		strings.TrimSpace(srv.JumpHost.ServerID),
-		strings.TrimSpace(srv.JumpHost.Host), srv.JumpHost.Port,
-	)
-}
-
-func (m *Manager) ensureTunnelMapsLocked() {
-	if m.tunnels == nil {
-		m.tunnels = make(map[string]*activeTunnel)
-	}
-	if m.tunnelStarts == nil {
-		m.tunnelStarts = make(map[string]*tunnelStartFlight)
-	}
-	if m.tunnelRuleGen == nil {
-		m.tunnelRuleGen = make(map[string]uint64)
-	}
 }
 
 func (m *Manager) findConnectedServerClient(serverID string) (*ssh.Client, <-chan struct{}) {
@@ -224,33 +198,24 @@ func (m *Manager) StartTunnel(ctx context.Context, ruleID string) (models.Tunnel
 		return m.recordTunnelFailure(*rule, "", "start.server", start, err)
 	}
 	srvName := srv.Name
-	srvEndpoint := tunnelServerEndpoint(srv)
 
 	m.tunnelMu.Lock()
-	m.ensureTunnelMapsLocked()
+	if m.tunnelStarts == nil {
+		m.tunnelStarts = make(map[string]*tunnelStartFlight)
+	}
 	if cur := m.tunnels[rule.ID]; cur != nil && cur.getStatus() == models.TunnelStatusRunning {
 		view := cur.snapshotView()
 		m.tunnelMu.Unlock()
-		srv.Password = ""
-		srv.Proxy.Password = ""
-		srv.JumpHost.Password = ""
 		return view, nil
 	}
 	prevFlight := m.tunnelStarts[rule.ID]
-	m.tunnelRuleGen[rule.ID]++
-	gen := m.tunnelRuleGen[rule.ID]
 	startCtx, cancelStart := context.WithCancel(ctx)
-	flight := &tunnelStartFlight{
-		gen:      gen,
-		serverID: rule.ServerID,
-		rule:     *rule,
-		cancel:   cancelStart,
-	}
+	flight := &tunnelStartFlight{serverID: rule.ServerID, rule: *rule, cancel: cancelStart}
 	m.tunnelStarts[rule.ID] = flight
 	epoch := m.tunnelEpoch.Load()
 	m.tunnelMu.Unlock()
 
-	if prevFlight != nil && prevFlight.cancel != nil {
+	if prevFlight != nil {
 		prevFlight.cancel()
 	}
 	defer func() {
@@ -264,7 +229,7 @@ func (m *Manager) StartTunnel(ctx context.Context, ruleID string) (models.Tunnel
 
 	isAborted := func() bool {
 		m.tunnelMu.Lock()
-		aborted := m.tunnelEpoch.Load() != epoch || m.tunnelRuleGen[rule.ID] != gen
+		aborted := m.tunnelEpoch.Load() != epoch || m.tunnelStarts[rule.ID] != flight
 		m.tunnelMu.Unlock()
 		return aborted || startCtx.Err() != nil
 	}
@@ -290,13 +255,6 @@ func (m *Manager) StartTunnel(ctx context.Context, ruleID string) (models.Tunnel
 		srv.JumpHost.Password = ""
 	}
 
-	if isAborted() {
-		if ownDial != nil {
-			ownDial.Close()
-		}
-		return models.TunnelView{}, diag.New(diag.ErrSSHTunnel, diagDomainTunnel, "start.aborted", "隧道启动已取消")
-	}
-
 	lAddr, tAddr := formatTunnelAddresses(*rule)
 	var ln net.Listener
 	switch rule.Mode {
@@ -320,24 +278,6 @@ func (m *Manager) StartTunnel(ctx context.Context, ruleID string) (models.Tunnel
 		lAddr = actualAddr.String()
 	}
 
-	// Re-verify rule and target server still exist with unchanged parameters before committing.
-	latestRule, rErr := m.store.GetTunnel(rule.ID)
-	ruleStillValid := rErr == nil && latestRule != nil && tunnelRuleConfigEqual(*latestRule, *rule)
-	if ruleStillValid {
-		if latestSrv, sErr := m.store.GetServerInternal(rule.ServerID); sErr != nil || tunnelServerEndpoint(latestSrv) != srvEndpoint {
-			ruleStillValid = false
-			if latestSrv != nil {
-				latestSrv.Password = ""
-				latestSrv.Proxy.Password = ""
-				latestSrv.JumpHost.Password = ""
-			}
-		} else {
-			latestSrv.Password = ""
-			latestSrv.Proxy.Password = ""
-			latestSrv.JumpHost.Password = ""
-		}
-	}
-
 	var transportDone <-chan struct{}
 	if ownDial != nil {
 		transportDone = ownDial.Done()
@@ -350,7 +290,6 @@ func (m *Manager) StartTunnel(ctx context.Context, ruleID string) (models.Tunnel
 		m:               m,
 		rule:            *rule,
 		serverName:      srvName,
-		serverEndpoint:  srvEndpoint,
 		listenAddr:      lAddr,
 		targetAddr:      tAddr,
 		ln:              ln,
@@ -367,7 +306,7 @@ func (m *Manager) StartTunnel(ctx context.Context, ruleID string) (models.Tunnel
 	}
 
 	m.tunnelMu.Lock()
-	if !ruleStillValid || m.tunnelEpoch.Load() != epoch || m.tunnelRuleGen[rule.ID] != gen || startCtx.Err() != nil {
+	if m.tunnelEpoch.Load() != epoch || m.tunnelStarts[rule.ID] != flight || startCtx.Err() != nil {
 		m.tunnelMu.Unlock()
 		cancelTun()
 		_ = ln.Close()
@@ -392,9 +331,7 @@ func (m *Manager) StartTunnel(ctx context.Context, ruleID string) (models.Tunnel
 	}
 	tun.wg.Add(workers)
 	m.tunnels[rule.ID] = tun
-	if m.tunnelStarts[rule.ID] == flight {
-		delete(m.tunnelStarts, rule.ID)
-	}
+	delete(m.tunnelStarts, rule.ID)
 	m.tunnelMu.Unlock()
 
 	go tun.acceptLoop()
@@ -417,15 +354,13 @@ func (m *Manager) StopTunnel(ruleID string) error {
 	}
 	cleanID := strings.TrimSpace(ruleID)
 	m.tunnelMu.Lock()
-	m.ensureTunnelMapsLocked()
-	m.tunnelRuleGen[cleanID]++
 	flight := m.tunnelStarts[cleanID]
 	delete(m.tunnelStarts, cleanID)
 	tun := m.tunnels[cleanID]
 	delete(m.tunnels, cleanID)
 	m.tunnelMu.Unlock()
 
-	if flight != nil && flight.cancel != nil {
+	if flight != nil {
 		flight.cancel()
 	}
 	if tun == nil {
@@ -453,21 +388,16 @@ func (m *Manager) StopTunnelsForServer(serverID string) {
 		return
 	}
 	m.tunnelMu.Lock()
-	m.ensureTunnelMapsLocked()
 	var targets []*activeTunnel
 	var cancels []context.CancelFunc
 	for id, flight := range m.tunnelStarts {
 		if flight.serverID == cleanSrv {
-			m.tunnelRuleGen[id]++
-			if flight.cancel != nil {
-				cancels = append(cancels, flight.cancel)
-			}
+			cancels = append(cancels, flight.cancel)
 			delete(m.tunnelStarts, id)
 		}
 	}
 	for id, tun := range m.tunnels {
 		if tun.rule.ServerID == cleanSrv {
-			m.tunnelRuleGen[id]++
 			targets = append(targets, tun)
 			delete(m.tunnels, id)
 		}
@@ -495,18 +425,13 @@ func (m *Manager) StopAllTunnels() {
 	}
 	m.tunnelEpoch.Add(1)
 	m.tunnelMu.Lock()
-	m.ensureTunnelMapsLocked()
 	cancels := make([]context.CancelFunc, 0, len(m.tunnelStarts))
 	for id, flight := range m.tunnelStarts {
-		m.tunnelRuleGen[id]++
-		if flight.cancel != nil {
-			cancels = append(cancels, flight.cancel)
-		}
+		cancels = append(cancels, flight.cancel)
 		delete(m.tunnelStarts, id)
 	}
 	targets := make([]*activeTunnel, 0, len(m.tunnels))
 	for id, tun := range m.tunnels {
-		m.tunnelRuleGen[id]++
 		targets = append(targets, tun)
 		delete(m.tunnels, id)
 	}
@@ -524,7 +449,7 @@ func (m *Manager) StopAllTunnels() {
 }
 
 // ReconcileTunnels stops any active tunnel (and cancels any in-flight start) whose rule was deleted,
-// whose server no longer exists or changed target endpoint, or whose forwarding configuration changed.
+// whose server no longer exists, or whose forwarding configuration changed.
 func (m *Manager) ReconcileTunnels(validRules []models.TunnelRule, validServerIDs map[string]bool) {
 	if m == nil {
 		return
@@ -540,31 +465,12 @@ func (m *Manager) ReconcileTunnels(validRules []models.TunnelRule, validServerID
 		ruleMap[r.ID] = r
 	}
 
-	serverEndpoints := make(map[string]string)
-	if m.store != nil {
-		for _, r := range ruleMap {
-			if _, seen := serverEndpoints[r.ServerID]; seen {
-				continue
-			}
-			if srv, err := m.store.GetServerInternal(r.ServerID); err == nil && srv != nil {
-				serverEndpoints[r.ServerID] = tunnelServerEndpoint(srv)
-				srv.Password = ""
-				srv.Proxy.Password = ""
-				srv.JumpHost.Password = ""
-			}
-		}
-	}
-
 	m.tunnelMu.Lock()
-	m.ensureTunnelMapsLocked()
 	var cancels []context.CancelFunc
 	for id, flight := range m.tunnelStarts {
 		next, ok := ruleMap[id]
 		if !ok || !tunnelRuleConfigEqual(flight.rule, next) {
-			m.tunnelRuleGen[id]++
-			if flight.cancel != nil {
-				cancels = append(cancels, flight.cancel)
-			}
+			cancels = append(cancels, flight.cancel)
 			delete(m.tunnelStarts, id)
 		}
 	}
@@ -572,18 +478,14 @@ func (m *Manager) ReconcileTunnels(validRules []models.TunnelRule, validServerID
 	for id, tun := range m.tunnels {
 		next, ok := ruleMap[id]
 		if !ok {
-			m.tunnelRuleGen[id]++
 			targets = append(targets, tun)
 			delete(m.tunnels, id)
 			continue
 		}
 		tun.stateMu.RLock()
 		cur := tun.rule
-		curEndpoint := tun.serverEndpoint
 		tun.stateMu.RUnlock()
-		endpointChanged := curEndpoint != "" && serverEndpoints[next.ServerID] != "" && curEndpoint != serverEndpoints[next.ServerID]
-		if !tunnelRuleConfigEqual(cur, next) || endpointChanged {
-			m.tunnelRuleGen[id]++
+		if !tunnelRuleConfigEqual(cur, next) {
 			targets = append(targets, tun)
 			delete(m.tunnels, id)
 			continue

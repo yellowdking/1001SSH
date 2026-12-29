@@ -89,23 +89,10 @@ func (c *PreviewCache) Put(bundle models.SyncBundle) string {
 		var oldestExp time.Time
 		var oldestSeq uint64
 		for k, v := range c.entries {
-			if v.inUse {
-				continue
-			}
 			if oldestKey == "" || v.expiresAt.Before(oldestExp) || (v.expiresAt.Equal(oldestExp) && v.seq < oldestSeq) {
 				oldestKey = k
 				oldestExp = v.expiresAt
 				oldestSeq = v.seq
-			}
-		}
-		if oldestKey == "" {
-			// Fallback if all entries are somehow inUse.
-			for k, v := range c.entries {
-				if oldestKey == "" || v.expiresAt.Before(oldestExp) || (v.expiresAt.Equal(oldestExp) && v.seq < oldestSeq) {
-					oldestKey = k
-					oldestExp = v.expiresAt
-					oldestSeq = v.seq
-				}
 			}
 		}
 		if oldestKey == "" {

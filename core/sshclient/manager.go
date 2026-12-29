@@ -110,7 +110,6 @@ type Manager struct {
 	tunnelMu           sync.Mutex
 	tunnels            map[string]*activeTunnel
 	tunnelStarts       map[string]*tunnelStartFlight
-	tunnelRuleGen      map[string]uint64
 	tunnelEpoch        atomic.Uint64
 	remoteProxyMu      sync.Mutex
 	remoteProxies      map[string]*activeRemoteProxy
@@ -130,7 +129,6 @@ func NewManager(store *vault.Store, events EventSink) *Manager {
 		transferCancel: make(map[string]transferEntry),
 		tunnels:        make(map[string]*activeTunnel),
 		tunnelStarts:   make(map[string]*tunnelStartFlight),
-		tunnelRuleGen:  make(map[string]uint64),
 		remoteProxies:  make(map[string]*activeRemoteProxy),
 	}
 }

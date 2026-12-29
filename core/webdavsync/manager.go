@@ -202,11 +202,7 @@ func (m *Manager) ShutdownFlush(timeout time.Duration) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	if err := m.runUpload(ctx, true, false); err != nil {
-		m.stateMu.Lock()
-		m.pending = true
-		m.stateMu.Unlock()
-	}
+	_ = m.runUpload(ctx, true, false)
 }
 
 func (m *Manager) TestConnection(ctx context.Context, req models.WebDAVSyncSaveRequest) (models.WebDAVTestResult, error) {
@@ -262,7 +258,6 @@ func (m *Manager) runUpload(parentCtx context.Context, isAuto bool, forceOverwri
 		return errors.New("配置文件已锁定")
 	}
 
-	targetGen := store.WebDAVTargetGen()
 	payload, cfg, digest, err := store.ExportWebDAVArchive(m.currentAppVersion())
 	if err != nil {
 		return err
@@ -333,7 +328,7 @@ func (m *Manager) runUpload(parentCtx context.Context, isAuto bool, forceOverwri
 	}
 
 	nowStr := time.Now().UTC().Format(time.RFC3339)
-	if _, err := store.UpdateWebDAVSyncMetaIfMatching(targetGen, cfg, nowStr, digest); err != nil {
+	if err := store.UpdateWebDAVSyncMeta(cfg, nowStr, digest); err != nil {
 		m.setSyncState(false, err.Error())
 		return err
 	}
@@ -343,37 +338,6 @@ func (m *Manager) runUpload(parentCtx context.Context, isAuto bool, forceOverwri
 }
 
 func (m *Manager) Restore(ctx context.Context, req models.WebDAVSyncSaveRequest) (models.WebDAVRestoreResult, error) {
-	m.stateMu.Lock()
-	hadPending := m.pending
-	if m.timer != nil {
-		m.timer.Stop()
-		m.timer = nil
-	}
-	m.pending = false
-	m.stateMu.Unlock()
-
-	restored := false
-	defer func() {
-		if restored || !hadPending {
-			return
-		}
-		if m.storeFn == nil {
-			return
-		}
-		st := m.storeFn()
-		if st == nil || st.IsLocked() {
-			return
-		}
-		curCfg, err := st.GetWebDAVConfig()
-		if err != nil || !curCfg.Enabled || strings.TrimSpace(curCfg.URL) == "" || curCfg.SyncPassword == "" {
-			return
-		}
-		if digest, dErr := st.ContentSyncDigest(); dErr == nil && digest != "" && digest == curCfg.LastSyncDigest {
-			return
-		}
-		m.ScheduleAutoSync()
-	}()
-
 	if err := m.lockSync(ctx); err != nil {
 		return models.WebDAVRestoreResult{}, err
 	}
@@ -433,7 +397,13 @@ func (m *Manager) Restore(ctx context.Context, req models.WebDAVSyncSaveRequest)
 		return models.WebDAVRestoreResult{}, err
 	}
 
-	restored = true
+	m.stateMu.Lock()
+	if m.timer != nil {
+		m.timer.Stop()
+		m.timer = nil
+	}
+	m.pending = false
+	m.stateMu.Unlock()
 	m.setSyncState(false, "")
 	return res, nil
 }

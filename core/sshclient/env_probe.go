@@ -207,7 +207,7 @@ func (m *Manager) GetSessionAutocompleteEnv(sessionID string) models.SessionAuto
 func buildSessionEnvProbeScript() string {
 	body := strings.Join([]string{
 		"echo '" + envMarkOS + "'",
-		"(uname -s 2>/dev/null || true; [ -f /etc/synoinfo.conf ] && echo '__SYNO__'; for f in /etc/os-release /usr/lib/os-release; do [ -r \"$f\" ] && grep -E '^(ID|ID_LIKE)=' \"$f\" 2>/dev/null && break; done) || true",
+		"(uname -s 2>/dev/null || true; for f in /etc/os-release /usr/lib/os-release; do [ -r \"$f\" ] && grep -E '^ID=' \"$f\" 2>/dev/null && break; done) || true",
 		"echo '" + envMarkBins + "'",
 		"(IFS=:; for d in $PATH; do [ -d \"$d\" ] && ls -1 \"$d\" 2>/dev/null; done | sort -u | head -n 400) || true",
 		"echo '" + envMarkContainers + "'",
@@ -424,55 +424,22 @@ type osCacheEntry struct {
 }
 
 func serverViewTargetSignature(srv models.ServerView) string {
-	return fmt.Sprintf("%s:%d|%s|%s|%s|%s:%d",
-		strings.TrimSpace(srv.Host), srv.Port,
-		strings.TrimSpace(srv.Username),
-		string(srv.JumpHost.Mode),
-		strings.TrimSpace(srv.JumpHost.ServerID),
-		strings.TrimSpace(srv.JumpHost.Host), srv.JumpHost.Port,
-	)
+	return fmt.Sprintf("%s:%d|%s", strings.TrimSpace(srv.Host), srv.Port, strings.TrimSpace(srv.Username))
 }
 
 func normalizeDetectedOS(raw string) string {
-	s := strings.ToLower(strings.TrimSpace(raw))
-	s = strings.Trim(s, `"'`)
+	s := strings.Trim(strings.ToLower(strings.TrimSpace(raw)), `"'`)
 	switch s {
-	case "ubuntu":
-		return "ubuntu"
-	case "debian":
-		return "debian"
-	case "centos":
-		return "centos"
+	case "ubuntu", "debian", "centos", "alpine", "fedora", "openwrt", "freebsd", "windows", "linux":
+		return s
 	case "rocky", "rockylinux":
 		return "rocky"
 	case "alma", "almalinux":
 		return "alma"
-	case "alpine":
-		return "alpine"
-	case "fedora":
-		return "fedora"
 	case "arch", "archlinux":
 		return "arch"
-	case "openwrt":
-		return "openwrt"
-	case "opensuse", "opensuse-leap", "opensuse-tumbleweed", "sles", "suse":
-		return "opensuse"
-	case "kali":
-		return "kali"
-	case "raspbian":
-		return "raspbian"
-	case "synology":
-		return "synology"
 	case "macos", "darwin":
 		return "macos"
-	case "freebsd":
-		return "freebsd"
-	case "openbsd":
-		return "openbsd"
-	case "windows":
-		return "windows"
-	case "linux":
-		return "linux"
 	default:
 		return ""
 	}
@@ -480,9 +447,7 @@ func normalizeDetectedOS(raw string) string {
 
 func parseDetectedOSFromProbeOutput(raw string) string {
 	var inOS bool
-	var uname string
-	var isSyno bool
-	var osReleaseID string
+	var uname, osReleaseID string
 	for _, rawLine := range strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
 		line := strings.TrimSpace(strings.TrimRight(rawLine, "\r"))
 		if line == "" {
@@ -501,38 +466,24 @@ func parseDetectedOSFromProbeOutput(raw string) string {
 		if !inOS {
 			continue
 		}
-		if line == "__SYNO__" {
-			isSyno = true
-			continue
-		}
 		if strings.HasPrefix(line, "ID=") {
 			osReleaseID = strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, "ID=")), `"'`)
-			continue
-		}
-		if strings.HasPrefix(line, "ID_LIKE=") {
-			continue
-		}
-		if uname == "" {
+		} else if uname == "" {
 			uname = line
 		}
-	}
-	if isSyno {
-		return "synology"
 	}
 	if id := normalizeDetectedOS(osReleaseID); id != "" {
 		return id
 	}
-	uLower := strings.ToLower(uname)
+	u := strings.ToLower(uname)
 	switch {
-	case strings.HasPrefix(uLower, "darwin"):
+	case strings.HasPrefix(u, "darwin"):
 		return "macos"
-	case strings.HasPrefix(uLower, "freebsd"):
+	case strings.HasPrefix(u, "freebsd"):
 		return "freebsd"
-	case strings.HasPrefix(uLower, "openbsd"):
-		return "openbsd"
-	case strings.HasPrefix(uLower, "mingw"), strings.HasPrefix(uLower, "msys"), strings.HasPrefix(uLower, "cygwin"), strings.HasPrefix(uLower, "windows"):
+	case strings.HasPrefix(u, "mingw"), strings.HasPrefix(u, "msys"), strings.HasPrefix(u, "cygwin"), strings.HasPrefix(u, "windows"):
 		return "windows"
-	case uLower == "linux":
+	case u == "linux":
 		return "linux"
 	default:
 		return ""
@@ -555,23 +506,10 @@ func (m *Manager) loadOSCacheLocked() {
 		return
 	}
 	m.osCacheLoaded = true
-	if m.osCache == nil {
-		m.osCache = make(map[string]osCacheEntry)
-	}
-	p := m.osCacheFilePath()
-	if p == "" {
-		return
-	}
-	raw, err := os.ReadFile(p)
-	if err != nil || len(raw) == 0 {
-		return
-	}
-	var disk map[string]osCacheEntry
-	if json.Unmarshal(raw, &disk) == nil {
-		for k, v := range disk {
-			if norm := normalizeDetectedOS(v.OSID); norm != "" && v.Sig != "" {
-				m.osCache[k] = osCacheEntry{OSID: norm, Sig: v.Sig}
-			}
+	m.osCache = make(map[string]osCacheEntry)
+	if p := m.osCacheFilePath(); p != "" {
+		if raw, err := os.ReadFile(p); err == nil {
+			_ = json.Unmarshal(raw, &m.osCache)
 		}
 	}
 }
@@ -581,28 +519,9 @@ func (m *Manager) saveOSCacheSnapshot(snapshot map[string]osCacheEntry) {
 	if p == "" {
 		return
 	}
-	raw, err := json.Marshal(snapshot)
-	if err != nil {
-		return
-	}
-	dir := filepath.Dir(p)
-	_ = os.MkdirAll(dir, 0o700)
-	tmp, err := os.CreateTemp(dir, ".os_cache-*.tmp")
-	if err != nil {
-		return
-	}
-	tmpPath := tmp.Name()
-	if _, wErr := tmp.Write(raw); wErr != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-		return
-	}
-	if cErr := tmp.Close(); cErr != nil {
-		_ = os.Remove(tmpPath)
-		return
-	}
-	if rErr := os.Rename(tmpPath, p); rErr != nil {
-		_ = os.Remove(tmpPath)
+	if raw, err := json.Marshal(snapshot); err == nil {
+		_ = os.MkdirAll(filepath.Dir(p), 0o700)
+		_ = os.WriteFile(p, raw, 0o600)
 	}
 }
 
@@ -625,8 +544,8 @@ func (m *Manager) AttachDetectedOS(servers []models.ServerView) {
 	m.osCacheMu.Lock()
 	m.loadOSCacheLocked()
 	for i := range servers {
-		if entry, ok := m.osCache[servers[i].ID]; ok && entry.OSID != "" && entry.Sig == serverViewTargetSignature(servers[i]) {
-			servers[i].DetectedOS = entry.OSID
+		if e, ok := m.osCache[servers[i].ID]; ok && e.OSID != "" && e.Sig == serverViewTargetSignature(servers[i]) {
+			servers[i].DetectedOS = e.OSID
 		}
 	}
 	m.osCacheMu.Unlock()
@@ -637,35 +556,32 @@ func (m *Manager) RecordDetectedOS(serverID, osID string) {
 	if m == nil || m.store == nil {
 		return
 	}
-	sid := strings.TrimSpace(serverID)
-	norm := normalizeDetectedOS(osID)
+	sid, norm := strings.TrimSpace(serverID), normalizeDetectedOS(osID)
 	if sid == "" || norm == "" {
 		return
 	}
-	var targetSig string
+	var sig string
 	for _, srv := range m.store.ListServers() {
 		if srv.ID == sid {
-			targetSig = serverViewTargetSignature(srv)
+			sig = serverViewTargetSignature(srv)
 			break
 		}
 	}
-	if targetSig == "" {
+	if sig == "" {
 		return
 	}
-
 	m.osCacheMu.Lock()
 	m.loadOSCacheLocked()
-	if prev, ok := m.osCache[sid]; ok && prev.OSID == norm && prev.Sig == targetSig {
+	if prev, ok := m.osCache[sid]; ok && prev.OSID == norm && prev.Sig == sig {
 		m.osCacheMu.Unlock()
 		return
 	}
-	m.osCache[sid] = osCacheEntry{OSID: norm, Sig: targetSig}
+	m.osCache[sid] = osCacheEntry{OSID: norm, Sig: sig}
 	snap := make(map[string]osCacheEntry, len(m.osCache))
 	for k, v := range m.osCache {
 		snap[k] = v
 	}
 	m.osCacheMu.Unlock()
-
 	m.saveOSCacheSnapshot(snap)
 	m.emit("host:os", models.HostOSEvent{ServerID: sid, OSID: norm})
 }

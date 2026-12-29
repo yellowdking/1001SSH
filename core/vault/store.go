@@ -48,7 +48,6 @@ type Store struct {
 	lastAutoSnapAt     time.Time
 	lastAutoSnapReason string
 	lastSnapDigest     [32]byte
-	webdavTargetGen    uint64
 	onConfigMutated    func()
 }
 

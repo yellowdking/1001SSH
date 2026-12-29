@@ -315,60 +315,28 @@ func (s *Store) ListSnapshots() ([]models.VaultSnapshotInfo, error) {
 	return infos, nil
 }
 
-func (s *Store) hasSnapshotableUserDataLocked() bool {
-	return len(s.data.Servers) > 0 ||
-		len(s.data.SSHKeys) > 0 ||
-		len(s.data.Tunnels) > 0 ||
-		len(s.data.Shortcuts) > 0 ||
-		len(s.data.Templates) > 0 ||
-		len(s.data.SetipProfiles) > 0 ||
-		len(s.data.SetipCombos) > 0
-}
-
-func (s *Store) hasReadableIdenticalSnapshotLocked() bool {
-	curDigest := vaultContentDigest(s.data)
-	if curDigest == ([32]byte{}) {
-		return false
-	}
-	infos, paths := s.listSnapshotsInternalLocked()
-	if len(infos) == 0 || len(paths) == 0 {
-		return false
-	}
-	fi, err := os.Stat(paths[0])
-	if err != nil {
-		return false
-	}
-	env, _, err := s.readSnapshotFileLocked(paths[0], infos[0].ID, fi.Size(), fi.ModTime())
-	if err != nil {
-		return false
-	}
-	loaded := env.VaultData
-	normalizeVault(&loaded)
-	latestDigest := vaultContentDigest(loaded)
-	s.lastSnapDigest = latestDigest
-	return curDigest == latestDigest
-}
-
 func (s *Store) ensurePreRestoreSnapshotLocked(reason string) error {
-	if !s.hasSnapshotableUserDataLocked() {
+	if len(s.data.Servers) == 0 && len(s.data.SSHKeys) == 0 && len(s.data.Tunnels) == 0 {
 		return nil
 	}
-	if s.hasReadableIdenticalSnapshotLocked() {
-		return nil
+	curDigest := vaultContentDigest(s.data)
+	if curDigest != ([32]byte{}) {
+		if infos, paths := s.listSnapshotsInternalLocked(); len(infos) > 0 && len(paths) > 0 {
+			if fi, err := os.Stat(paths[0]); err == nil {
+				if env, _, err := s.readSnapshotFileLocked(paths[0], infos[0].ID, fi.Size(), fi.ModTime()); err == nil {
+					loaded := env.VaultData
+					normalizeVault(&loaded)
+					latestDigest := vaultContentDigest(loaded)
+					s.lastSnapDigest = latestDigest
+					if curDigest == latestDigest {
+						return nil
+					}
+				}
+			}
+		}
 	}
 	_, err := s.createSnapshotLocked(reason)
 	return err
-}
-
-func (s *Store) isIdenticalToLatestSnapshotLocked() bool {
-	curDigest := vaultContentDigest(s.data)
-	if curDigest == ([32]byte{}) {
-		return false
-	}
-	if curDigest == s.lastSnapDigest {
-		return true
-	}
-	return s.hasReadableIdenticalSnapshotLocked()
 }
 
 func (s *Store) RestoreSnapshot(id string) (models.VaultSnapshotInfo, error) {

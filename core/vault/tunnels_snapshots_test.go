@@ -317,23 +317,15 @@ func TestRestoreSnapshotPreservesOfficialUnlockPairedDevicesAndSnapshotCounts(t 
 }
 
 func TestDestructiveRestoreAbortsWhenPreBackupSnapshotFails(t *testing.T) {
-	for _, mode := range []string{"webdav", "overwrite", "shortcut-only"} {
+	for _, mode := range []string{"webdav", "overwrite"} {
 		t.Run(mode, func(t *testing.T) {
 			st, dir := openTestVault(t)
 			snapBlocker := filepath.Join(dir, "snapshots")
 			if err := os.WriteFile(snapBlocker, []byte("not-a-dir"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			beforeShortcuts := len(st.ListShortcuts())
-			if mode == "shortcut-only" {
-				if _, err := st.SaveShortcut(models.CommandShortcut{Name: "top", Command: "htop"}); err != nil {
-					t.Fatal(err)
-				}
-				beforeShortcuts = len(st.ListShortcuts())
-			} else {
-				if _, err := st.SaveServer(models.ServerSaveRequest{Name: "keep", Host: "127.0.0.1", Port: 22, Username: "demo", AuthType: models.AuthPassword, Password: "pw"}); err != nil {
-					t.Fatal(err)
-				}
+			if _, err := st.SaveServer(models.ServerSaveRequest{Name: "keep", Host: "127.0.0.1", Port: 22, Username: "demo", AuthType: models.AuthPassword, Password: "pw"}); err != nil {
+				t.Fatal(err)
 			}
 			var err error
 			if mode == "overwrite" {
@@ -344,11 +336,7 @@ func TestDestructiveRestoreAbortsWhenPreBackupSnapshotFails(t *testing.T) {
 			if err == nil {
 				t.Fatalf("expected %s to fail when pre-restore snapshot cannot be created", mode)
 			}
-			if mode == "shortcut-only" {
-				if len(st.ListShortcuts()) != beforeShortcuts {
-					t.Fatalf("expected shortcut count %d preserved on failed restore, got %d", beforeShortcuts, len(st.ListShortcuts()))
-				}
-			} else if len(st.ListServers()) != 1 {
+			if len(st.ListServers()) != 1 {
 				t.Fatalf("expected server preserved on failed %s, got %d", mode, len(st.ListServers()))
 			}
 		})

@@ -19,7 +19,6 @@ type activeTunnel struct {
 	m               *Manager
 	rule            models.TunnelRule
 	serverName      string
-	serverEndpoint  string
 	listenAddr      string
 	targetAddr      string
 	ln              net.Listener
