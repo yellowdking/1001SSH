@@ -114,6 +114,9 @@ type Manager struct {
 	tunnelEpoch        atomic.Uint64
 	remoteProxyMu      sync.Mutex
 	remoteProxies      map[string]*activeRemoteProxy
+	osCacheMu          sync.Mutex
+	osCacheLoaded      bool
+	osCache            map[string]osCacheEntry
 	allowLoopbackTest  bool
 	suspended          atomic.Bool
 	resumeSeq          atomic.Uint64

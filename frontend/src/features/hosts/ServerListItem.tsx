@@ -2,6 +2,7 @@ import React from 'react'
 import { Activity, Edit3, Globe, KeyRound, Lock, Trash2, Waypoints } from 'lucide-react'
 import type { ServerLatencyResult, ServerView } from '../../types'
 import { formatLatencyBadge } from './useHostsSlice'
+import { formatOsDisplayName, OsIcon } from './OsIcon'
 
 export function formatAuthTypeBadge(authType: ServerView['authType']): { label: string; kind: 'key' | 'password' | 'both' } {
   switch (authType) {
@@ -41,6 +42,7 @@ export const ServerListItem: React.FC<Props> = React.memo(({
   const hasJump = server.jumpHost?.mode && server.jumpHost.mode !== 'none'
   const authBadge = formatAuthTypeBadge(server.authType)
   const latencyLabel = formatLatencyBadge(latency)
+  const osLabel = formatOsDisplayName(server.detectedOs)
 
   return (
     <div
@@ -60,14 +62,27 @@ export const ServerListItem: React.FC<Props> = React.memo(({
       <div className="flex items-start justify-between gap-1.5">
         <div className="flex items-start gap-2 min-w-0 flex-1">
           <span
-            className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${
-              isLive ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]' : 'bg-ag-subtle/60'
-            }`}
-            style={!isLive && server.color ? { backgroundColor: server.color } : undefined}
-          />
+            className="relative mt-0.5 w-4 h-4 shrink-0 inline-flex items-center justify-center text-ag-muted"
+            title={osLabel || undefined}
+          >
+            <OsIcon osId={server.detectedOs} className="w-4 h-4" />
+            {server.color && (
+              <span
+                className="absolute -bottom-0.5 -right-0.5 w-1.5 h-1.5 rounded-full ring-[1.5px] ring-ag-sidebar"
+                style={{ backgroundColor: server.color }}
+                aria-hidden="true"
+              />
+            )}
+          </span>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 min-w-0">
               <div className="text-[13px] font-medium text-ag-text truncate leading-snug">{server.name}</div>
+              {isLive && (
+                <span
+                  className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.85)] shrink-0"
+                  aria-label="已连接"
+                />
+              )}
               {latencyLabel && (
                 <span
                   className={`text-[10px] font-mono px-1.5 py-0.5 rounded border shrink-0 leading-none ${

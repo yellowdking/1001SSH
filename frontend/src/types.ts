@@ -45,6 +45,7 @@ export interface ServerView {
   createdAt: string
   updatedAt: string
   lastConnectedAt?: string
+  detectedOs?: string
 }
 
 export interface ServerSaveRequest {

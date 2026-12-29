@@ -38,6 +38,7 @@ type CoreEventEnvelope struct {
 	RemoteProxy     *models.RemoteProxyStatus          `json:"remoteProxy,omitempty"`
 	ProxyDownload   *models.ProxyDownloadProgressEvent `json:"proxyDownload,omitempty"`
 	WebDAV          *models.WebDAVSyncView             `json:"webdav,omitempty"`
+	HostOS          *models.HostOSEvent                `json:"hostOs,omitempty"`
 	Data            any                                `json:"data,omitempty"`
 }
 
@@ -401,6 +402,14 @@ func (e *Engine) Emit(eventName string, data ...any) {
 			e.events.pushEnvelope(CoreEventEnvelope{
 				Type:    "session:status",
 				Session: &cp,
+			})
+		}
+	case "host:os":
+		if ev, ok := data[0].(models.HostOSEvent); ok {
+			cp := ev
+			e.events.pushEnvelope(CoreEventEnvelope{
+				Type:   "host:os",
+				HostOS: &cp,
 			})
 		}
 	case "sftp:progress":

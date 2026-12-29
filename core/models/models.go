@@ -114,6 +114,12 @@ type ServerView struct {
 	CreatedAt         time.Time    `json:"createdAt"`
 	UpdatedAt         time.Time    `json:"updatedAt"`
 	LastConnectedAt   *time.Time   `json:"lastConnectedAt,omitempty"`
+	DetectedOS        string       `json:"detectedOs,omitempty"`
+}
+
+type HostOSEvent struct {
+	ServerID string `json:"serverId"`
+	OSID     string `json:"osId"`
 }
 
 type ProxySaveReq struct {

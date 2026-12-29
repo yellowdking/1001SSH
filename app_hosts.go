@@ -7,22 +7,30 @@ import (
 )
 
 func (a *App) ListServers() ([]models.ServerView, error) {
-	store, _, _, err := a.readyDeps()
+	store, sshMgr, _, err := a.readyDeps()
 	if err != nil {
 		return nil, err
 	}
 	if a.isAppLocked(store) {
 		return []models.ServerView{}, nil
 	}
-	return store.ListServers(), nil
+	list := store.ListServers()
+	sshMgr.AttachDetectedOS(list)
+	return list, nil
 }
 
 func (a *App) SaveServer(req models.ServerSaveRequest) (models.ServerView, error) {
-	store, _, _, err := a.unlockedDeps()
+	store, sshMgr, _, err := a.unlockedDeps()
 	if err != nil {
 		return models.ServerView{}, err
 	}
-	return store.SaveServer(req)
+	srv, err := store.SaveServer(req)
+	if err == nil {
+		views := []models.ServerView{srv}
+		sshMgr.AttachDetectedOS(views)
+		srv = views[0]
+	}
+	return srv, err
 }
 
 func (a *App) DeleteServer(id string) error {
@@ -31,7 +39,11 @@ func (a *App) DeleteServer(id string) error {
 		return err
 	}
 	sshMgr.StopTunnelsForServer(id)
-	return store.DeleteServer(id)
+	if err := store.DeleteServer(id); err != nil {
+		return err
+	}
+	sshMgr.DeleteDetectedOS(id)
+	return nil
 }
 
 func (a *App) ProbeServersLatency(serverIDs []string) ([]models.ServerLatencyResult, error) {

@@ -456,3 +456,97 @@ func TestLifecycleHooksOnSessionConnectAndCachedCWDSwitch(t *testing.T) {
 		t.Fatal("onCWDDiscovered did NOT fire when switching currentDir to an already-cached directory!")
 	}
 }
+
+func TestOSDetectionParsingAndLocalCacheIsolation(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"ubuntu", "__GSSH_OS__\nLinux\nID=ubuntu\nID_LIKE=debian\n__GSSH_BINS__\nls\n", "ubuntu"},
+		{"debian", "__GSSH_OS__\nLinux\nID=\"debian\"\n__GSSH_BINS__\n", "debian"},
+		{"rocky", "__GSSH_OS__\nLinux\nID=\"rocky\"\nID_LIKE=\"rhel centos fedora\"\n__GSSH_BINS__\n", "rocky"},
+		{"almalinux", "__GSSH_OS__\nLinux\nID=\"almalinux\"\n__GSSH_BINS__\n", "alma"},
+		{"alpine", "__GSSH_OS__\nLinux\nID=alpine\n__GSSH_BINS__\n", "alpine"},
+		{"openwrt", "__GSSH_OS__\nLinux\nID=\"openwrt\"\n__GSSH_BINS__\n", "openwrt"},
+		{"synology", "__GSSH_OS__\nLinux\n__SYNO__\nID=linux\n__GSSH_BINS__\n", "synology"},
+		{"macos", "__GSSH_OS__\nDarwin\n__GSSH_BINS__\n", "macos"},
+		{"freebsd", "__GSSH_OS__\nFreeBSD\n__GSSH_BINS__\n", "freebsd"},
+		{"windows", "__GSSH_OS__\nMINGW64_NT-10.0\n__GSSH_BINS__\n", "windows"},
+		{"generic-linux", "__GSSH_OS__\nLinux\nID=customdistro\nID_LIKE=debian\n__GSSH_BINS__\n", "linux"},
+		{"unknown-network-device", "Invalid command\n", ""},
+	}
+	for _, tc := range cases {
+		if got := parseDetectedOSFromProbeOutput(tc.raw); got != tc.want {
+			t.Errorf("%s: parseDetectedOSFromProbeOutput = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+
+	// Verify local-only cache persistence, target signature invalidation, and lock memory wipe.
+	dir := t.TempDir()
+	st, err := vault.Open(filepath.Join(dir, "vault.gsv"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	srv, err := st.SaveServer(models.ServerSaveRequest{
+		Name: "Edge", Host: "10.0.0.10", Port: 22, Username: "root", AuthType: models.AuthPassword, Password: "pw",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotEvents []models.HostOSEvent
+	sink := &funcEventSink{fn: func(ev string, data ...any) {
+		if ev == "host:os" && len(data) == 1 {
+			if he, ok := data[0].(models.HostOSEvent); ok {
+				gotEvents = append(gotEvents, he)
+			}
+		}
+	}}
+	mgr := NewManager(st, sink)
+	mgr.knownHostsPathFn = func() string { return filepath.Join(dir, "known_hosts") }
+
+	mgr.RecordDetectedOS(srv.ID, "ubuntu")
+	if len(gotEvents) != 1 || gotEvents[0].OSID != "ubuntu" || gotEvents[0].ServerID != srv.ID {
+		t.Fatalf("expected single host:os event, got %+v", gotEvents)
+	}
+	// Duplicate record must not emit again.
+	mgr.RecordDetectedOS(srv.ID, "ubuntu")
+	if len(gotEvents) != 1 {
+		t.Fatalf("duplicate RecordDetectedOS should not re-emit: %+v", gotEvents)
+	}
+	// Empty/unknown must NOT wipe valid cache.
+	mgr.RecordDetectedOS(srv.ID, "")
+	// Simulate lock wipe + reload from local disk file.
+	mgr.ClearOSCacheMemory()
+	views := st.ListServers()
+	mgr.AttachDetectedOS(views)
+	if len(views) != 1 || views[0].DetectedOS != "ubuntu" {
+		t.Fatalf("expected persisted OS attached after memory clear, got %+v", views)
+	}
+	// Editing host target must invalidate stale cached OS automatically via signature mismatch.
+	views[0].Host = "10.0.0.99"
+	views[0].DetectedOS = ""
+	mgr.AttachDetectedOS(views)
+	if views[0].DetectedOS != "" {
+		t.Fatalf("expected stale cached OS invalidated after host change, got %q", views[0].DetectedOS)
+	}
+	// Deleting server removes cached entry.
+	mgr.DeleteDetectedOS(srv.ID)
+	mgr.ClearOSCacheMemory()
+	views2 := st.ListServers()
+	mgr.AttachDetectedOS(views2)
+	if views2[0].DetectedOS != "" {
+		t.Fatalf("expected deleted OS cache empty, got %q", views2[0].DetectedOS)
+	}
+}
+
+type funcEventSink struct {
+	fn func(string, ...any)
+}
+
+func (f *funcEventSink) Emit(eventName string, data ...any) {
+	if f.fn != nil {
+		f.fn(eventName, data...)
+	}
+}

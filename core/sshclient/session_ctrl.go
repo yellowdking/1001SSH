@@ -297,6 +297,7 @@ func (m *Manager) CloseAll() {
 	m.tunnelEpoch.Add(1)
 	m.StopAllTunnels()
 	m.stopAllRemoteProxies()
+	m.ClearOSCacheMemory()
 	m.mu.Lock()
 	all := make([]*sessionState, 0, len(m.sessions))
 	for id, s := range m.sessions {

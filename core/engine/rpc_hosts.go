@@ -8,7 +8,7 @@ import (
 func (e *Engine) dispatchHostsRPC(method, payloadJSON string) (any, bool, error) {
 	switch method {
 	case "listServers":
-		store, _, err := e.readyDeps()
+		store, sshMgr, err := e.readyDeps()
 		if err != nil {
 			return nil, true, err
 		}
@@ -16,6 +16,7 @@ func (e *Engine) dispatchHostsRPC(method, payloadJSON string) (any, bool, error)
 		if list == nil {
 			list = []models.ServerView{}
 		}
+		sshMgr.AttachDetectedOS(list)
 		return list, true, nil
 
 	case "saveServer":
@@ -23,7 +24,7 @@ func (e *Engine) dispatchHostsRPC(method, payloadJSON string) (any, bool, error)
 		if err := decodePayload(payloadJSON, &req); err != nil {
 			return nil, true, err
 		}
-		store, _, err := e.unlockedDeps()
+		store, sshMgr, err := e.unlockedDeps()
 		if err != nil {
 			return nil, true, err
 		}
@@ -31,6 +32,11 @@ func (e *Engine) dispatchHostsRPC(method, payloadJSON string) (any, bool, error)
 			return nil, true, err
 		}
 		srv, err := store.SaveServer(req)
+		if err == nil {
+			views := []models.ServerView{srv}
+			sshMgr.AttachDetectedOS(views)
+			srv = views[0]
+		}
 		return srv, true, err
 
 	case "deleteServer":
@@ -48,6 +54,7 @@ func (e *Engine) dispatchHostsRPC(method, payloadJSON string) (any, bool, error)
 		if err := store.DeleteServer(req.ID); err != nil {
 			return nil, true, err
 		}
+		sshMgr.DeleteDetectedOS(req.ID)
 		return true, true, nil
 
 	case "testServerConnection":

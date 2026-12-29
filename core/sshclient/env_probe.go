@@ -2,10 +2,13 @@ package sshclient
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -18,6 +21,7 @@ const (
 	envProbeTimeout        = 6 * time.Second
 	cwdProbeTimeout        = 5 * time.Second
 	maxComposeProbeBytes   = 32768
+	envMarkOS              = "__GSSH_OS__"
 	envMarkBins            = "__GSSH_BINS__"
 	envMarkContainers      = "__GSSH_CTRS__"
 	envMarkImages          = "__GSSH_IMGS__"
@@ -202,6 +206,8 @@ func (m *Manager) GetSessionAutocompleteEnv(sessionID string) models.SessionAuto
 
 func buildSessionEnvProbeScript() string {
 	body := strings.Join([]string{
+		"echo '" + envMarkOS + "'",
+		"(uname -s 2>/dev/null || true; [ -f /etc/synoinfo.conf ] && echo '__SYNO__'; for f in /etc/os-release /usr/lib/os-release; do [ -r \"$f\" ] && grep -E '^(ID|ID_LIKE)=' \"$f\" 2>/dev/null && break; done) || true",
 		"echo '" + envMarkBins + "'",
 		"(IFS=:; for d in $PATH; do [ -d \"$d\" ] && ls -1 \"$d\" 2>/dev/null; done | sort -u | head -n 400) || true",
 		"echo '" + envMarkContainers + "'",
@@ -241,6 +247,7 @@ func (m *Manager) ProbeSessionEnvAsync(sessionID string) {
 		return
 	}
 	cli := s.dialRes.Client
+	serverID := s.info.ServerID
 	s.bgWg.Add(1)
 	s.mu.Unlock()
 
@@ -255,7 +262,11 @@ func (m *Manager) ProbeSessionEnvAsync(sessionID string) {
 		if err != nil && len(out) == 0 {
 			return
 		}
-		parsed := parseSessionEnvProbeOutput(string(out))
+		rawOut := string(out)
+		if detectedOS := parseDetectedOSFromProbeOutput(rawOut); detectedOS != "" && serverID != "" {
+			m.RecordDetectedOS(serverID, detectedOS)
+		}
+		parsed := parseSessionEnvProbeOutput(rawOut)
 
 		s.mu.Lock()
 		if !s.closed && !s.userClosed {
@@ -407,6 +418,282 @@ func (m *Manager) SuggestCommandCompletions(sessionID, serverID, input string) [
 	return items
 }
 
+type osCacheEntry struct {
+	OSID string `json:"osId"`
+	Sig  string `json:"sig"`
+}
+
+func serverViewTargetSignature(srv models.ServerView) string {
+	return fmt.Sprintf("%s:%d|%s|%s|%s|%s:%d",
+		strings.TrimSpace(srv.Host), srv.Port,
+		strings.TrimSpace(srv.Username),
+		string(srv.JumpHost.Mode),
+		strings.TrimSpace(srv.JumpHost.ServerID),
+		strings.TrimSpace(srv.JumpHost.Host), srv.JumpHost.Port,
+	)
+}
+
+func normalizeDetectedOS(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	s = strings.Trim(s, `"'`)
+	switch s {
+	case "ubuntu":
+		return "ubuntu"
+	case "debian":
+		return "debian"
+	case "centos":
+		return "centos"
+	case "rocky", "rockylinux":
+		return "rocky"
+	case "alma", "almalinux":
+		return "alma"
+	case "alpine":
+		return "alpine"
+	case "fedora":
+		return "fedora"
+	case "arch", "archlinux":
+		return "arch"
+	case "openwrt":
+		return "openwrt"
+	case "opensuse", "opensuse-leap", "opensuse-tumbleweed", "sles", "suse":
+		return "opensuse"
+	case "kali":
+		return "kali"
+	case "raspbian":
+		return "raspbian"
+	case "synology":
+		return "synology"
+	case "macos", "darwin":
+		return "macos"
+	case "freebsd":
+		return "freebsd"
+	case "openbsd":
+		return "openbsd"
+	case "windows":
+		return "windows"
+	case "linux":
+		return "linux"
+	default:
+		return ""
+	}
+}
+
+func parseDetectedOSFromProbeOutput(raw string) string {
+	var inOS bool
+	var uname string
+	var isSyno bool
+	var osReleaseID string
+	for _, rawLine := range strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
+		line := strings.TrimSpace(strings.TrimRight(rawLine, "\r"))
+		if line == "" {
+			continue
+		}
+		if line == envMarkOS {
+			inOS = true
+			continue
+		}
+		if strings.HasPrefix(line, "__GSSH_") && strings.HasSuffix(line, "__") {
+			if inOS {
+				break
+			}
+			continue
+		}
+		if !inOS {
+			continue
+		}
+		if line == "__SYNO__" {
+			isSyno = true
+			continue
+		}
+		if strings.HasPrefix(line, "ID=") {
+			osReleaseID = strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, "ID=")), `"'`)
+			continue
+		}
+		if strings.HasPrefix(line, "ID_LIKE=") {
+			continue
+		}
+		if uname == "" {
+			uname = line
+		}
+	}
+	if isSyno {
+		return "synology"
+	}
+	if id := normalizeDetectedOS(osReleaseID); id != "" {
+		return id
+	}
+	uLower := strings.ToLower(uname)
+	switch {
+	case strings.HasPrefix(uLower, "darwin"):
+		return "macos"
+	case strings.HasPrefix(uLower, "freebsd"):
+		return "freebsd"
+	case strings.HasPrefix(uLower, "openbsd"):
+		return "openbsd"
+	case strings.HasPrefix(uLower, "mingw"), strings.HasPrefix(uLower, "msys"), strings.HasPrefix(uLower, "cygwin"), strings.HasPrefix(uLower, "windows"):
+		return "windows"
+	case uLower == "linux":
+		return "linux"
+	default:
+		return ""
+	}
+}
+
+func (m *Manager) osCacheFilePath() string {
+	if m == nil || m.knownHostsPathFn == nil {
+		return ""
+	}
+	kh := strings.TrimSpace(m.knownHostsPathFn())
+	if kh == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(kh), "os_cache.json")
+}
+
+func (m *Manager) loadOSCacheLocked() {
+	if m.osCacheLoaded {
+		return
+	}
+	m.osCacheLoaded = true
+	if m.osCache == nil {
+		m.osCache = make(map[string]osCacheEntry)
+	}
+	p := m.osCacheFilePath()
+	if p == "" {
+		return
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil || len(raw) == 0 {
+		return
+	}
+	var disk map[string]osCacheEntry
+	if json.Unmarshal(raw, &disk) == nil {
+		for k, v := range disk {
+			if norm := normalizeDetectedOS(v.OSID); norm != "" && v.Sig != "" {
+				m.osCache[k] = osCacheEntry{OSID: norm, Sig: v.Sig}
+			}
+		}
+	}
+}
+
+func (m *Manager) saveOSCacheSnapshot(snapshot map[string]osCacheEntry) {
+	p := m.osCacheFilePath()
+	if p == "" {
+		return
+	}
+	raw, err := json.Marshal(snapshot)
+	if err != nil {
+		return
+	}
+	dir := filepath.Dir(p)
+	_ = os.MkdirAll(dir, 0o700)
+	tmp, err := os.CreateTemp(dir, ".os_cache-*.tmp")
+	if err != nil {
+		return
+	}
+	tmpPath := tmp.Name()
+	if _, wErr := tmp.Write(raw); wErr != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return
+	}
+	if cErr := tmp.Close(); cErr != nil {
+		_ = os.Remove(tmpPath)
+		return
+	}
+	if rErr := os.Rename(tmpPath, p); rErr != nil {
+		_ = os.Remove(tmpPath)
+	}
+}
+
+// ClearOSCacheMemory clears in-memory OS detection results (called on vault lock / close).
+func (m *Manager) ClearOSCacheMemory() {
+	if m == nil {
+		return
+	}
+	m.osCacheMu.Lock()
+	m.osCache = nil
+	m.osCacheLoaded = false
+	m.osCacheMu.Unlock()
+}
+
+// AttachDetectedOS merges valid local-only cached OS IDs onto read-only ServerViews.
+func (m *Manager) AttachDetectedOS(servers []models.ServerView) {
+	if m == nil || len(servers) == 0 {
+		return
+	}
+	m.osCacheMu.Lock()
+	m.loadOSCacheLocked()
+	for i := range servers {
+		if entry, ok := m.osCache[servers[i].ID]; ok && entry.OSID != "" && entry.Sig == serverViewTargetSignature(servers[i]) {
+			servers[i].DetectedOS = entry.OSID
+		}
+	}
+	m.osCacheMu.Unlock()
+}
+
+// RecordDetectedOS stores a normalized OS ID locally (bound to target signature) and emits host:os on change.
+func (m *Manager) RecordDetectedOS(serverID, osID string) {
+	if m == nil || m.store == nil {
+		return
+	}
+	sid := strings.TrimSpace(serverID)
+	norm := normalizeDetectedOS(osID)
+	if sid == "" || norm == "" {
+		return
+	}
+	var targetSig string
+	for _, srv := range m.store.ListServers() {
+		if srv.ID == sid {
+			targetSig = serverViewTargetSignature(srv)
+			break
+		}
+	}
+	if targetSig == "" {
+		return
+	}
+
+	m.osCacheMu.Lock()
+	m.loadOSCacheLocked()
+	if prev, ok := m.osCache[sid]; ok && prev.OSID == norm && prev.Sig == targetSig {
+		m.osCacheMu.Unlock()
+		return
+	}
+	m.osCache[sid] = osCacheEntry{OSID: norm, Sig: targetSig}
+	snap := make(map[string]osCacheEntry, len(m.osCache))
+	for k, v := range m.osCache {
+		snap[k] = v
+	}
+	m.osCacheMu.Unlock()
+
+	m.saveOSCacheSnapshot(snap)
+	m.emit("host:os", models.HostOSEvent{ServerID: sid, OSID: norm})
+}
+
+// DeleteDetectedOS removes a deleted server's local OS cache entry.
+func (m *Manager) DeleteDetectedOS(serverID string) {
+	if m == nil {
+		return
+	}
+	sid := strings.TrimSpace(serverID)
+	if sid == "" {
+		return
+	}
+	m.osCacheMu.Lock()
+	m.loadOSCacheLocked()
+	if _, ok := m.osCache[sid]; !ok {
+		m.osCacheMu.Unlock()
+		return
+	}
+	delete(m.osCache, sid)
+	snap := make(map[string]osCacheEntry, len(m.osCache))
+	for k, v := range m.osCache {
+		snap[k] = v
+	}
+	m.osCacheMu.Unlock()
+	m.saveOSCacheSnapshot(snap)
+}
+
 func parseSessionEnvProbeOutput(raw string) models.SessionAutocompleteEnv {
 	var env models.SessionAutocompleteEnv
 	var section string
@@ -424,7 +711,7 @@ func parseSessionEnvProbeOutput(raw string) models.SessionAutocompleteEnv {
 		line := strings.TrimRight(rawLine, "\r")
 		trimmed := strings.TrimSpace(line)
 		switch trimmed {
-		case envMarkBins, envMarkContainers, envMarkImages, envMarkServices,
+		case envMarkOS, envMarkBins, envMarkContainers, envMarkImages, envMarkServices,
 			envMarkTmux, envMarkPorts, envMarkProcs, envMarkEnvVars:
 			section = trimmed
 			continue

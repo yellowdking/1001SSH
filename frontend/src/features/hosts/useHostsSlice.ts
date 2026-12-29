@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { ServerLatencyResult, ServerView } from '../../types'
 import { api } from '../../wailsApi'
 import { errMsg } from '../../shared/utils/errors'
@@ -22,6 +22,27 @@ export function useHostsSlice({ mountedRef, lockedRef, showToast }: SliceContext
   const [latencies, setLatencies] = useState<Record<string, ServerLatencyResult>>({})
   const [probingLatency, setProbingLatency] = useState(false)
   const [probingServerIds, setProbingServerIds] = useState<Set<string>>(() => new Set())
+
+  useEffect(() => {
+    const unsub = api.onEvent<{ serverId?: string; osId?: string }>('host:os', (ev) => {
+      if (!mountedRef.current || lockedRef.current) return
+      const sid = ev?.serverId?.trim()
+      const osId = ev?.osId?.trim()
+      if (!sid || !osId) return
+      setServers((prev) => {
+        let changed = false
+        const next = prev.map((s) => {
+          if (s.id === sid && s.detectedOs !== osId) {
+            changed = true
+            return { ...s, detectedOs: osId }
+          }
+          return s
+        })
+        return changed ? next : prev
+      })
+    })
+    return unsub
+  }, [mountedRef, lockedRef])
 
   const reloadServers = useCallback(async () => {
     try {
