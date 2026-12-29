@@ -342,3 +342,134 @@ func TestDestructiveRestoreAbortsWhenPreBackupSnapshotFails(t *testing.T) {
 		})
 	}
 }
+
+func TestSnapshotDigestInvalidatedAfterWebDAVRestoreAndDelete(t *testing.T) {
+	mustSnaps := func(t *testing.T, st *Store) []models.VaultSnapshotInfo {
+		t.Helper()
+		snaps, err := st.ListSnapshots()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return snaps
+	}
+
+	// 1. Empty vault restored from WebDAV: first delete (key or shortcut) must create a snapshot
+	//    regardless of order, and restoring that snapshot brings back the deleted item.
+	for _, deleteKeyFirst := range []bool{true, false} {
+		name := "shortcut-then-key"
+		if deleteKeyFirst {
+			name = "key-then-shortcut"
+		}
+		t.Run(name, func(t *testing.T) {
+			src, _ := openTestVault(t)
+			k, err := src.GenerateSSHKey("backup-key", "ed25519", "", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			sc, err := src.SaveShortcut(models.CommandShortcut{Name: "top", Command: "htop"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantShortcuts := len(src.ListShortcuts())
+			payload, _, _, err := src.ExportWebDAVArchive("2.9.4")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			dst, _ := openTestVault(t)
+			if _, err := dst.ApplyWebDAVRestore(payload, models.WebDAVSyncConfig{}, time.Now().UTC().Format(time.RFC3339)); err != nil {
+				t.Fatal(err)
+			}
+			if snaps := mustSnaps(t, dst); len(snaps) != 0 {
+				t.Fatalf("expected 0 snapshots after restoring into empty vault, got %d", len(snaps))
+			}
+
+			if deleteKeyFirst {
+				if err := dst.DeleteSSHKey(k.ID); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if err := dst.DeleteShortcut(sc.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			snaps := mustSnaps(t, dst)
+			if len(snaps) != 1 {
+				t.Fatalf("expected 1 auto-snapshot on first delete after WebDAV restore, got %d", len(snaps))
+			}
+			if _, err := dst.RestoreSnapshot(snaps[0].ID); err != nil {
+				t.Fatal(err)
+			}
+			if len(dst.ListSSHKeys()) != 1 || len(dst.ListShortcuts()) != wantShortcuts {
+				t.Fatalf("expected restored snapshot to recover deleted item, keys=%d shortcuts=%d (want %d)", len(dst.ListSSHKeys()), len(dst.ListShortcuts()), wantShortcuts)
+			}
+		})
+	}
+
+	// 2. Non-empty vault restored from WebDAV (pre-restore snapshot holds old data):
+	//    deleting a newly restored unbound key must create a new snapshot containing it.
+	t.Run("non-empty-vault-webdav-restore", func(t *testing.T) {
+		src, _ := openTestVault(t)
+		k, err := src.GenerateSSHKey("cloud-key", "ed25519", "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload, _, _, err := src.ExportWebDAVArchive("2.9.4")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		dst, _ := openTestVault(t)
+		if _, err := dst.SaveServer(models.ServerSaveRequest{Name: "old", Host: "10.0.0.1", Port: 22, Username: "root", AuthType: models.AuthPassword, Password: "pw"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := dst.ApplyWebDAVRestore(payload, models.WebDAVSyncConfig{}, time.Now().UTC().Format(time.RFC3339)); err != nil {
+			t.Fatal(err)
+		}
+		if snaps := mustSnaps(t, dst); len(snaps) != 1 {
+			t.Fatalf("expected 1 pre-restore snapshot of old data, got %d", len(snaps))
+		}
+		if err := dst.DeleteSSHKey(k.ID); err != nil {
+			t.Fatal(err)
+		}
+		snaps := mustSnaps(t, dst)
+		if len(snaps) != 2 {
+			t.Fatalf("expected 2nd snapshot created before deleting restored key, got %d", len(snaps))
+		}
+		if _, err := dst.RestoreSnapshot(snaps[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		if len(dst.ListSSHKeys()) != 1 {
+			t.Fatalf("expected cloud key recovered from newest snapshot, got %d", len(dst.ListSSHKeys()))
+		}
+	})
+
+	// 3. Manually deleting the latest snapshot invalidates lastSnapDigest so next delete backs up.
+	t.Run("manual-delete-snapshot-invalidates-digest", func(t *testing.T) {
+		st, _ := openTestVault(t)
+		srv, err := st.SaveServer(models.ServerSaveRequest{Name: "s1", Host: "10.0.0.2", Port: 22, Username: "root", AuthType: models.AuthPassword, Password: "pw"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap, err := st.CreateSnapshot("手动快照")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.DeleteSnapshot(snap.ID); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.DeleteServer(srv.ID); err != nil {
+			t.Fatal(err)
+		}
+		snaps := mustSnaps(t, st)
+		if len(snaps) != 1 {
+			t.Fatalf("expected auto-snapshot after manually deleting latest snapshot, got %d", len(snaps))
+		}
+		if _, err := st.RestoreSnapshot(snaps[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		if len(st.ListServers()) != 1 {
+			t.Fatalf("expected server recovered after restoring auto-snapshot, got %d", len(st.ListServers()))
+		}
+	})
+}

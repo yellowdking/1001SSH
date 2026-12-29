@@ -538,6 +538,17 @@ func TestOSDetectionParsingAndLocalCacheIsolation(t *testing.T) {
 	if views2[0].DetectedOS != "" {
 		t.Fatalf("expected deleted OS cache empty, got %q", views2[0].DetectedOS)
 	}
+
+	// Desktop production path: knownHostsPathFn is nil, so os_cache.json falls back to vault dir
+	// and must survive CloseAll/ClearOSCacheMemory (lock -> unlock).
+	desktopMgr := NewManager(st, nil)
+	desktopMgr.RecordDetectedOS(srv.ID, "debian")
+	desktopMgr.CloseAll()
+	views3 := st.ListServers()
+	desktopMgr.AttachDetectedOS(views3)
+	if len(views3) != 1 || views3[0].DetectedOS != "debian" {
+		t.Fatalf("expected OS cache persisted via vault dir across CloseAll (lock/unlock), got %+v", views3)
+	}
 }
 
 type funcEventSink struct {

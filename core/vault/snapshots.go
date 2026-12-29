@@ -436,7 +436,7 @@ func (s *Store) RestoreSnapshot(id string) (models.VaultSnapshotInfo, error) {
 	}
 	s.lastSnapDigest = vaultContentDigest(s.data)
 	s.resetAutoSnapshotThrottleLocked()
-	s.pruneSnapshotsLocked("")
+	s.pruneSnapshotsLocked(cleanID)
 	recInfo("snapshot-restore", start, fmt.Sprintf("id=%s servers=%d keys=%d", cleanID, len(s.data.Servers), len(s.data.SSHKeys)))
 	return info, nil
 }
@@ -466,6 +466,7 @@ func (s *Store) DeleteSnapshot(id string) error {
 		}
 		return recErr("snapshot-delete", start, diag.Wrap(diag.ErrVaultSnapshot, diagDomain, "snapshot-delete", "删除快照失败", err))
 	}
+	s.lastSnapDigest = [32]byte{}
 	recInfo("snapshot-delete", start, "id="+cleanID)
 	return nil
 }

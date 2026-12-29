@@ -491,14 +491,23 @@ func parseDetectedOSFromProbeOutput(raw string) string {
 }
 
 func (m *Manager) osCacheFilePath() string {
-	if m == nil || m.knownHostsPathFn == nil {
+	if m == nil {
 		return ""
 	}
-	kh := strings.TrimSpace(m.knownHostsPathFn())
-	if kh == "" {
-		return ""
+	m.mu.RLock()
+	fn := m.knownHostsPathFn
+	m.mu.RUnlock()
+	if fn != nil {
+		if kh := strings.TrimSpace(fn()); kh != "" {
+			return filepath.Join(filepath.Dir(kh), "os_cache.json")
+		}
 	}
-	return filepath.Join(filepath.Dir(kh), "os_cache.json")
+	if m.store != nil {
+		if vp := strings.TrimSpace(m.store.LockState().VaultPath); vp != "" {
+			return filepath.Join(filepath.Dir(vp), "os_cache.json")
+		}
+	}
+	return ""
 }
 
 func (m *Manager) loadOSCacheLocked() {
@@ -514,12 +523,12 @@ func (m *Manager) loadOSCacheLocked() {
 	}
 }
 
-func (m *Manager) saveOSCacheSnapshot(snapshot map[string]osCacheEntry) {
+func (m *Manager) saveOSCacheLocked() {
 	p := m.osCacheFilePath()
 	if p == "" {
 		return
 	}
-	if raw, err := json.Marshal(snapshot); err == nil {
+	if raw, err := json.Marshal(m.osCache); err == nil {
 		_ = os.MkdirAll(filepath.Dir(p), 0o700)
 		_ = os.WriteFile(p, raw, 0o600)
 	}
@@ -577,12 +586,8 @@ func (m *Manager) RecordDetectedOS(serverID, osID string) {
 		return
 	}
 	m.osCache[sid] = osCacheEntry{OSID: norm, Sig: sig}
-	snap := make(map[string]osCacheEntry, len(m.osCache))
-	for k, v := range m.osCache {
-		snap[k] = v
-	}
+	m.saveOSCacheLocked()
 	m.osCacheMu.Unlock()
-	m.saveOSCacheSnapshot(snap)
 	m.emit("host:os", models.HostOSEvent{ServerID: sid, OSID: norm})
 }
 
@@ -602,12 +607,8 @@ func (m *Manager) DeleteDetectedOS(serverID string) {
 		return
 	}
 	delete(m.osCache, sid)
-	snap := make(map[string]osCacheEntry, len(m.osCache))
-	for k, v := range m.osCache {
-		snap[k] = v
-	}
+	m.saveOSCacheLocked()
 	m.osCacheMu.Unlock()
-	m.saveOSCacheSnapshot(snap)
 }
 
 func parseSessionEnvProbeOutput(raw string) models.SessionAutocompleteEnv {

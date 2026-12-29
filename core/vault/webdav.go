@@ -336,7 +336,7 @@ func (s *Store) ApplyWebDAVRestore(payload models.WebDAVArchivePayload, cfg mode
 		s.data = prev
 		return models.WebDAVRestoreResult{}, err
 	}
-	s.lastSnapDigest = vaultContentDigest(s.data)
+	s.lastSnapDigest = [32]byte{}
 	s.resetAutoSnapshotThrottleLocked()
 
 	return models.WebDAVRestoreResult{
