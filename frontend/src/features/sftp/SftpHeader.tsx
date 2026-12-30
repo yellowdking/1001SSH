@@ -1,5 +1,5 @@
 import React from 'react'
-import { ArrowUp, Eye, EyeOff, Folder, FolderPlus, Home, RefreshCw, Terminal, Upload } from 'lucide-react'
+import { ArrowUp, Eye, EyeOff, Folder, FolderPlus, Home, RefreshCw, Terminal, Upload, X } from 'lucide-react'
 
 interface Props {
   sftpReady: boolean
@@ -17,6 +17,7 @@ interface Props {
   onToggleHidden: () => void
   onRefresh: () => void
   onCdInTerminal: () => void
+  onClose?: () => void
 }
 
 export const SftpHeader: React.FC<Props> = React.memo(({
@@ -35,6 +36,7 @@ export const SftpHeader: React.FC<Props> = React.memo(({
   onToggleHidden,
   onRefresh,
   onCdInTerminal,
+  onClose,
 }) => (
   <>
     <div className="h-9 px-2.5 border-b border-ag-border bg-ag-sidebar flex items-center justify-between gap-2 min-w-0">
@@ -56,6 +58,11 @@ export const SftpHeader: React.FC<Props> = React.memo(({
         <button onClick={onRefresh} disabled={!sftpReady} title="刷新" className="p-1.5 rounded-md hover:bg-ag-hover text-ag-muted hover:text-ag-text disabled:opacity-40">
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
         </button>
+        {onClose && (
+          <button onClick={onClose} title="收起 SFTP" aria-label="收起 SFTP" className="p-1.5 rounded-md hover:bg-ag-hover text-ag-muted hover:text-ag-text">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
       </div>
     </div>
 

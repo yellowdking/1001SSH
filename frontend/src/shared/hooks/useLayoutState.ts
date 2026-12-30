@@ -24,8 +24,8 @@ function saveStr(key: string, val: string) {
 
 export function useLayoutState() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readBool('gssh.sidebarCollapsed', false))
-  const [sidebarWidth, setSidebarWidth] = useState(() => readNum('gssh.sidebarWidth', 268, 180, 440))
-  const [sftpWidth, setSftpWidth] = useState(() => readNum('gssh.sftpWidth', 360, 240, 620))
+  const [sidebarWidth, setSidebarWidth] = useState(() => readNum('gssh.sidebarWidth', 236, 180, 440))
+  const [sftpWidth, setSftpWidth] = useState(() => readNum('gssh.sftpWidth', 268, 220, 540))
   const [drawerWidth, setDrawerWidth] = useState(() => readNum('gssh.drawerWidth', 360, 260, 560))
 
   const sftpWidthRef = useRef(sftpWidth)

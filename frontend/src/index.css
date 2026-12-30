@@ -20,7 +20,7 @@
   --ag-muted: 141 154 176;
   --ag-subtle: 94 108 132;
   --ag-shadow: 0 22px 54px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
-  --ag-glow: 0 0 0 1px rgba(91, 124, 250, 0.38), 0 6px 20px rgba(59, 99, 246, 0.24);
+  --ag-glow: 0 1px 0 rgba(255, 255, 255, 0.16) inset, 0 2px 8px rgba(59, 99, 246, 0.22);
   --ag-card-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px rgba(0, 0, 0, 0.28);
   --ag-term-bg: #0d1117;
   --ag-btn-from: #5b7cfa;
@@ -50,7 +50,7 @@
   --ag-muted: 71 85 105;
   --ag-subtle: 118 133 154;
   --ag-shadow: 0 20px 44px rgba(15, 23, 42, 0.14), 0 2px 10px rgba(15, 23, 42, 0.06);
-  --ag-glow: 0 0 0 1px rgba(59, 99, 246, 0.28), 0 6px 18px rgba(59, 99, 246, 0.16);
+  --ag-glow: 0 1px 0 rgba(255, 255, 255, 0.18) inset, 0 2px 6px rgba(59, 99, 246, 0.18);
   --ag-card-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 4px 12px rgba(15, 23, 42, 0.04);
   --ag-term-bg: #fafbfd;
   --ag-btn-from: #3b63f6;
@@ -296,5 +296,14 @@
 
   .ag-modal-backdrop {
     background-color: var(--ag-backdrop);
+  }
+}
+
+.ag-term-toolbar {
+  container-type: inline-size;
+}
+@container (max-width: 640px) {
+  .ag-tb-label {
+    display: none;
   }
 }

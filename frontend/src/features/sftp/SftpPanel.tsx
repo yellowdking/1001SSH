@@ -32,10 +32,11 @@ interface SftpPanelProps {
   width: number
   followTerminal: boolean
   onCdInTerminal: (remotePath: string) => void
+  onClose?: () => void
   onToast: (msg: string, type?: 'info' | 'error') => void
 }
 
-export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, servers = [], sessions = [], active, width, followTerminal, onCdInTerminal, onToast }) => {
+export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, servers = [], sessions = [], active, width, followTerminal, onCdInTerminal, onClose, onToast }) => {
   const clearDragRef = useRef<() => void>(() => {})
   const sftp = useSftpState(session, active, followTerminal, onToast, () => clearDragRef.current())
   const clipboard = useSftpClipboard()
@@ -297,7 +298,7 @@ export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, server
     [peerEntry, session.sessionId, sessions, onToast]
   )
 
-  const panelWidth = width > 0 ? `var(--gssh-sftp-width, ${width}px)` : 'var(--gssh-sftp-width, 360px)'
+  const panelWidth = width > 0 ? `min(var(--gssh-sftp-width, ${width}px), 34%)` : 'min(var(--gssh-sftp-width, 268px), 34%)'
   const menuEntry = contextMenu?.entry ?? null
   const menuSelectedCount = menuEntry ? (selectedPaths.has(menuEntry.path) ? selectedPaths.size : 1) : 0
 
@@ -308,7 +309,7 @@ export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, server
       onDragOver={drag.handleDragOver}
       onDragLeave={drag.handleDragLeave}
       onDrop={drag.handleDrop}
-      className="relative shrink-0 bg-ag-sidebar border-l border-ag-border flex flex-col h-full min-w-0 select-none"
+      className="relative shrink-0 bg-ag-sidebar border-l border-ag-border flex flex-col h-full min-w-[216px] select-none"
     >
       <SftpHeader
         sftpReady={session.sftpReady}
@@ -326,6 +327,7 @@ export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, server
         onToggleHidden={sftp.handleToggleHidden}
         onRefresh={sftp.handleRefresh}
         onCdInTerminal={handleCdInTerminal}
+        onClose={onClose}
       />
 
       <div

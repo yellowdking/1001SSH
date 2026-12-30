@@ -80,8 +80,8 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
   const viaBadge = formatViaBadge(session.viaSummary)
 
   return (
-    <div className="h-9 px-3 border-b border-ag-border bg-ag-sidebar flex items-center justify-between gap-2 text-xs shrink-0">
-      <div className="flex items-center gap-2 min-w-0">
+    <div className="ag-term-toolbar h-9 px-2.5 border-b border-ag-border bg-ag-sidebar flex items-center justify-between gap-2 text-xs shrink-0">
+      <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
         <span className={`w-2 h-2 rounded-full shrink-0 ${statusColor}`} />
         <span className="font-mono text-ag-text truncate">
           {session.username}@{session.host}:{session.port}
@@ -108,14 +108,14 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
         <button
           onClick={onToggleAutocomplete}
           title="智能命令补齐"
-          className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border transition ${
+          className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-md border transition ${
             autocompleteEnabled
               ? 'bg-ag-accent/15 border-ag-accent/35 text-ag-accent'
               : 'border-transparent text-ag-muted hover:text-ag-text hover:bg-ag-hover/70'
           }`}
         >
-          <Sparkles className="w-3 h-3" />
-          补齐{autocompleteEnabled ? '开' : '关'}
+          <Sparkles className="w-3.5 h-3.5" />
+          <span className="ag-tb-label">补齐{autocompleteEnabled ? '开' : '关'}</span>
         </button>
 
         <button
@@ -128,7 +128,7 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
           <Search className="w-3.5 h-3.5" />
         </button>
 
-        <span className="w-px h-3.5 bg-ag-border mx-1" aria-hidden="true" />
+        <span className="w-px h-3.5 bg-ag-border mx-0.5" aria-hidden="true" />
 
         {onToggleProxy && (
           <button
@@ -136,7 +136,7 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
             onClick={onToggleProxy}
             disabled={session.status !== 'connected' || proxyBusy}
             title="会话代理"
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border transition disabled:opacity-40 ${
+            className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-md border transition disabled:opacity-40 ${
               proxyStatus?.enabled
                 ? 'bg-ag-accent/15 border-ag-accent/35 text-ag-accent hover:bg-ag-accent/25'
                 : 'border-transparent text-ag-muted hover:text-ag-text hover:bg-ag-hover/70'
@@ -147,7 +147,7 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
             ) : (
               <Zap className="w-3.5 h-3.5" />
             )}
-            <span className={proxyStatus?.enabled ? 'font-mono' : ''}>
+            <span className={`ag-tb-label ${proxyStatus?.enabled ? 'font-mono' : ''}`}>
               {formatSessionProxyPillLabel(proxyStatus)}
             </span>
           </button>
@@ -157,14 +157,14 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
           <button
             onClick={() => onOpenTunnels(session.serverId)}
             title="隧道"
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border transition ${
+            className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-md border transition ${
               runningTunnelCount > 0
                 ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-400 hover:bg-emerald-500/25'
                 : 'border-transparent text-ag-muted hover:text-ag-text hover:bg-ag-hover/70'
             }`}
           >
             <Waypoints className="w-3.5 h-3.5" />
-            <span>{runningTunnelCount > 0 ? `隧道 (${runningTunnelCount})` : '隧道'}</span>
+            <span className="ag-tb-label">{runningTunnelCount > 0 ? `隧道 (${runningTunnelCount})` : '隧道'}</span>
           </button>
         )}
 
@@ -173,10 +173,10 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
             onClick={onOpenOps}
             disabled={session.status !== 'connected'}
             title="运维"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-transparent text-ag-muted hover:text-ag-text hover:bg-ag-hover/70 transition disabled:opacity-40"
+            className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md border border-transparent text-ag-muted hover:text-ag-text hover:bg-ag-hover/70 transition disabled:opacity-40"
           >
             <Activity className="w-3.5 h-3.5" />
-            运维
+            <span className="ag-tb-label">运维</span>
           </button>
         )}
 
@@ -185,52 +185,52 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
             onClick={onOpenSetip}
             disabled={session.status !== 'connected'}
             title="区域限制"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-transparent text-ag-muted hover:text-ag-text hover:bg-ag-hover/70 transition disabled:opacity-40"
+            className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md border border-transparent text-ag-muted hover:text-ag-text hover:bg-ag-hover/70 transition disabled:opacity-40"
           >
             <Shield className="w-3.5 h-3.5" />
-            区域限制
+            <span className="ag-tb-label">区域限制</span>
           </button>
         )}
 
-        <span className="w-px h-3.5 bg-ag-border mx-1" aria-hidden="true" />
+        <span className="w-px h-3.5 bg-ag-border mx-0.5" aria-hidden="true" />
 
         <button
           onClick={onToggleSftp}
           title="文件管理"
-          className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border transition ${
+          className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-md border transition ${
             showSftp
               ? 'bg-ag-accent/15 border-ag-accent/35 text-ag-accent'
               : 'border-transparent text-ag-muted hover:text-ag-text hover:bg-ag-hover/70'
           }`}
         >
           <FolderTree className="w-3.5 h-3.5" />
-          SFTP
+          <span className="ag-tb-label">SFTP</span>
         </button>
 
         <button
           onClick={() => onToggleRightDrawer('shortcuts')}
           title="快捷命令"
-          className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border transition ${
+          className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-md border transition ${
             rightDrawer === 'shortcuts'
               ? 'bg-ag-accent/15 border-ag-accent/35 text-ag-accent'
               : 'border-transparent text-ag-muted hover:text-ag-text hover:bg-ag-hover/70'
           }`}
         >
           <Bookmark className="w-3.5 h-3.5" />
-          快捷
+          <span className="ag-tb-label">快捷</span>
         </button>
 
         <button
           onClick={() => onToggleRightDrawer('history')}
           title="命令记录"
-          className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border transition ${
+          className={`inline-flex items-center gap-1 px-1.5 py-1 rounded-md border transition ${
             rightDrawer === 'history'
               ? 'bg-ag-accent/15 border-ag-accent/35 text-ag-accent'
               : 'border-transparent text-ag-muted hover:text-ag-text hover:bg-ag-hover/70'
           }`}
         >
           <History className="w-3.5 h-3.5" />
-          记录
+          <span className="ag-tb-label">记录</span>
         </button>
       </div>
     </div>

@@ -127,8 +127,8 @@ export const SessionWorkspace: React.FC<SessionWorkspaceProps> = React.memo(({
         <>
           <ResizeHandle
             width={sftpWidth}
-            min={240}
-            max={620}
+            min={220}
+            max={540}
             direction="left"
             onChange={onSftpWidthChange}
             onCommit={onSftpWidthCommit}
@@ -142,6 +142,7 @@ export const SessionWorkspace: React.FC<SessionWorkspaceProps> = React.memo(({
             width={sftpWidth}
             followTerminal={settings.sftpFollowTerminal}
             onCdInTerminal={handleCdInTerminal}
+            onClose={handleToggleSftp}
             onToast={onToast}
           />
         </>
