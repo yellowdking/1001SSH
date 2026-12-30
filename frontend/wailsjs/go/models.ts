@@ -1206,10 +1206,12 @@ export namespace models {
 	}
 	export class SFTPPeerTransferRequest {
 	    srcSessionId: string;
+	    srcServerId?: string;
 	    srcPaths: string[];
 	    dstSessionId?: string;
 	    dstServerId?: string;
 	    dstDir: string;
+	    deleteSource?: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new SFTPPeerTransferRequest(source);
@@ -1218,16 +1220,20 @@ export namespace models {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.srcSessionId = source["srcSessionId"];
+	        this.srcServerId = source["srcServerId"];
 	        this.srcPaths = source["srcPaths"];
 	        this.dstSessionId = source["dstSessionId"];
 	        this.dstServerId = source["dstServerId"];
 	        this.dstDir = source["dstDir"];
+	        this.deleteSource = source["deleteSource"];
 	    }
 	}
 	export class SFTPPeerTransferResult {
 	    filesTransferred: number;
 	    bytesTransferred: number;
 	    dstDir: string;
+	    moved?: boolean;
+	    sourceDeleteWarn?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new SFTPPeerTransferResult(source);
@@ -1238,6 +1244,8 @@ export namespace models {
 	        this.filesTransferred = source["filesTransferred"];
 	        this.bytesTransferred = source["bytesTransferred"];
 	        this.dstDir = source["dstDir"];
+	        this.moved = source["moved"];
+	        this.sourceDeleteWarn = source["sourceDeleteWarn"];
 	    }
 	}
 	export class VaultSnapshotInfo {

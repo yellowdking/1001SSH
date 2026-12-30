@@ -7,6 +7,8 @@ import { isMacPlatform } from '../../shared/utils/errors'
 interface Props {
   entries: SFTPFileEntry[]
   busyPaths: Set<string>
+  selectedPaths?: Set<string>
+  cutPaths?: Set<string>
   onOpenDir: (path: string) => void
   onEditFile: (entry: SFTPFileEntry) => void
   onDownload: (entry: SFTPFileEntry) => void
@@ -17,6 +19,8 @@ interface Props {
   onRename: (entry: SFTPFileEntry) => void
   onDelete: (entry: SFTPFileEntry) => void
   onPeerTransfer?: (entry: SFTPFileEntry) => void
+  onSelectEntry?: (entry: SFTPFileEntry, e: React.MouseEvent) => void
+  onContextMenuEntry?: (entry: SFTPFileEntry, e: React.MouseEvent) => void
 }
 
 function isArchiveFile(name: string): boolean {
@@ -43,17 +47,47 @@ const actBtn = 'p-1 rounded text-ag-muted disabled:opacity-40'
 const badgeCls = 'text-[9px] px-1 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/25 shrink-0'
 
 export const SftpFileList: React.FC<Props> = React.memo(({
-  entries, busyPaths, onOpenDir, onEditFile, onDownload, onDownloadFolder, onCompress, onExtract, onAlignPerms, onRename, onDelete, onPeerTransfer,
+  entries,
+  busyPaths,
+  selectedPaths,
+  cutPaths,
+  onOpenDir,
+  onEditFile,
+  onDownload,
+  onDownloadFolder,
+  onCompress,
+  onExtract,
+  onAlignPerms,
+  onRename,
+  onDelete,
+  onPeerTransfer,
+  onSelectEntry,
+  onContextMenuEntry,
 }) => (
   <div className="divide-y divide-ag-border/40">
     {entries.map((entry) => {
       const archive = !entry.isDir && isArchiveFile(entry.name)
       const editable = !entry.isDir && !archive && isEditableTextFile(entry.name)
       const isBusy = busyPaths.has(entry.path)
+      const isSelected = Boolean(selectedPaths?.has(entry.path))
+      const isCut = Boolean(cutPaths?.has(entry.path))
 
       return (
         <div
           key={entry.path}
+          onClick={(e) => {
+            if (e.ctrlKey || e.metaKey || e.shiftKey) {
+              onSelectEntry?.(entry, e)
+              return
+            }
+            onSelectEntry?.(entry, e)
+            if (!isBusy && entry.isDir) onOpenDir(entry.path)
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            onContextMenuEntry?.(entry, e)
+          }}
           onDoubleClick={() => {
             if (isBusy || entry.isDir) return
             if (archive) onExtract(entry)
@@ -61,9 +95,11 @@ export const SftpFileList: React.FC<Props> = React.memo(({
             else onDownload(entry)
           }}
           title={archive ? '双击解压' : editable ? `双击编辑 · ${isMacPlatform() ? '⌘S' : 'Ctrl+S'} 保存` : entry.isDir ? '单击进入目录' : '双击下载'}
-          className="group px-2.5 py-1.5 hover:bg-ag-elevated/85 flex items-center justify-between gap-2 text-xs transition cursor-pointer"
+          className={`group px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs transition cursor-pointer ${
+            isSelected ? 'bg-sky-500/15 hover:bg-sky-500/20' : 'hover:bg-ag-elevated/85'
+          } ${isCut ? 'opacity-50' : ''}`}
         >
-          <div className="flex items-center gap-2 min-w-0 flex-1" onClick={() => { if (!isBusy && entry.isDir) onOpenDir(entry.path) }}>
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             {isBusy ? <Loader2 className="w-4 h-4 text-amber-400 animate-spin shrink-0" /> : fileIcon(entry)}
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 min-w-0">

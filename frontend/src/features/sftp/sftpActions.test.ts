@@ -2,6 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ServerView, SessionInfo, SFTPFileEntry } from '../../types'
 import { createSftpActions } from './sftpActions'
 import { buildPeerTransferRequest, filterPeerTargetServers } from './SftpPeerTransferModal'
+import {
+  buildPasteTransferRequest,
+  checkPasteSelfConflict,
+  clearSftpClipboard,
+  clearSftpClipboardIfMatches,
+  findPasteNameConflicts,
+  getSftpClipboard,
+  setSftpClipboard,
+} from './sftpClipboard'
 
 function makeEntry(path: string, name: string, isDir = false): SFTPFileEntry {
   return {
@@ -263,5 +272,65 @@ describe('sftpActions', () => {
     const res = await sftpApi.sftpTransferToServer(req)
     expect(SFTPTransferToServer).toHaveBeenCalledWith(req)
     expect(res.filesTransferred).toBe(2)
+  })
+
+  it('manages sftp clipboard store, builds copy/cut paste requests, and detects self & name conflicts', () => {
+    clearSftpClipboard()
+    expect(getSftpClipboard()).toBeNull()
+
+    const clipCopy = {
+      mode: 'copy' as const,
+      srcSessionId: 'sess-1',
+      srcServerId: 'srv-1',
+      srcServerName: 'VPS-1',
+      items: [
+        { name: 'app', path: '/srv/app', isDir: true },
+        { name: '.env', path: '/srv/.env', isDir: false },
+      ],
+    }
+    setSftpClipboard(clipCopy)
+    expect(getSftpClipboard()).toBe(clipCopy)
+
+    const clipCut = { ...clipCopy, mode: 'cut' as const }
+    // Matching guard must not clear a newer clipboard snapshot
+    setSftpClipboard(clipCut)
+    clearSftpClipboardIfMatches(clipCopy)
+    expect(getSftpClipboard()).toBe(clipCut)
+
+    const sameSess = { sessionId: 'sess-1', serverId: 'srv-1' } as SessionInfo
+    const otherSess = { sessionId: 'sess-2', serverId: 'srv-2' } as SessionInfo
+
+    expect(buildPasteTransferRequest(clipCopy, otherSess, '/opt/data')).toEqual({
+      srcSessionId: 'sess-1',
+      srcServerId: 'srv-1',
+      srcPaths: ['/srv/app', '/srv/.env'],
+      dstSessionId: 'sess-2',
+      dstServerId: 'srv-2',
+      dstDir: '/opt/data',
+      deleteSource: undefined,
+    })
+
+    expect(buildPasteTransferRequest(clipCut, otherSess, '/opt/data/')).toEqual({
+      srcSessionId: 'sess-1',
+      srcServerId: 'srv-1',
+      srcPaths: ['/srv/app', '/srv/.env'],
+      dstSessionId: 'sess-2',
+      dstServerId: 'srv-2',
+      dstDir: '/opt/data',
+      deleteSource: true,
+    })
+
+    // Same-VPS self and descendant paste blocked; cross-VPS identical path allowed
+    expect(checkPasteSelfConflict(clipCopy, sameSess, '/srv')).toBe('源路径与目标目录相同')
+    expect(checkPasteSelfConflict(clipCopy, sameSess, '/srv/app/nested')).toBe('不能将目录粘贴到其自身内部')
+    expect(checkPasteSelfConflict(clipCopy, sameSess, '/tmp')).toBeNull()
+    expect(checkPasteSelfConflict(clipCopy, otherSess, '/srv')).toBeNull()
+
+    // Detects hidden-file and visible-file name conflicts
+    const targetEntries = [makeEntry('/opt/.env', '.env'), makeEntry('/opt/readme.md', 'readme.md')]
+    expect(findPasteNameConflicts(clipCopy.items, targetEntries)).toEqual(['.env'])
+
+    clearSftpClipboardIfMatches(clipCut)
+    expect(getSftpClipboard()).toBeNull()
   })
 })

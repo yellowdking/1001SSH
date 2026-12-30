@@ -106,8 +106,9 @@ func (m *Manager) SFTPTransferBetweenServers(ctx context.Context, req models.SFT
 	}
 
 	srcSessionID := strings.TrimSpace(req.SrcSessionID)
+	srcServerID := strings.TrimSpace(req.SrcServerID)
 	dstSessionID := strings.TrimSpace(req.DstSessionID)
-	if srcSessionID == "" {
+	if srcSessionID == "" && srcServerID == "" {
 		return models.SFTPPeerTransferResult{}, diag.New(diag.ErrRPCArgs, diagDomainSFTP, "peer.args", "源会话不能为空")
 	}
 	dstDir, err := cleanRemotePosixPath(req.DstDir)
@@ -134,31 +135,35 @@ func (m *Manager) SFTPTransferBetweenServers(ctx context.Context, req models.SFT
 		return models.SFTPPeerTransferResult{}, diag.New(diag.ErrRPCArgs, diagDomainSFTP, "peer.args", "请选择要传输的文件或目录")
 	}
 
-	srcSess := m.getSession(srcSessionID)
-	if srcSess == nil {
-		return models.SFTPPeerTransferResult{}, codedErr(diag.ErrSSHSession, diagDomainSFTP, "peer.src_session", start, errors.New("源会话不存在或已关闭"))
-	}
-	srcSess.mu.Lock()
-	srcInfo := srcSess.info
-	srcSess.mu.Unlock()
-
 	xferID := uuid.NewString()
 	xferCtx, cancelXfer := context.WithCancel(ctx)
 	m.registerPeerTransfer(xferID, srcSessionID, dstSessionID, cancelXfer)
-	var dstStop <-chan struct{}
+	var srcStop, dstStop <-chan struct{}
+	if srcSessionID != "" {
+		srcStop = m.SessionStopCh(srcSessionID)
+	}
 	if dstSessionID != "" {
 		dstStop = m.SessionStopCh(dstSessionID)
 	}
-	peerStopCh, stopPeerWatch := mergePeerSessionStops(xferCtx, cancelXfer, m.SessionStopCh(srcSessionID), dstStop)
+	peerStopCh, stopPeerWatch := mergePeerSessionStops(xferCtx, cancelXfer, srcStop, dstStop)
 	defer func() {
 		stopPeerWatch()
 		m.unregisterTransfer(xferID)
 		cancelXfer()
 	}()
 
+	primarySessionID := srcSessionID
+	if primarySessionID == "" {
+		primarySessionID = dstSessionID
+	}
+	mirrorSessionID := ""
+	if dstSessionID != "" && dstSessionID != primarySessionID {
+		mirrorSessionID = dstSessionID
+	}
+
 	prog := models.TransferProgress{
 		TransferID: xferID,
-		SessionID:  srcSessionID,
+		SessionID:  primarySessionID,
 		Direction:  "peer",
 		FileName:   path.Base(cleanSrcPaths[0]),
 		RemotePath: dstDir,
@@ -178,29 +183,46 @@ func (m *Manager) SFTPTransferBetweenServers(ctx context.Context, req models.SFT
 		return inErr
 	}
 
-	srcSC, err := m.getSFTPWithContext(xferCtx, srcSessionID)
+	srcSC, srcMeta, effectiveSrcSessionID, cleanupSrc, err := m.resolvePeerSourceSFTP(xferCtx, req)
 	if err != nil {
 		cErr := normalizeCancelErr(err)
 		if errors.Is(cErr, errTransferCanceled) {
-			return models.SFTPPeerTransferResult{}, m.emitTransferError(prog, cErr)
+			return models.SFTPPeerTransferResult{}, m.emitPeerTransferError(prog, mirrorSessionID, cErr)
 		}
-		return models.SFTPPeerTransferResult{}, codedErr(diag.ErrSFTPIO, diagDomainSFTP, "peer.src_sftp", start, cErr)
+		return models.SFTPPeerTransferResult{}, codedErr(sftpErrCode(cErr), diagDomainSFTP, "peer.src_sftp", start, cErr)
+	}
+	defer cleanupSrc()
+
+	if effectiveSrcSessionID != srcSessionID {
+		srcSessionID = effectiveSrcSessionID
+		m.registerPeerTransfer(xferID, srcSessionID, dstSessionID, cancelXfer)
+		if srcSessionID != "" && prog.SessionID != srcSessionID {
+			prog.SessionID = srcSessionID
+		}
+		if dstSessionID != "" && dstSessionID != prog.SessionID {
+			mirrorSessionID = dstSessionID
+		} else {
+			mirrorSessionID = ""
+		}
+		if srcSessionID != "" {
+			stopPeerWatch()
+			peerStopCh, stopPeerWatch = mergePeerSessionStops(xferCtx, cancelXfer, m.SessionStopCh(srcSessionID), dstStop)
+		}
 	}
 
 	dstSC, dstHostKey, cleanupDst, err := m.resolvePeerDestSFTP(xferCtx, req)
 	if err != nil {
 		cErr := normalizeCancelErr(err)
 		if errors.Is(cErr, errTransferCanceled) {
-			return models.SFTPPeerTransferResult{}, m.emitTransferError(prog, cErr)
+			return models.SFTPPeerTransferResult{}, m.emitPeerTransferError(prog, mirrorSessionID, cErr)
 		}
 		return models.SFTPPeerTransferResult{}, codedErr(sftpErrCode(cErr), diagDomainSFTP, "peer.dst_sftp", start, cErr)
 	}
 	defer cleanupDst()
 
-	srcHostKey := peerEndpointIdentity(srcInfo.ServerID, srcInfo.Host, defaultPort(srcInfo.Port), srcInfo.Username)
-	sameEndpoint := (dstSessionID != "" && dstSessionID == srcSessionID) ||
-		(srcInfo.ServerID != "" && srcInfo.ServerID == dstHostKey.serverID) ||
-		(srcHostKey == dstHostKey.endpoint)
+	sameEndpoint := (dstSessionID != "" && srcSessionID != "" && dstSessionID == srcSessionID) ||
+		(srcMeta.serverID != "" && srcMeta.serverID == dstHostKey.serverID) ||
+		(srcMeta.endpoint == dstHostKey.endpoint)
 
 	for _, sp := range cleanSrcPaths {
 		dp := path.Join(dstDir, path.Base(sp))
@@ -209,21 +231,56 @@ func (m *Manager) SFTPTransferBetweenServers(ctx context.Context, req models.SFT
 		}
 	}
 
+	origSrcPaths := cleanSrcPaths
+	srcDirs := uniqueParentDirs(origSrcPaths)
+	var movedCount int
+	if sameEndpoint && req.DeleteSource {
+		remaining, movedPaths, mvErr := trySameEndpointMove(srcSC, cleanSrcPaths, dstDir)
+		for _, mp := range movedPaths {
+			if srcSessionID != "" {
+				m.invalidateDirTreeCache(srcSessionID, mp)
+			}
+		}
+		if len(movedPaths) > 0 && dstSessionID != "" {
+			m.invalidateDirTreeCache(dstSessionID, dstDir)
+		}
+		if mvErr != nil {
+			return models.SFTPPeerTransferResult{}, m.emitPeerTransferError(prog, mirrorSessionID, normalizeCancelErr(mvErr))
+		}
+		movedCount = len(movedPaths)
+		if len(remaining) == 0 {
+			m.emit("sftp:peer-done", map[string]any{
+				"transferId":       xferID,
+				"srcSessionId":     srcSessionID,
+				"srcServerId":      srcMeta.serverID,
+				"srcDirs":          srcDirs,
+				"dstSessionId":     dstSessionID,
+				"dstServerId":      dstHostKey.serverID,
+				"dstDir":           dstDir,
+				"filesTransferred": movedCount,
+				"bytesTransferred": int64(0),
+				"moved":            true,
+			})
+			return models.SFTPPeerTransferResult{FilesTransferred: movedCount, DstDir: dstDir, Moved: true}, nil
+		}
+		cleanSrcPaths = remaining
+	}
+
 	var plan []peerWorkItem
 	var totalBytes int64
 	for _, sp := range cleanSrcPaths {
 		dp := path.Join(dstDir, path.Base(sp))
-		if err := collectPeerTransferPlan(xferCtx, srcSC, sp, dp, 0, map[string]bool{}, &plan, &totalBytes); err != nil {
+		if err := collectPeerTransferPlan(xferCtx, srcSC, sp, dp, 0, map[string]bool{}, &plan, &totalBytes, req.DeleteSource); err != nil {
 			cErr := normalizeCancelErr(err)
 			if errors.Is(cErr, errTransferCanceled) {
-				return models.SFTPPeerTransferResult{}, m.emitTransferError(prog, cErr)
+				return models.SFTPPeerTransferResult{}, m.emitPeerTransferError(prog, mirrorSessionID, cErr)
 			}
 			return models.SFTPPeerTransferResult{}, codedErr(sftpErrCode(cErr), diagDomainSFTP, "peer.scan", start, cErr)
 		}
 	}
 
 	if err := xferCtx.Err(); err != nil {
-		return models.SFTPPeerTransferResult{}, m.emitTransferError(prog, normalizeCancelErr(err))
+		return models.SFTPPeerTransferResult{}, m.emitPeerTransferError(prog, mirrorSessionID, normalizeCancelErr(err))
 	}
 
 	if err := dstSC.MkdirAll(dstDir); err != nil {
@@ -232,6 +289,7 @@ func (m *Manager) SFTPTransferBetweenServers(ctx context.Context, req models.SFT
 
 	prog.Total = totalBytes
 	tracker := newProgressTracker(m, &prog, peerStopCh, xferCtx)
+	tracker.mirrorSessionID = mirrorSessionID
 	tracker.emitInitial()
 
 	var doneBytes atomic.Int64
@@ -264,6 +322,7 @@ func (m *Manager) SFTPTransferBetweenServers(ctx context.Context, req models.SFT
 
 	var res models.SFTPPeerTransferResult
 	res.DstDir = dstDir
+	res.FilesTransferred = movedCount
 
 	for _, item := range plan {
 		if err := tracker.checkCanceled(); err != nil {
@@ -271,12 +330,12 @@ func (m *Manager) SFTPTransferBetweenServers(ctx context.Context, req models.SFT
 			if dstSessionID != "" {
 				m.invalidateDirTreeCache(dstSessionID, dstDir)
 			}
-			return res, m.emitTransferError(tracker.snapshot(), err)
+			return res, m.emitPeerTransferError(tracker.snapshot(), mirrorSessionID, err)
 		}
 		if item.isDir {
 			if err := dstSC.MkdirAll(item.dstPath); err != nil {
 				stopHeartbeat()
-				return res, m.emitTransferError(tracker.snapshot(), fmt.Errorf("创建远程目录 %s 失败: %w", item.dstPath, err))
+				return res, m.emitPeerTransferError(tracker.snapshot(), mirrorSessionID, fmt.Errorf("创建远程目录 %s 失败: %w", item.dstPath, err))
 			}
 			if perm := item.mode.Perm(); perm != 0 {
 				_ = dstSC.Chmod(item.dstPath, perm)
@@ -292,13 +351,23 @@ func (m *Manager) SFTPTransferBetweenServers(ctx context.Context, req models.SFT
 			if dstSessionID != "" {
 				m.invalidateDirTreeCache(dstSessionID, dstDir)
 			}
-			return res, m.emitTransferError(tracker.snapshot(), normalizeCancelErr(fErr))
+			return res, m.emitPeerTransferError(tracker.snapshot(), mirrorSessionID, normalizeCancelErr(fErr))
 		}
 		res.FilesTransferred++
 		res.BytesTransferred += nBytes
 	}
 
 	stopHeartbeat()
+	if req.DeleteSource {
+		allDeleted, warn := m.deletePeerSources(srcSessionID, srcSC, cleanSrcPaths)
+		res.Moved = allDeleted
+		res.SourceDeleteWarn = warn
+		if srcSessionID != "" {
+			for _, sp := range cleanSrcPaths {
+				m.invalidateDirTreeCache(srcSessionID, sp)
+			}
+		}
+	}
 	if dstSessionID != "" {
 		m.invalidateDirTreeCache(dstSessionID, dstDir)
 	}
@@ -310,20 +379,18 @@ func (m *Manager) SFTPTransferBetweenServers(ctx context.Context, req models.SFT
 	}
 	snap.Percent = 100
 	snap.Status = "done"
-	m.emitTransfer(snap)
-	if dstSessionID != "" && dstSessionID != srcSessionID {
-		dstSnap := snap
-		dstSnap.SessionID = dstSessionID
-		m.emitTransfer(dstSnap)
-	}
+	m.emitTransferForSessions(snap, mirrorSessionID)
 	m.emit("sftp:peer-done", map[string]any{
 		"transferId":       xferID,
 		"srcSessionId":     srcSessionID,
+		"srcServerId":      srcMeta.serverID,
+		"srcDirs":          srcDirs,
 		"dstSessionId":     dstSessionID,
 		"dstServerId":      dstHostKey.serverID,
 		"dstDir":           dstDir,
 		"filesTransferred": res.FilesTransferred,
 		"bytesTransferred": res.BytesTransferred,
+		"moved":            res.Moved,
 	})
 	diagInfo(diagDomainSFTP, "peer.transfer", start, diagDetailf("files=%d bytes=%d", res.FilesTransferred, res.BytesTransferred))
 	return res, nil
@@ -349,105 +416,6 @@ func (m *Manager) getSFTPWithContext(ctx context.Context, sessionID string) (*sf
 		return r.sc, r.err
 	case <-ctx.Done():
 		return nil, ctx.Err()
-	}
-}
-
-func (p *progressTracker) setPeerFile(fileName, srcPath, dstPath string, doneBytes *atomic.Int64) {
-	var (
-		shouldEmit bool
-		snap       models.TransferProgress
-	)
-	now := time.Now()
-	cur := doneBytes.Load()
-	p.mu.Lock()
-	p.prog.FileName = fileName
-	p.prog.LocalPath = srcPath
-	p.prog.RemotePath = dstPath
-	if cur > p.prog.Transferred {
-		p.prog.Transferred = cur
-	}
-	if p.prog.Total > 0 {
-		pct := int(p.prog.Transferred * 100 / p.prog.Total)
-		if pct > 100 {
-			pct = 100
-		}
-		p.prog.Percent = pct
-	}
-	if now.Sub(p.lastEmit) >= peerSFTPMaxProgressInterval {
-		p.lastPercent = p.prog.Percent
-		p.lastEmit = now
-		snap = *p.prog
-		shouldEmit = true
-	}
-	p.mu.Unlock()
-	if shouldEmit {
-		p.m.emitTransfer(snap)
-	}
-}
-
-func (p *progressTracker) addPeer(n int64, doneBytes *atomic.Int64) {
-	if n <= 0 {
-		return
-	}
-	cur := doneBytes.Add(n)
-	var (
-		shouldEmit bool
-		snap       models.TransferProgress
-	)
-	now := time.Now()
-	p.mu.Lock()
-	p.prog.Transferred = cur
-	if p.prog.Total > 0 {
-		pct := int(cur * 100 / p.prog.Total)
-		if pct > 100 {
-			pct = 100
-		}
-		p.prog.Percent = pct
-		if (pct != p.lastPercent && (pct == 100 || now.Sub(p.lastEmit) >= transferProgressMinInterval)) ||
-			now.Sub(p.lastEmit) >= peerSFTPMaxProgressInterval {
-			p.lastPercent = pct
-			p.lastEmit = now
-			snap = *p.prog
-			shouldEmit = true
-		}
-	} else if now.Sub(p.lastEmit) >= 100*time.Millisecond {
-		p.lastEmit = now
-		snap = *p.prog
-		shouldEmit = true
-	}
-	p.mu.Unlock()
-	if shouldEmit {
-		p.m.emitTransfer(snap)
-	}
-}
-
-func (p *progressTracker) emitPeriodicPeer(doneBytes *atomic.Int64) {
-	now := time.Now()
-	cur := doneBytes.Load()
-	var (
-		shouldEmit bool
-		snap       models.TransferProgress
-	)
-	p.mu.Lock()
-	if cur > p.prog.Transferred {
-		p.prog.Transferred = cur
-	}
-	if p.prog.Total > 0 {
-		pct := int(p.prog.Transferred * 100 / p.prog.Total)
-		if pct > 100 {
-			pct = 100
-		}
-		p.prog.Percent = pct
-	}
-	if p.prog.Status == "running" && now.Sub(p.lastEmit) >= peerSFTPMaxProgressInterval {
-		p.lastPercent = p.prog.Percent
-		p.lastEmit = now
-		snap = *p.prog
-		shouldEmit = true
-	}
-	p.mu.Unlock()
-	if shouldEmit {
-		p.m.emitTransfer(snap)
 	}
 }
 
@@ -540,6 +508,7 @@ func collectPeerTransferPlan(
 	ancestors map[string]bool,
 	plan *[]peerWorkItem,
 	totalBytes *int64,
+	strictCut bool,
 ) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -556,10 +525,16 @@ func collectPeerTransferPlan(
 	if info.Mode()&os.ModeSymlink != 0 {
 		resolved, rpErr := srcSC.RealPath(srcPath)
 		if rpErr != nil {
+			if strictCut {
+				return fmt.Errorf("剪切不支持损坏的符号链接或特殊文件: %s", srcPath)
+			}
 			return nil
 		}
 		targetInfo, stErr := srcSC.Stat(srcPath)
 		if stErr != nil {
+			if strictCut {
+				return fmt.Errorf("剪切不支持损坏的符号链接或特殊文件: %s", srcPath)
+			}
 			return nil
 		}
 		if ancestors[resolved] {
@@ -594,7 +569,7 @@ func collectPeerTransferPlan(
 			if cName == "." || cName == ".." || cName == "" {
 				continue
 			}
-			if err := collectPeerTransferPlan(ctx, srcSC, path.Join(srcPath, cName), path.Join(dstPath, cName), depth+1, nextAncestors, plan, totalBytes); err != nil {
+			if err := collectPeerTransferPlan(ctx, srcSC, path.Join(srcPath, cName), path.Join(dstPath, cName), depth+1, nextAncestors, plan, totalBytes, strictCut); err != nil {
 				return err
 			}
 		}
@@ -610,6 +585,10 @@ func collectPeerTransferPlan(
 			mode:    info.Mode(),
 		})
 		*totalBytes += info.Size()
+		return nil
+	}
+	if strictCut {
+		return fmt.Errorf("剪切不支持损坏的符号链接或特殊文件: %s", srcPath)
 	}
 	return nil
 }

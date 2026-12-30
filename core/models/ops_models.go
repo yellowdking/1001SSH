@@ -132,16 +132,20 @@ type ServerLatencyResult struct {
 
 type SFTPPeerTransferRequest struct {
 	SrcSessionID string   `json:"srcSessionId"`
+	SrcServerID  string   `json:"srcServerId,omitempty"`
 	SrcPaths     []string `json:"srcPaths"`
 	DstSessionID string   `json:"dstSessionId,omitempty"`
 	DstServerID  string   `json:"dstServerId,omitempty"`
 	DstDir       string   `json:"dstDir"`
+	DeleteSource bool     `json:"deleteSource,omitempty"`
 }
 
 type SFTPPeerTransferResult struct {
 	FilesTransferred int    `json:"filesTransferred"`
 	BytesTransferred int64  `json:"bytesTransferred"`
 	DstDir           string `json:"dstDir"`
+	Moved            bool   `json:"moved,omitempty"`
+	SourceDeleteWarn string `json:"sourceDeleteWarn,omitempty"`
 }
 
 type VaultSnapshotInfo struct {

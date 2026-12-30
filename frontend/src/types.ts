@@ -489,16 +489,20 @@ export interface ServerLatencyResult {
 
 export interface SFTPPeerTransferRequest {
   srcSessionId: string
+  srcServerId?: string
   srcPaths: string[]
   dstSessionId?: string
   dstServerId?: string
   dstDir: string
+  deleteSource?: boolean
 }
 
 export interface SFTPPeerTransferResult {
   filesTransferred: number
   bytesTransferred: number
   dstDir: string
+  moved?: boolean
+  sourceDeleteWarn?: string
 }
 
 export interface VaultSnapshotInfo {

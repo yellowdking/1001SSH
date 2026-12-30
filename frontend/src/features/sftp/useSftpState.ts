@@ -348,22 +348,44 @@ export function useSftpState(
   useEffect(() => {
     if (!session.sftpReady) return
     return api.onEvent<{
+      srcSessionId?: string
+      srcServerId?: string
+      srcDirs?: string[]
       dstSessionId?: string
       dstServerId?: string
       dstDir?: string
+      moved?: boolean
     }>('sftp:peer-done', (ev) => {
       if (!ev) return
-      const matchesSession = Boolean(ev.dstSessionId && ev.dstSessionId === session.sessionId)
-      const matchesServer = Boolean(!ev.dstSessionId && ev.dstServerId && ev.dstServerId === session.serverId)
-      if (!matchesSession && !matchesServer) return
       const cur = currentPathRef.current
-      if (ev.dstDir) {
-        const normDst = normalizeSftpPath(ev.dstDir, homeDirRef.current)
-        const normCur = normalizeSftpPath(cur, homeDirRef.current)
-        if (normCur !== normDst && !normDst.startsWith(normCur === '/' ? '/' : normCur + '/')) {
-          return
+      const normCur = normalizeSftpPath(cur, homeDirRef.current)
+      let shouldRefresh = false
+
+      const matchesDstSession = Boolean(ev.dstSessionId && ev.dstSessionId === session.sessionId)
+      const matchesDstServer = Boolean(!ev.dstSessionId && ev.dstServerId && ev.dstServerId === session.serverId)
+      if (matchesDstSession || matchesDstServer) {
+        if (!ev.dstDir) {
+          shouldRefresh = true
+        } else {
+          const normDst = normalizeSftpPath(ev.dstDir, homeDirRef.current)
+          if (normCur === normDst || normDst.startsWith(normCur === '/' ? '/' : normCur + '/')) {
+            shouldRefresh = true
+          }
         }
       }
+
+      if (!shouldRefresh && ev.moved && ev.srcDirs?.length) {
+        const matchesSrcSession = Boolean(ev.srcSessionId && ev.srcSessionId === session.sessionId)
+        const matchesSrcServer = Boolean(!ev.srcSessionId && ev.srcServerId && ev.srcServerId === session.serverId)
+        if (matchesSrcSession || matchesSrcServer) {
+          shouldRefresh = ev.srcDirs.some((d) => {
+            const normSrc = normalizeSftpPath(d, homeDirRef.current)
+            return normCur === normSrc || normSrc.startsWith(normCur === '/' ? '/' : normCur + '/')
+          })
+        }
+      }
+
+      if (!shouldRefresh) return
       if (!activeRef.current) {
         deferredCwdPathRef.current = cur
         return
@@ -444,6 +466,7 @@ export function useSftpState(
     setPathInput: handlePathInputChange,
     onPathInputFocusChange: handlePathInputFocusChange,
     parentPath,
+    allEntries: entries,
     visibleEntries,
     loading,
     busyPaths,
@@ -460,6 +483,7 @@ export function useSftpState(
     handleRefresh,
     handleOpenDir,
     handleCloseEditor,
+    confirm,
     dialogNode,
     ...actions,
   }

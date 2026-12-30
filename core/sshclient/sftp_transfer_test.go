@@ -133,8 +133,14 @@ func (f *memRWFS) Filecmd(r *sftp.Request) error {
 			n.mode = (n.mode &^ os.ModePerm) | r.Attributes().FileMode().Perm()
 		}
 		return nil
-	case "Remove":
+	case "Remove", "Rmdir":
 		delete(f.nodes, p)
+		return nil
+	case "Mkdir":
+		if _, ok := f.nodes[p]; ok {
+			return os.ErrExist
+		}
+		f.nodes[p] = &memRWNode{name: path.Base(p), mode: os.ModeDir | 0o755}
 		return nil
 	case "Rename":
 		return f.renameLocked(p, path.Clean(r.Target))
@@ -187,6 +193,15 @@ func (f *memRWFS) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
 			fi = zeroSizeFileInfo{n}
 		}
 		return fiList{fi}, nil
+	}
+	if r.Method == "List" {
+		var children []os.FileInfo
+		for k, node := range f.nodes {
+			if k != p && path.Dir(k) == p {
+				children = append(children, node)
+			}
+		}
+		return fiList(children), nil
 	}
 	return fiList{}, nil
 }
@@ -980,4 +995,247 @@ func TestSFTPEditorLimitAndPreservationOnFailure(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSFTPPeerCutSameEndpointAndStrictChecks(t *testing.T) {
+	st, err := vault.Open(filepath.Join(t.TempDir(), "vault.gsv"), testNoopProtector{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	// 1. Cross-VPS Cut (file + nested dir) moves data, deletes source, mirrors progress to both sessions.
+	srcFS := &memRWFS{
+		nodes: map[string]*memRWNode{
+			"/":                {name: "/", mode: os.ModeDir | 0o755},
+			"/app.conf":        {name: "app.conf", mode: 0o644, data: []byte("server=ok")},
+			"/bundle":          {name: "bundle", mode: os.ModeDir | 0o755},
+			"/bundle/sub":      {name: "sub", mode: os.ModeDir | 0o755},
+			"/bundle/sub/a.go": {name: "a.go", mode: 0o640, data: []byte("package sub")},
+		},
+	}
+	dstFS := &memRWFS{
+		nodes: map[string]*memRWNode{
+			"/":    {name: "/", mode: os.ModeDir | 0o755},
+			"/dst": {name: "dst", mode: os.ModeDir | 0o755},
+		},
+	}
+	sink := &testEventSink{}
+	mgr := NewManager(st, sink)
+	mgr.sessions["src-cut"] = &sessionState{
+		info:       models.SessionInfo{SessionID: "src-cut", ServerID: "srv-1", Host: "10.0.0.1", Port: 22, Username: "root"},
+		sftpClient: newInMemorySFTPClient(t, srcFS),
+		stopCh:     make(chan struct{}),
+		dirCache:   make(map[string]dirCacheEntry),
+	}
+	mgr.sessions["dst-cut"] = &sessionState{
+		info:       models.SessionInfo{SessionID: "dst-cut", ServerID: "srv-2", Host: "10.0.0.2", Port: 22, Username: "root"},
+		sftpClient: newInMemorySFTPClient(t, dstFS),
+		stopCh:     make(chan struct{}),
+		dirCache:   make(map[string]dirCacheEntry),
+	}
+
+	res, err := mgr.SFTPTransferBetweenServers(context.Background(), models.SFTPPeerTransferRequest{
+		SrcSessionID: "src-cut",
+		SrcPaths:     []string{"/app.conf", "/bundle"},
+		DstSessionID: "dst-cut",
+		DstDir:       "/dst",
+		DeleteSource: true,
+	})
+	if err != nil || !res.Moved || res.FilesTransferred != 2 || res.SourceDeleteWarn != "" {
+		t.Fatalf("cross-vps cut failed: res=%+v err=%v", res, err)
+	}
+	srcFS.mu.Lock()
+	if srcFS.nodes["/app.conf"] != nil || srcFS.nodes["/bundle"] != nil {
+		srcFS.mu.Unlock()
+		t.Fatal("expected source paths to be deleted after cross-vps cut")
+	}
+	srcFS.mu.Unlock()
+	dstFS.mu.Lock()
+	if dstFS.nodes["/dst/app.conf"] == nil || string(dstFS.nodes["/dst/app.conf"].data) != "server=ok" ||
+		dstFS.nodes["/dst/bundle/sub/a.go"] == nil || string(dstFS.nodes["/dst/bundle/sub/a.go"].data) != "package sub" {
+		dstFS.mu.Unlock()
+		t.Fatal("destination payload mismatch after cross-vps cut")
+	}
+	dstFS.mu.Unlock()
+
+	var sawSrcProg, sawDstProg, sawPeerMoved bool
+	sink.mu.Lock()
+	for _, ev := range sink.events {
+		if ev.name == "sftp:progress" {
+			if p, ok := ev.data.(models.TransferProgress); ok {
+				if p.SessionID == "src-cut" {
+					sawSrcProg = true
+				}
+				if p.SessionID == "dst-cut" {
+					sawDstProg = true
+				}
+			}
+		} else if ev.name == "sftp:peer-done" {
+			if m, ok := ev.data.(map[string]any); ok {
+				if mv, _ := m["moved"].(bool); mv {
+					sawPeerMoved = true
+				}
+			}
+		}
+	}
+	sink.mu.Unlock()
+	if !sawSrcProg || !sawDstProg || !sawPeerMoved {
+		t.Fatalf("expected mirrored progress and moved peer-done: src=%v dst=%v moved=%v", sawSrcProg, sawDstProg, sawPeerMoved)
+	}
+
+	// 2. Cross-VPS Cut canceled mid-transfer preserves source and emits error to dst session.
+	started := make(chan struct{})
+	unblock := make(chan struct{})
+	var closeOnce sync.Once
+	release := func() { closeOnce.Do(func() { close(unblock) }) }
+	defer release()
+	slowFS := &blockingReadFS{
+		memRWFS: &memRWFS{
+			nodes: map[string]*memRWNode{
+				"/":        {name: "/", mode: os.ModeDir | 0o755},
+				"/big.bin": {name: "big.bin", mode: 0o644, data: bytes.Repeat([]byte("Q"), 512*1024)},
+			},
+		},
+		started: started,
+		unblock: unblock,
+	}
+	c2sR, c2sW := io.Pipe()
+	s2cR, s2cW := io.Pipe()
+	slowSrv := sftp.NewRequestServer(rwPipe{c2sR, s2cW}, sftp.Handlers{
+		FileGet: slowFS, FilePut: slowFS.memRWFS, FileCmd: slowFS.memRWFS, FileList: slowFS.memRWFS,
+	})
+	go func() { _ = slowSrv.Serve() }()
+	slowCli, err := sftp.NewClientPipe(s2cR, c2sW)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		release()
+		_ = c2sW.Close()
+		_ = slowSrv.Close()
+		_ = s2cW.Close()
+		_ = slowCli.Close()
+		_ = c2sR.Close()
+		_ = s2cR.Close()
+	}()
+	cancelSink := &testEventSink{}
+	cancelMgr := NewManager(st, cancelSink)
+	cancelMgr.sessions["src-slow-cut"] = &sessionState{
+		info:       models.SessionInfo{SessionID: "src-slow-cut", ServerID: "srv-a", Host: "10.0.1.1", Port: 22, Username: "root"},
+		sftpClient: slowCli,
+		stopCh:     make(chan struct{}),
+		dirCache:   make(map[string]dirCacheEntry),
+	}
+	cancelMgr.sessions["dst-slow-cut"] = &sessionState{
+		info:       models.SessionInfo{SessionID: "dst-slow-cut", ServerID: "srv-b", Host: "10.0.1.2", Port: 22, Username: "root"},
+		sftpClient: newInMemorySFTPClient(t, dstFS),
+		stopCh:     make(chan struct{}),
+		dirCache:   make(map[string]dirCacheEntry),
+	}
+	errCh := make(chan error, 1)
+	go func() {
+		_, cErr := cancelMgr.SFTPTransferBetweenServers(context.Background(), models.SFTPPeerTransferRequest{
+			SrcSessionID: "src-slow-cut",
+			SrcPaths:     []string{"/big.bin"},
+			DstSessionID: "dst-slow-cut",
+			DstDir:       "/dst",
+			DeleteSource: true,
+		})
+		errCh <- cErr
+	}()
+	<-started
+	cancelMgr.CancelSFTPTransfer("dst-slow-cut")
+	cancelErr := <-errCh
+	release()
+	if !errors.Is(cancelErr, errTransferCanceled) {
+		t.Fatalf("expected errTransferCanceled, got %v", cancelErr)
+	}
+	slowFS.mu.Lock()
+	if slowFS.nodes["/big.bin"] == nil {
+		slowFS.mu.Unlock()
+		t.Fatal("canceled cut must preserve source file")
+	}
+	slowFS.mu.Unlock()
+	var sawDstErr bool
+	cancelSink.mu.Lock()
+	for _, ev := range cancelSink.events {
+		if ev.name == "sftp:progress" {
+			if p, ok := ev.data.(models.TransferProgress); ok && p.SessionID == "dst-slow-cut" && p.Status == "error" {
+				sawDstErr = true
+			}
+		}
+	}
+	cancelSink.mu.Unlock()
+	if !sawDstErr {
+		t.Fatal("expected error progress event on dst session after canceled cut")
+	}
+
+	// 3. Same-VPS Cut moves via rename directly.
+	sameFS := &memRWFS{
+		nodes: map[string]*memRWNode{
+			"/":        {name: "/", mode: os.ModeDir | 0o755},
+			"/a.txt":   {name: "a.txt", mode: 0o644, data: []byte("move-me")},
+			"/archive": {name: "archive", mode: os.ModeDir | 0o755},
+		},
+	}
+	sameMgr := NewManager(st, sink)
+	sameMgr.sessions["same-1"] = &sessionState{
+		info:       models.SessionInfo{SessionID: "same-1", ServerID: "srv-same", Host: "10.0.2.1", Port: 22, Username: "root"},
+		sftpClient: newInMemorySFTPClient(t, sameFS),
+		stopCh:     make(chan struct{}),
+		dirCache:   make(map[string]dirCacheEntry),
+	}
+	sameRes, err := sameMgr.SFTPTransferBetweenServers(context.Background(), models.SFTPPeerTransferRequest{
+		SrcSessionID: "same-1",
+		SrcPaths:     []string{"/a.txt"},
+		DstSessionID: "same-1",
+		DstDir:       "/archive",
+		DeleteSource: true,
+	})
+	if err != nil || !sameRes.Moved || sameRes.FilesTransferred != 1 {
+		t.Fatalf("same-vps cut failed: res=%+v err=%v", sameRes, err)
+	}
+	sameFS.mu.Lock()
+	if sameFS.nodes["/a.txt"] != nil || sameFS.nodes["/archive/a.txt"] == nil {
+		sameFS.mu.Unlock()
+		t.Fatal("expected /a.txt to be moved to /archive/a.txt")
+	}
+	sameFS.mu.Unlock()
+
+	// 4. Strict cut rejects broken symlink without deleting source.
+	symFS := &memRWFS{
+		nodes: map[string]*memRWNode{
+			"/":      {name: "/", mode: os.ModeDir | 0o755},
+			"/dlink": {name: "dlink", mode: os.ModeSymlink | 0o777, target: "/missing"},
+		},
+	}
+	symMgr := NewManager(st, sink)
+	symMgr.sessions["sym-src"] = &sessionState{
+		info:       models.SessionInfo{SessionID: "sym-src", ServerID: "srv-sym1", Host: "10.0.3.1", Port: 22, Username: "root"},
+		sftpClient: newInMemorySFTPClient(t, symFS),
+		stopCh:     make(chan struct{}),
+		dirCache:   make(map[string]dirCacheEntry),
+	}
+	symMgr.sessions["sym-dst"] = &sessionState{
+		info:       models.SessionInfo{SessionID: "sym-dst", ServerID: "srv-sym2", Host: "10.0.3.2", Port: 22, Username: "root"},
+		sftpClient: newInMemorySFTPClient(t, dstFS),
+		stopCh:     make(chan struct{}),
+		dirCache:   make(map[string]dirCacheEntry),
+	}
+	if _, err := symMgr.SFTPTransferBetweenServers(context.Background(), models.SFTPPeerTransferRequest{
+		SrcSessionID: "sym-src",
+		SrcPaths:     []string{"/dlink"},
+		DstSessionID: "sym-dst",
+		DstDir:       "/dst",
+		DeleteSource: true,
+	}); err == nil || !strings.Contains(err.Error(), "剪切不支持") {
+		t.Fatalf("expected strict cut error for broken symlink, got %v", err)
+	}
+	symFS.mu.Lock()
+	if symFS.nodes["/dlink"] == nil {
+		symFS.mu.Unlock()
+		t.Fatal("broken symlink source must not be deleted on strict cut error")
+	}
+	symFS.mu.Unlock()
 }

@@ -305,14 +305,24 @@ func (m *Manager) SFTPDownload(sessionID, remotePath, localPath string) error {
 	return m.finishTransfer(sessionID, usedSC, tracker, nil, nil, "")
 }
 
+func (m *Manager) emitTransferForSessions(p models.TransferProgress, mirrorSessionID string) {
+	m.emitTransfer(p)
+	if mirrorSessionID != "" && mirrorSessionID != p.SessionID {
+		cp := p
+		cp.SessionID = mirrorSessionID
+		m.emitTransfer(cp)
+	}
+}
+
 type progressTracker struct {
-	m           *Manager
-	mu          sync.Mutex
-	prog        *models.TransferProgress
-	stopCh      <-chan struct{}
-	xferCtx     context.Context
-	lastPercent int
-	lastEmit    time.Time
+	m               *Manager
+	mu              sync.Mutex
+	prog            *models.TransferProgress
+	stopCh          <-chan struct{}
+	xferCtx         context.Context
+	mirrorSessionID string
+	lastPercent     int
+	lastEmit        time.Time
 }
 
 func newProgressTracker(m *Manager, prog *models.TransferProgress, stopCh <-chan struct{}, xferCtx ...context.Context) *progressTracker {
@@ -347,6 +357,10 @@ func (p *progressTracker) checkCanceled() error {
 	return nil
 }
 
+func (p *progressTracker) emitSnap(snap models.TransferProgress) {
+	p.m.emitTransferForSessions(snap, p.mirrorSessionID)
+}
+
 func (p *progressTracker) emitInitial() {
 	p.mu.Lock()
 	if p.prog.Total > 0 {
@@ -356,7 +370,7 @@ func (p *progressTracker) emitInitial() {
 	p.lastEmit = time.Now()
 	snap := *p.prog
 	p.mu.Unlock()
-	p.m.emitTransfer(snap)
+	p.emitSnap(snap)
 }
 
 func (p *progressTracker) add(n int64) {
