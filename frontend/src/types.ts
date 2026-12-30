@@ -503,6 +503,7 @@ export interface SFTPPeerTransferResult {
   dstDir: string
   moved?: boolean
   sourceDeleteWarn?: string
+  transferMode?: 'same_host' | 'direct_push' | 'direct_pull' | 'relay' | string
 }
 
 export interface SFTPDragOutItem {

@@ -25,6 +25,13 @@ import {
 
 const SftpEditorModal = lazy(() => import('./SftpEditorModal').then((m) => ({ default: m.SftpEditorModal })))
 
+function transferModeSuffix(mode?: string): string {
+  if (mode === 'direct_push') return '（直连）'
+  if (mode === 'direct_pull') return '（反向直连）'
+  if (mode === 'relay') return '（中转）'
+  return ''
+}
+
 interface SftpPanelProps {
   session: SessionInfo
   servers?: ServerView[]
@@ -219,12 +226,13 @@ export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, server
         if (clipSnap.mode === 'cut' && res.moved) {
           clearSftpClipboardIfMatches(clipSnap)
         }
+        const suffix = transferModeSuffix(res.transferMode)
         if (res.sourceDeleteWarn) {
           onToast(res.sourceDeleteWarn, 'error')
         } else if (clipSnap.mode === 'cut') {
-          onToast(res.filesTransferred > 0 ? `已移动 (${res.filesTransferred} 项)` : '已移动')
+          onToast(res.filesTransferred > 0 ? `已移动 (${res.filesTransferred} 项)${suffix}` : `已移动${suffix}`)
         } else {
-          onToast(res.filesTransferred > 0 ? `已粘贴 (${res.filesTransferred} 项)` : '已粘贴')
+          onToast(res.filesTransferred > 0 ? `已粘贴 (${res.filesTransferred} 项)${suffix}` : `已粘贴${suffix}`)
         }
         if (targetDir === currentPathRef.current) {
           void sftp.loadDir(currentPathRef.current, false, false, true)
@@ -295,7 +303,7 @@ export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, server
         )
         const res = await api.sftpTransferToServer(req)
         setPeerEntry(null)
-        onToast(`跨机传输完成 (${res.filesTransferred} 项)`)
+        onToast(`跨机传输完成 (${res.filesTransferred} 项)${transferModeSuffix(res.transferMode)}`)
       } catch (err) {
         const msg = errMsg(err)
         if (msg.includes('传输已取消')) {

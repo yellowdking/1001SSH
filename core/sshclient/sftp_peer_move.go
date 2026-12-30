@@ -12,7 +12,105 @@ import (
 
 	"github.com/pkg/sftp"
 	"github.com/yellowdking/1001SSH/core/models"
+	"golang.org/x/crypto/ssh"
 )
+
+type peerTargetMeta struct {
+	serverID  string
+	endpoint  string
+	host      string
+	port      int
+	username  string
+	sshClient *ssh.Client
+	hostKey   ssh.PublicKey
+}
+
+func (m *Manager) resolvePeerDestSFTP(ctx context.Context, req models.SFTPPeerTransferRequest) (*sftp.Client, peerTargetMeta, func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, peerTargetMeta{}, nil, err
+	}
+	dstSessID := strings.TrimSpace(req.DstSessionID)
+	if dstSessID != "" {
+		if dstSess := m.getSession(dstSessID); dstSess != nil {
+			dstSess.mu.Lock()
+			info := dstSess.info
+			closed := dstSess.closed || dstSess.userClosed
+			var cli *ssh.Client
+			var hk ssh.PublicKey
+			if dstSess.dialRes != nil {
+				cli = dstSess.dialRes.Client
+				hk = dstSess.dialRes.PeerHostKey
+			}
+			dstSess.mu.Unlock()
+			if !closed {
+				sc, err := m.getSFTPWithContext(ctx, dstSessID)
+				if err == nil && sc != nil {
+					meta := peerTargetMeta{
+						serverID:  info.ServerID,
+						endpoint:  peerEndpointIdentity(info.ServerID, info.Host, info.Port, info.Username),
+						host:      info.Host,
+						port:      defaultPort(info.Port),
+						username:  info.Username,
+						sshClient: cli,
+						hostKey:   hk,
+					}
+					return sc, meta, func() {}, nil
+				}
+				if ctx.Err() != nil {
+					return nil, peerTargetMeta{}, nil, ctx.Err()
+				}
+				if strings.TrimSpace(req.DstServerID) == "" {
+					if err != nil {
+						return nil, peerTargetMeta{}, nil, err
+					}
+					return nil, peerTargetMeta{}, nil, errors.New("目标会话 SFTP 未就绪")
+				}
+			}
+		}
+		if strings.TrimSpace(req.DstServerID) == "" {
+			return nil, peerTargetMeta{}, nil, fmt.Errorf("目标会话不存在或已关闭: %s", dstSessID)
+		}
+	}
+
+	dstServerID := strings.TrimSpace(req.DstServerID)
+	if dstServerID == "" {
+		return nil, peerTargetMeta{}, nil, errors.New("请指定目标会话或目标服务器")
+	}
+	dstCfg, err := m.store.GetServerInternal(dstServerID)
+	if err != nil {
+		return nil, peerTargetMeta{}, nil, err
+	}
+	meta := peerTargetMeta{
+		serverID: dstCfg.ID,
+		endpoint: peerEndpointIdentity(dstCfg.ID, dstCfg.Host, dstCfg.Port, dstCfg.Username),
+		host:     dstCfg.Host,
+		port:     defaultPort(dstCfg.Port),
+		username: dstCfg.Username,
+	}
+
+	dialRes, err := DialServer(ctx, dstCfg, m.store)
+	dstCfg.Password = ""
+	dstCfg.Proxy.Password = ""
+	dstCfg.JumpHost.Password = ""
+	if err != nil {
+		return nil, peerTargetMeta{}, nil, err
+	}
+	meta.sshClient = dialRes.Client
+	meta.hostKey = dialRes.PeerHostKey
+
+	sftpCtx, cancel := context.WithTimeout(ctx, getSFTPInitTimeout())
+	sc, err := newSFTPClientWithContext(sftpCtx, dialRes.Client)
+	cancel()
+	if err != nil {
+		dialRes.Close()
+		return nil, peerTargetMeta{}, nil, err
+	}
+	cleanup := func() {
+		_ = sc.Close()
+		dialRes.Close()
+	}
+	return sc, meta, cleanup, nil
+}
 
 func (m *Manager) emitPeerTransferError(prog models.TransferProgress, mirrorSessionID string, err error) error {
 	if err != nil && !errors.Is(err, errTransferCanceled) {
@@ -52,13 +150,24 @@ func (m *Manager) resolvePeerSourceSFTP(ctx context.Context, req models.SFTPPeer
 			srcSess.mu.Lock()
 			info := srcSess.info
 			closed := srcSess.closed || srcSess.userClosed
+			var cli *ssh.Client
+			var hk ssh.PublicKey
+			if srcSess.dialRes != nil {
+				cli = srcSess.dialRes.Client
+				hk = srcSess.dialRes.PeerHostKey
+			}
 			srcSess.mu.Unlock()
 			if !closed {
 				sc, err := m.getSFTPWithContext(ctx, srcSessID)
 				if err == nil && sc != nil {
 					meta := peerTargetMeta{
-						serverID: info.ServerID,
-						endpoint: peerEndpointIdentity(info.ServerID, info.Host, info.Port, info.Username),
+						serverID:  info.ServerID,
+						endpoint:  peerEndpointIdentity(info.ServerID, info.Host, info.Port, info.Username),
+						host:      info.Host,
+						port:      defaultPort(info.Port),
+						username:  info.Username,
+						sshClient: cli,
+						hostKey:   hk,
 					}
 					return sc, meta, srcSessID, func() {}, nil
 				}
@@ -86,12 +195,23 @@ func (m *Manager) resolvePeerSourceSFTP(ctx context.Context, req models.SFTPPeer
 	if altSessID, altSess := m.findLiveSessionByServer(srcServerID); altSess != nil {
 		altSess.mu.Lock()
 		info := altSess.info
+		var cli *ssh.Client
+		var hk ssh.PublicKey
+		if altSess.dialRes != nil {
+			cli = altSess.dialRes.Client
+			hk = altSess.dialRes.PeerHostKey
+		}
 		altSess.mu.Unlock()
 		sc, err := m.getSFTPWithContext(ctx, altSessID)
 		if err == nil && sc != nil {
 			meta := peerTargetMeta{
-				serverID: info.ServerID,
-				endpoint: peerEndpointIdentity(info.ServerID, info.Host, info.Port, info.Username),
+				serverID:  info.ServerID,
+				endpoint:  peerEndpointIdentity(info.ServerID, info.Host, info.Port, info.Username),
+				host:      info.Host,
+				port:      defaultPort(info.Port),
+				username:  info.Username,
+				sshClient: cli,
+				hostKey:   hk,
 			}
 			return sc, meta, altSessID, func() {}, nil
 		}
@@ -107,6 +227,9 @@ func (m *Manager) resolvePeerSourceSFTP(ctx context.Context, req models.SFTPPeer
 	meta := peerTargetMeta{
 		serverID: srcCfg.ID,
 		endpoint: peerEndpointIdentity(srcCfg.ID, srcCfg.Host, srcCfg.Port, srcCfg.Username),
+		host:     srcCfg.Host,
+		port:     defaultPort(srcCfg.Port),
+		username: srcCfg.Username,
 	}
 
 	dialRes, err := DialServer(ctx, srcCfg, m.store)
@@ -116,6 +239,8 @@ func (m *Manager) resolvePeerSourceSFTP(ctx context.Context, req models.SFTPPeer
 	if err != nil {
 		return nil, peerTargetMeta{}, "", nil, err
 	}
+	meta.sshClient = dialRes.Client
+	meta.hostKey = dialRes.PeerHostKey
 
 	sftpCtx, cancel := context.WithTimeout(ctx, getSFTPInitTimeout())
 	sc, err := newSFTPClientWithContext(sftpCtx, dialRes.Client)

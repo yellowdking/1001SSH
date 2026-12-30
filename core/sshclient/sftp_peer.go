@@ -260,8 +260,9 @@ func (m *Manager) SFTPTransferBetweenServers(ctx context.Context, req models.SFT
 				"filesTransferred": movedCount,
 				"bytesTransferred": int64(0),
 				"moved":            true,
+				"transferMode":     "same_host",
 			})
-			return models.SFTPPeerTransferResult{FilesTransferred: movedCount, DstDir: dstDir, Moved: true}, nil
+			return models.SFTPPeerTransferResult{FilesTransferred: movedCount, DstDir: dstDir, Moved: true, TransferMode: "same_host"}, nil
 		}
 		cleanSrcPaths = remaining
 	}
@@ -324,37 +325,83 @@ func (m *Manager) SFTPTransferBetweenServers(ctx context.Context, req models.SFT
 	res.DstDir = dstDir
 	res.FilesTransferred = movedCount
 
+	regularFileCount := 0
 	for _, item := range plan {
-		if err := tracker.checkCanceled(); err != nil {
+		if !item.isDir {
+			regularFileCount++
+		}
+	}
+
+	directDone := false
+	if !sameEndpoint && canAttemptDirectPeerTransfer(srcMeta, dstHostKey, plan) {
+		directMode, directErr := tryDirectPeerTransfer(
+			xferCtx,
+			srcMeta,
+			dstHostKey,
+			dstSC,
+			cleanSrcPaths,
+			dstDir,
+			plan,
+			totalBytes,
+			&doneBytes,
+			tracker,
+		)
+		if directErr == nil {
+			res.FilesTransferred += regularFileCount
+			res.BytesTransferred = totalBytes
+			res.TransferMode = directMode
+			directDone = true
+		} else if xferCtx.Err() != nil || tracker.checkCanceled() != nil {
 			stopHeartbeat()
 			if dstSessionID != "" {
 				m.invalidateDirTreeCache(dstSessionID, dstDir)
 			}
-			return res, m.emitPeerTransferError(tracker.snapshot(), mirrorSessionID, err)
+			return res, m.emitPeerTransferError(tracker.snapshot(), mirrorSessionID, normalizeCancelErr(directErr))
+		} else {
+			diagInfo(diagDomainSFTP, "peer.direct_fallback", start, diagDetailf("reason=%v", directErr))
+			doneBytes.Store(0)
+			tracker.reset()
 		}
-		if item.isDir {
-			if err := dstSC.MkdirAll(item.dstPath); err != nil {
+	}
+
+	if !directDone {
+		if sameEndpoint {
+			res.TransferMode = "same_host"
+		} else {
+			res.TransferMode = "relay"
+		}
+		for _, item := range plan {
+			if err := tracker.checkCanceled(); err != nil {
 				stopHeartbeat()
-				return res, m.emitPeerTransferError(tracker.snapshot(), mirrorSessionID, fmt.Errorf("创建远程目录 %s 失败: %w", item.dstPath, err))
+				if dstSessionID != "" {
+					m.invalidateDirTreeCache(dstSessionID, dstDir)
+				}
+				return res, m.emitPeerTransferError(tracker.snapshot(), mirrorSessionID, err)
 			}
-			if perm := item.mode.Perm(); perm != 0 {
-				_ = dstSC.Chmod(item.dstPath, perm)
+			if item.isDir {
+				if err := dstSC.MkdirAll(item.dstPath); err != nil {
+					stopHeartbeat()
+					return res, m.emitPeerTransferError(tracker.snapshot(), mirrorSessionID, fmt.Errorf("创建远程目录 %s 失败: %w", item.dstPath, err))
+				}
+				if perm := item.mode.Perm(); perm != 0 {
+					_ = dstSC.Chmod(item.dstPath, perm)
+				}
+				continue
 			}
-			continue
-		}
 
-		tracker.setPeerFile(path.Base(item.srcPath), item.srcPath, item.dstPath, &doneBytes)
+			tracker.setPeerFile(path.Base(item.srcPath), item.srcPath, item.dstPath, &doneBytes)
 
-		nBytes, fErr := streamPeerRegularFile(xferCtx, srcSC, dstSC, item, &doneBytes, tracker)
-		if fErr != nil {
-			stopHeartbeat()
-			if dstSessionID != "" {
-				m.invalidateDirTreeCache(dstSessionID, dstDir)
+			nBytes, fErr := streamPeerRegularFile(xferCtx, srcSC, dstSC, item, &doneBytes, tracker)
+			if fErr != nil {
+				stopHeartbeat()
+				if dstSessionID != "" {
+					m.invalidateDirTreeCache(dstSessionID, dstDir)
+				}
+				return res, m.emitPeerTransferError(tracker.snapshot(), mirrorSessionID, normalizeCancelErr(fErr))
 			}
-			return res, m.emitPeerTransferError(tracker.snapshot(), mirrorSessionID, normalizeCancelErr(fErr))
+			res.FilesTransferred++
+			res.BytesTransferred += nBytes
 		}
-		res.FilesTransferred++
-		res.BytesTransferred += nBytes
 	}
 
 	stopHeartbeat()
@@ -391,8 +438,9 @@ func (m *Manager) SFTPTransferBetweenServers(ctx context.Context, req models.SFT
 		"filesTransferred": res.FilesTransferred,
 		"bytesTransferred": res.BytesTransferred,
 		"moved":            res.Moved,
+		"transferMode":     res.TransferMode,
 	})
-	diagInfo(diagDomainSFTP, "peer.transfer", start, diagDetailf("files=%d bytes=%d", res.FilesTransferred, res.BytesTransferred))
+	diagInfo(diagDomainSFTP, "peer.transfer", start, diagDetailf("mode=%s files=%d bytes=%d", res.TransferMode, res.FilesTransferred, res.BytesTransferred))
 	return res, nil
 }
 
@@ -419,85 +467,9 @@ func (m *Manager) getSFTPWithContext(ctx context.Context, sessionID string) (*sf
 	}
 }
 
-type peerTargetMeta struct {
-	serverID string
-	endpoint string
-}
-
 func peerEndpointIdentity(serverID, host string, port int, username string) string {
 	_ = serverID
 	return fmt.Sprintf("%s:%d:%s", strings.ToLower(strings.TrimSpace(host)), defaultPort(port), strings.TrimSpace(username))
-}
-
-func (m *Manager) resolvePeerDestSFTP(ctx context.Context, req models.SFTPPeerTransferRequest) (*sftp.Client, peerTargetMeta, func(), error) {
-	if err := ctx.Err(); err != nil {
-		return nil, peerTargetMeta{}, nil, err
-	}
-	dstSessID := strings.TrimSpace(req.DstSessionID)
-	if dstSessID != "" {
-		if dstSess := m.getSession(dstSessID); dstSess != nil {
-			dstSess.mu.Lock()
-			info := dstSess.info
-			closed := dstSess.closed || dstSess.userClosed
-			dstSess.mu.Unlock()
-			if !closed {
-				sc, err := m.getSFTPWithContext(ctx, dstSessID)
-				if err == nil && sc != nil {
-					meta := peerTargetMeta{
-						serverID: info.ServerID,
-						endpoint: peerEndpointIdentity(info.ServerID, info.Host, info.Port, info.Username),
-					}
-					return sc, meta, func() {}, nil
-				}
-				if ctx.Err() != nil {
-					return nil, peerTargetMeta{}, nil, ctx.Err()
-				}
-				if strings.TrimSpace(req.DstServerID) == "" {
-					if err != nil {
-						return nil, peerTargetMeta{}, nil, err
-					}
-					return nil, peerTargetMeta{}, nil, errors.New("目标会话 SFTP 未就绪")
-				}
-			}
-		}
-		if strings.TrimSpace(req.DstServerID) == "" {
-			return nil, peerTargetMeta{}, nil, fmt.Errorf("目标会话不存在或已关闭: %s", dstSessID)
-		}
-	}
-
-	dstServerID := strings.TrimSpace(req.DstServerID)
-	if dstServerID == "" {
-		return nil, peerTargetMeta{}, nil, errors.New("请指定目标会话或目标服务器")
-	}
-	dstCfg, err := m.store.GetServerInternal(dstServerID)
-	if err != nil {
-		return nil, peerTargetMeta{}, nil, err
-	}
-	meta := peerTargetMeta{
-		serverID: dstCfg.ID,
-		endpoint: peerEndpointIdentity(dstCfg.ID, dstCfg.Host, dstCfg.Port, dstCfg.Username),
-	}
-
-	dialRes, err := DialServer(ctx, dstCfg, m.store)
-	dstCfg.Password = ""
-	dstCfg.Proxy.Password = ""
-	dstCfg.JumpHost.Password = ""
-	if err != nil {
-		return nil, peerTargetMeta{}, nil, err
-	}
-
-	sftpCtx, cancel := context.WithTimeout(ctx, getSFTPInitTimeout())
-	sc, err := newSFTPClientWithContext(sftpCtx, dialRes.Client)
-	cancel()
-	if err != nil {
-		dialRes.Close()
-		return nil, peerTargetMeta{}, nil, err
-	}
-	cleanup := func() {
-		_ = sc.Close()
-		dialRes.Close()
-	}
-	return sc, meta, cleanup, nil
 }
 
 func collectPeerTransferPlan(

@@ -146,6 +146,7 @@ type SFTPPeerTransferResult struct {
 	DstDir           string `json:"dstDir"`
 	Moved            bool   `json:"moved,omitempty"`
 	SourceDeleteWarn string `json:"sourceDeleteWarn,omitempty"`
+	TransferMode     string `json:"transferMode,omitempty"`
 }
 
 type VaultSnapshotInfo struct {
