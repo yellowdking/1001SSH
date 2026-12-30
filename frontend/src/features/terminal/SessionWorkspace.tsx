@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef } from 'react'
 import type { AppSettings, ServerView, SessionInfo } from '../../types'
+import type { SftpDock } from '../../shared/hooks/useLayoutState'
 import type { OpsTab } from '../ops/useOpsSlice'
 import type { TerminalActions } from './terminalStream'
 import { api } from '../../wailsApi'
@@ -14,9 +15,14 @@ interface SessionWorkspaceProps {
   visible: boolean
   settings: AppSettings
   showSftp: boolean
+  sftpDock?: SftpDock
   sftpWidth: number
+  sftpHeight?: number
   onSftpWidthChange: (w: number) => void
   onSftpWidthCommit: (w: number) => void
+  onSftpHeightChange?: (h: number) => void
+  onSftpHeightCommit?: (h: number) => void
+  onToggleSftpDock?: () => void
   rightDrawer: 'none' | 'history' | 'shortcuts'
   broadcastCount?: number
   runningTunnelCount?: number
@@ -32,7 +38,8 @@ interface SessionWorkspaceProps {
 }
 
 export const SessionWorkspace: React.FC<SessionWorkspaceProps> = React.memo(({
-  session, servers, sessions, visible, settings, showSftp, sftpWidth, onSftpWidthChange, onSftpWidthCommit,
+  session, servers, sessions, visible, settings, showSftp, sftpDock = 'bottom', sftpWidth, sftpHeight = 228,
+  onSftpWidthChange, onSftpWidthCommit, onSftpHeightChange, onSftpHeightCommit, onToggleSftpDock,
   rightDrawer, broadcastCount = 0, runningTunnelCount = 0,
   onToggleSftp, onToggleRightDrawer, onToggleAutocomplete, onReconnect, onOpenTunnels, onOpenOps, getBroadcastSessionIds, onRegisterTerminal, onToast,
 }) => {
@@ -96,11 +103,13 @@ export const SessionWorkspace: React.FC<SessionWorkspaceProps> = React.memo(({
     })
   }, [visible, showSftp, session.sftpReady, session.sessionId, session.homeDir, onToast])
 
+  const isBottomSftp = showSftp && sftpDock === 'bottom'
+
   return (
     <div
       ref={rootRef}
       aria-hidden={!visible}
-      className={`absolute inset-0 flex min-w-0 ${visible ? 'z-10 opacity-100 visible' : 'z-0 opacity-0 invisible pointer-events-none'}`}
+      className={`absolute inset-0 flex min-w-0 min-h-0 ${isBottomSftp ? 'flex-col' : 'flex-row'} ${visible ? 'z-10 opacity-100 visible' : 'z-0 opacity-0 invisible pointer-events-none'}`}
     >
       <TerminalPane
         session={session}
@@ -124,28 +133,59 @@ export const SessionWorkspace: React.FC<SessionWorkspaceProps> = React.memo(({
         onRegisterTerminal={handleRegisterTerminal}
       />
       {showSftp && (
-        <>
-          <ResizeHandle
-            width={sftpWidth}
-            min={220}
-            max={540}
-            direction="left"
-            onChange={onSftpWidthChange}
-            onCommit={onSftpWidthCommit}
-            title="拖动调整 SFTP 面板宽度"
-          />
-          <SftpPanel
-            session={session}
-            servers={servers}
-            sessions={sessions}
-            active={visible}
-            width={sftpWidth}
-            followTerminal={settings.sftpFollowTerminal}
-            onCdInTerminal={handleCdInTerminal}
-            onClose={handleToggleSftp}
-            onToast={onToast}
-          />
-        </>
+        isBottomSftp ? (
+          <>
+            <ResizeHandle
+              width={sftpHeight}
+              min={140}
+              max={480}
+              direction="top"
+              onChange={onSftpHeightChange}
+              onCommit={onSftpHeightCommit}
+              title="拖动调整 SFTP 面板高度"
+            />
+            <SftpPanel
+              session={session}
+              servers={servers}
+              sessions={sessions}
+              active={visible}
+              dock="bottom"
+              width={sftpWidth}
+              height={sftpHeight}
+              followTerminal={settings.sftpFollowTerminal}
+              onCdInTerminal={handleCdInTerminal}
+              onToggleDock={onToggleSftpDock}
+              onClose={handleToggleSftp}
+              onToast={onToast}
+            />
+          </>
+        ) : (
+          <>
+            <ResizeHandle
+              width={sftpWidth}
+              min={220}
+              max={540}
+              direction="left"
+              onChange={onSftpWidthChange}
+              onCommit={onSftpWidthCommit}
+              title="拖动调整 SFTP 面板宽度"
+            />
+            <SftpPanel
+              session={session}
+              servers={servers}
+              sessions={sessions}
+              active={visible}
+              dock="right"
+              width={sftpWidth}
+              height={sftpHeight}
+              followTerminal={settings.sftpFollowTerminal}
+              onCdInTerminal={handleCdInTerminal}
+              onToggleDock={onToggleSftpDock}
+              onClose={handleToggleSftp}
+              onToast={onToast}
+            />
+          </>
+        )
       )}
     </div>
   )

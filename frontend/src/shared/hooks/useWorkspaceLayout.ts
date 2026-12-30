@@ -2,8 +2,10 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 
 interface LayoutApi {
   sftpWidth: number
+  sftpHeight: number
   drawerWidth: number
   commitSftpWidth: (w: number) => void
+  commitSftpHeight: (h: number) => void
   commitDrawerWidth: (w: number) => void
 }
 
@@ -15,6 +17,10 @@ export function useWorkspaceLayout(lay: LayoutApi, drawerDeps: unknown[], locked
   useLayoutEffect(() => {
     wsRef.current?.style.setProperty('--gssh-sftp-width', `${lay.sftpWidth}px`)
   }, [lay.sftpWidth, locked])
+
+  useLayoutEffect(() => {
+    wsRef.current?.style.setProperty('--gssh-sftp-height', `${lay.sftpHeight}px`)
+  }, [lay.sftpHeight, locked])
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
@@ -28,6 +34,13 @@ export function useWorkspaceLayout(lay: LayoutApi, drawerDeps: unknown[], locked
     wsRef.current?.style.setProperty('--gssh-sftp-width', `${w}px`)
     lay.commitSftpWidth(w)
   }, [lay.commitSftpWidth])
+  const previewSftpHeight = useCallback((h: number) => {
+    wsRef.current?.style.setProperty('--gssh-sftp-height', `${h}px`)
+  }, [])
+  const commitSftpHeight = useCallback((h: number) => {
+    wsRef.current?.style.setProperty('--gssh-sftp-height', `${h}px`)
+    lay.commitSftpHeight(h)
+  }, [lay.commitSftpHeight])
   const previewDrawerWidth = useCallback((w: number) => {
     if (drawerRef.current) drawerRef.current.style.width = `${w}px`
   }, [])
@@ -36,7 +49,16 @@ export function useWorkspaceLayout(lay: LayoutApi, drawerDeps: unknown[], locked
     lay.commitDrawerWidth(w)
   }, [lay.commitDrawerWidth])
 
-  return { wsRef, drawerRef, previewSftpWidth, commitSftpWidth, previewDrawerWidth, commitDrawerWidth }
+  return {
+    wsRef,
+    drawerRef,
+    previewSftpWidth,
+    commitSftpWidth,
+    previewSftpHeight,
+    commitSftpHeight,
+    previewDrawerWidth,
+    commitDrawerWidth,
+  }
 }
 
 /** Cmd+, opens settings on macOS; closes overlays when the vault locks. */

@@ -210,7 +210,7 @@ export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
   const isBroadcastActive = broadcastCount >= 2 && session.status === 'connected'
 
   return (
-    <div className={`flex flex-col h-full min-w-0 flex-1 bg-ag-bg ag-terminal-shell relative ${isBroadcastActive ? 'border-t-2 border-amber-400/85' : ''}`}>
+    <div className={`flex flex-col min-h-0 min-w-0 flex-1 bg-ag-bg ag-terminal-shell relative ${isBroadcastActive ? 'border-t-2 border-amber-400/85' : ''}`}>
       <TerminalToolbar
         session={session}
         autocompleteEnabled={settings.autocompleteEnabled}

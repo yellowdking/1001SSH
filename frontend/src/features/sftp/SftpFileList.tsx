@@ -1,10 +1,12 @@
 import React from 'react'
 import { Archive, ArrowRightLeft, Download, Edit2, File, FileArchive, FileCode2, FileEdit, Folder, FolderDown, Loader2, ShieldCheck, Trash2 } from 'lucide-react'
 import type { SFTPFileEntry } from '../../types'
+import type { SftpDock } from '../../shared/hooks/useLayoutState'
 import { formatBytes } from '../terminal/autocomplete'
 import { isMacPlatform } from '../../shared/utils/errors'
 
 interface Props {
+  dock?: SftpDock
   entries: SFTPFileEntry[]
   busyPaths: Set<string>
   selectedPaths?: Set<string>
@@ -50,6 +52,7 @@ const actBtn = 'p-1 rounded text-ag-muted disabled:opacity-40'
 const badgeCls = 'text-[9px] px-1 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/25 shrink-0'
 
 export const SftpFileList: React.FC<Props> = React.memo(({
+  dock = 'right',
   entries,
   busyPaths,
   selectedPaths,
@@ -70,7 +73,7 @@ export const SftpFileList: React.FC<Props> = React.memo(({
   onDragOutPointerDown,
   consumeSuppressedClick,
 }) => (
-  <div className="divide-y divide-ag-border/35">
+  <div className={dock === 'bottom' ? 'grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-1 p-1.5' : 'divide-y divide-ag-border/35'}>
     {entries.map((entry) => {
       const archive = !entry.isDir && isArchiveFile(entry.name)
       const editable = !entry.isDir && !archive && isEditableTextFile(entry.name)
@@ -108,10 +111,18 @@ export const SftpFileList: React.FC<Props> = React.memo(({
           }}
           title={archive ? '双击解压' : editable ? `双击编辑 · ${isMacPlatform() ? '⌘S' : 'Ctrl+S'} 保存` : entry.isDir ? '单击进入目录' : '双击下载'}
           className={`group px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs transition cursor-pointer ${
+            dock === 'bottom' ? 'rounded-lg border' : ''
+          } ${
             isDropTarget
-              ? 'bg-ag-accent/20 ring-1 ring-inset ring-ag-accent/60'
+              ? dock === 'bottom'
+                ? 'bg-ag-accent/20 border-ag-accent/60'
+                : 'bg-ag-accent/20 ring-1 ring-inset ring-ag-accent/60'
               : isSelected
-              ? 'bg-ag-accent/15 hover:bg-ag-accent/20'
+              ? dock === 'bottom'
+                ? 'bg-ag-accent/15 border-ag-accent/40 hover:bg-ag-accent/20'
+                : 'bg-ag-accent/15 hover:bg-ag-accent/20'
+              : dock === 'bottom'
+              ? 'border-transparent hover:border-ag-border/80 hover:bg-ag-panel/80'
               : 'hover:bg-ag-elevated/80'
           } ${isCut ? 'opacity-50' : ''}`}
         >

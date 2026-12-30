@@ -4,7 +4,7 @@ interface ResizeHandleProps {
   width: number
   min: number
   max: number
-  direction: 'left' | 'right'
+  direction: 'left' | 'right' | 'top'
   onChange?: (nextWidth: number) => void
   onCommit?: (finalWidth: number) => void
   title?: string
@@ -42,7 +42,8 @@ export const ResizeHandle: React.FC<ResizeHandleProps> = React.memo(({
       /* ignore synthetic or unsupported pointer capture */
     }
 
-    const startX = e.clientX
+    const isVertical = direction === 'top'
+    const startPos = isVertical ? e.clientY : e.clientX
     const startWidth = width
     let latestWidth = startWidth
     let rafId = 0
@@ -51,7 +52,7 @@ export const ResizeHandle: React.FC<ResizeHandleProps> = React.memo(({
     setDragging(true)
     const prevCursor = document.body.style.cursor
     const prevSelect = document.body.style.userSelect
-    document.body.style.cursor = 'col-resize'
+    document.body.style.cursor = isVertical ? 'row-resize' : 'col-resize'
     document.body.style.userSelect = 'none'
 
     const flushWidth = () => {
@@ -90,7 +91,12 @@ export const ResizeHandle: React.FC<ResizeHandleProps> = React.memo(({
 
     const onMove = (ev: PointerEvent) => {
       if (ev.pointerId !== pointerId) return
-      const delta = direction === 'right' ? ev.clientX - startX : startX - ev.clientX
+      const delta =
+        direction === 'top'
+          ? startPos - ev.clientY
+          : direction === 'right'
+          ? ev.clientX - startPos
+          : startPos - ev.clientX
       const clamped = Math.max(min, Math.min(max, Math.round(startWidth + delta)))
       if (clamped !== latestWidth) {
         latestWidth = clamped
@@ -126,6 +132,27 @@ export const ResizeHandle: React.FC<ResizeHandleProps> = React.memo(({
     window.addEventListener('blur', onBlur)
   }
 
+  if (direction === 'top') {
+    return (
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        title={title}
+        onPointerDown={handlePointerDown}
+        className="h-1 shrink-0 w-full cursor-row-resize relative select-none touch-none group z-20 bg-transparent"
+      >
+        <div className="absolute inset-x-0 -top-1 -bottom-1" />
+        <div
+          className={`absolute inset-x-0 top-1/2 -translate-y-1/2 h-[2px] transition-colors ${
+            dragging
+              ? 'bg-ag-accent shadow-[0_0_6px_rgba(91,124,250,0.55)]'
+              : 'bg-transparent group-hover:bg-ag-accent/65'
+          }`}
+        />
+      </div>
+    )
+  }
+
   return (
     <div
       role="separator"
@@ -138,8 +165,8 @@ export const ResizeHandle: React.FC<ResizeHandleProps> = React.memo(({
       <div
         className={`absolute inset-y-0 left-1/2 -translate-x-1/2 w-[2px] transition-colors ${
           dragging
-            ? 'bg-indigo-400 shadow-[0_0_8px_rgba(99,102,241,0.75)]'
-            : 'bg-transparent group-hover:bg-indigo-500/65'
+            ? 'bg-ag-accent shadow-[0_0_6px_rgba(91,124,250,0.55)]'
+            : 'bg-transparent group-hover:bg-ag-accent/65'
         }`}
       />
     </div>

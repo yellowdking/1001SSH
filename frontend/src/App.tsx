@@ -93,8 +93,16 @@ export default function App() {
     batch.closeBatch()
     handleCloseSync()
   })
-  const { wsRef, drawerRef, previewSftpWidth, commitSftpWidth, previewDrawerWidth, commitDrawerWidth } =
-    useWorkspaceLayout(lay, [drw, nav, sessions.length], locked)
+  const {
+    wsRef,
+    drawerRef,
+    previewSftpWidth,
+    commitSftpWidth,
+    previewSftpHeight,
+    commitSftpHeight,
+    previewDrawerWidth,
+    commitDrawerWidth,
+  } = useWorkspaceLayout(lay, [drw, nav, sessions.length], locked)
 
   const handleServersReload = useCallback(async () => {
     await Promise.all([reloadServers(), reloadKeys(), reloadTunnels()])
@@ -238,9 +246,14 @@ export default function App() {
                   visible={isVisible}
                   settings={settings}
                   showSftp={isSftpOpen}
+                  sftpDock={lay.sftpDock}
                   sftpWidth={isVisible && isSftpOpen ? lay.sftpWidth : 0}
+                  sftpHeight={isVisible && isSftpOpen ? lay.sftpHeight : 0}
                   onSftpWidthChange={previewSftpWidth}
                   onSftpWidthCommit={commitSftpWidth}
+                  onSftpHeightChange={previewSftpHeight}
+                  onSftpHeightCommit={commitSftpHeight}
+                  onToggleSftpDock={lay.toggleSftpDock}
                   rightDrawer={isVisible ? drw : 'none'}
                   broadcastCount={broadcastTargets.length}
                   runningTunnelCount={countRunningTunnels(tunnels, s.serverId)}

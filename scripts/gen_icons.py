@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates 1024x1024 appicon.png and multi-size Windows icon.ico using Python stdlib only."""
+"""Generates 1024x1024 appicon.png and multi-size Windows icon.ico (layered midnight-sapphire)."""
 from __future__ import annotations
 
 import math
@@ -10,117 +10,45 @@ import zlib
 APPICON_SIZE = 1024
 ICO_SIZES = (16, 24, 32, 48, 64, 128, 256)
 
-# Exact 0..100 vector paths matching BrandIcon.tsx, favicon.svg, and Android Adaptive Icon:
-# Outer wavy rounded quadrilateral:
-# M 27,15 C 42,11 58,19 74,15 C 84,13 89,20 87,31 C 84,46 90,59 86,73 C 84,83 77,88 66,86
-#        C 52,83 39,89 25,85 C 15,83 11,76 13,65 C 16,51 10,38 14,26 C 16,18 20,16 27,15 Z
-OUTER_CUBICS = (
-    ((27.0, 15.0), (42.0, 11.0), (58.0, 19.0), (74.0, 15.0)),
-    ((74.0, 15.0), (84.0, 13.0), (89.0, 20.0), (87.0, 31.0)),
-    ((87.0, 31.0), (84.0, 46.0), (90.0, 59.0), (86.0, 73.0)),
-    ((86.0, 73.0), (84.0, 83.0), (77.0, 88.0), (66.0, 86.0)),
-    ((66.0, 86.0), (52.0, 83.0), (39.0, 89.0), (25.0, 85.0)),
-    ((25.0, 85.0), (15.0, 83.0), (11.0, 76.0), (13.0, 65.0)),
-    ((13.0, 65.0), (16.0, 51.0), (10.0, 38.0), (14.0, 26.0)),
-    ((14.0, 26.0), (16.0, 18.0), (20.0, 16.0), (27.0, 15.0)),
+CHEVRON_SEGS = (
+    ((30.0, 39.0), (46.0, 50.0)),
+    ((46.0, 50.0), (30.0, 61.0)),
 )
-
-# Inner > prompt: M 31,39 Q 41,45 48,51 Q 40,57 31,64
-CHEVRON_QUADS = (
-    ((31.0, 39.0), (41.0, 45.0), (48.0, 51.0)),
-    ((48.0, 51.0), (40.0, 57.0), (31.0, 64.0)),
-)
-
-# Inner _ underscore: M 54,64 Q 62,62.5 70,64.5
-UNDERSCORE_QUADS = (
-    ((54.0, 64.0), (62.0, 62.5), (70.0, 64.5)),
+UNDERSCORE_SEGS = (
+    ((54.0, 61.0), (70.0, 61.0)),
 )
 
 
-def _sample_cubic(p0, p1, p2, p3, steps: int = 24):
-    pts = []
-    for i in range(steps):
-        t = i / steps
-        mt = 1.0 - t
-        mt2 = mt * mt
-        t2 = t * t
-        a = mt2 * mt
-        b = 3.0 * mt2 * t
-        c = 3.0 * mt * t2
-        d = t2 * t
-        pts.append((
-            a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0],
-            a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1],
-        ))
-    return pts
+def _dist_to_seg(px: float, py: float, a: tuple[float, float], b: tuple[float, float]) -> float:
+    ax, ay = a
+    bx, by = b
+    dx = bx - ax
+    dy = by - ay
+    len2 = dx * dx + dy * dy
+    if len2 <= 1e-12:
+        return math.hypot(px - ax, py - ay)
+    t = ((px - ax) * dx + (py - ay) * dy) / len2
+    if t < 0.0:
+        t = 0.0
+    elif t > 1.0:
+        t = 1.0
+    return math.hypot(ax + t * dx - px, ay + t * dy - py)
 
 
-def _sample_quad_chain(quads, steps: int = 18):
-    pts = []
-    for idx, (p0, p1, p2) in enumerate(quads):
-        start = 0 if idx == 0 else 1
-        for i in range(start, steps + 1):
-            t = i / steps
-            mt = 1.0 - t
-            pts.append((
-                mt * mt * p0[0] + 2.0 * mt * t * p1[0] + t * t * p2[0],
-                mt * mt * p0[1] + 2.0 * mt * t * p1[1] + t * t * p2[1],
-            ))
-    return pts
+def _rounded_rect_sdf(px: float, py: float, cx: float, cy: float, half_w: float, half_h: float, r: float) -> float:
+    dx = abs(px - cx) - (half_w - r)
+    dy = abs(py - cy) - (half_h - r)
+    dx_pos = dx if dx > 0.0 else 0.0
+    dy_pos = dy if dy > 0.0 else 0.0
+    inside = dx if dx > dy else dy
+    return math.hypot(dx_pos, dy_pos) + (inside if inside < 0.0 else 0.0) - r
 
 
-def _build_segments(pts, closed: bool):
-    segs = []
-    n = len(pts)
-    limit = n if closed else n - 1
-    for i in range(limit):
-        ax, ay = pts[i]
-        bx, by = pts[(i + 1) % n]
-        dx = bx - ax
-        dy = by - ay
-        len2 = dx * dx + dy * dy
-        if len2 <= 1e-12:
-            continue
-        segs.append((ax, ay, bx, by, dx, dy, 1.0 / len2, min(ax, bx), max(ax, bx), min(ay, by), max(ay, by)))
-    return segs
-
-
-def _min_dist_segs(px: float, py: float, segs, pad: float) -> float:
-    best2 = 1e18
-    for ax, ay, bx, by, dx, dy, inv_len2, minx, maxx, miny, maxy in segs:
-        if px < minx - pad or px > maxx + pad or py < miny - pad or py > maxy + pad:
-            continue
-        t = ((px - ax) * dx + (py - ay) * dy) * inv_len2
-        if t < 0.0:
-            t = 0.0
-        elif t > 1.0:
-            t = 1.0
-        cx = ax + t * dx - px
-        cy = ay + t * dy - py
-        d2 = cx * cx + cy * cy
-        if d2 < best2:
-            best2 = d2
-    return math.sqrt(best2)
-
-
-def _point_in_poly(px: float, py: float, poly) -> bool:
-    inside = False
-    j = len(poly) - 1
-    for i, (xi, yi) in enumerate(poly):
-        xj, yj = poly[j]
-        if (yi > py) != (yj > py):
-            x_int = (xj - xi) * (py - yi) / (yj - yi) + xi
-            if px < x_int:
-                inside = not inside
-        j = i
-    return inside
-
-
-def _blend(dst: tuple[float, float, float], src: tuple[int, int, int], cov: float) -> tuple[float, float, float]:
+def _blend(dst: tuple[float, float, float], src: tuple[float, float, float], cov: float) -> tuple[float, float, float]:
     if cov <= 0.0:
         return dst
     if cov >= 1.0:
-        return float(src[0]), float(src[1]), float(src[2])
+        return src
     inv = 1.0 - cov
     return (
         dst[0] * inv + src[0] * cov,
@@ -137,122 +65,136 @@ def _cov_from_sdf(sdf: float, aa: float) -> float:
     return 0.5 - sdf / (2.0 * aa)
 
 
+def _lerp_rgb(c0: tuple[float, float, float], c1: tuple[float, float, float], t: float) -> tuple[float, float, float]:
+    if t <= 0.0:
+        return c0
+    if t >= 1.0:
+        return c1
+    return (
+        c0[0] + (c1[0] - c0[0]) * t,
+        c0[1] + (c1[1] - c0[1]) * t,
+        c0[2] + (c1[2] - c0[2]) * t,
+    )
+
+
 def make_png(size: int) -> bytes:
-    outer_pts = []
-    for cub in OUTER_CUBICS:
-        outer_pts.extend(_sample_cubic(*cub, steps=20))
-    outer_segs = _build_segments(outer_pts, closed=True)
-    chev_segs = _build_segments(_sample_quad_chain(CHEVRON_QUADS, steps=16), closed=False)
-    under_segs = _build_segments(_sample_quad_chain(UNDERSCORE_QUADS, steps=12), closed=False)
-
-    # Map 0..100 design space slightly inset into the rounded app tile so the wavy outline breathes cleanly
     scale = 100.0 / size
-    aa = max(1.0 * scale, 0.25)
-    stroke_r = 4.25  # strokeWidth = 8.5 in 0..100 units
+    aa = max(0.95 * scale, 0.25)
+    tile_aa = max(1.1 * scale, 0.35)
+    stroke_r = 4.2
 
-    # Rounded square tile geometry in 0..100 space
-    tile_half = 28.0
-    tile_corner = 20.0
-    tile_aa = 1.15 * scale
+    c_top = (30.0, 64.0, 140.0)       # #1E408C deep sapphire
+    c_mid = (18.0, 36.0, 82.0)        # #122452 midnight navy
+    c_bot = (9.0, 17.0, 36.0)         # #091124 deep abyss
+    c_sky = (56.0, 189.0, 248.0)      # #38BDF8 cerulean atmospheric bloom
+    c_royal = (59.0, 130.0, 246.0)    # #3B82F6 royal bounce
+    c_obsidian = (6.0, 11.0, 22.0)    # #060B16 recessed terminal well
+    c_rim_hi = (147.0, 197.0, 253.0)  # #93C5FD glass rim highlight
+    c_rim_lo = (30.0, 58.0, 138.0)    # #1E3A8A deep rim
+    c_bevel_hi = (96.0, 165.0, 250.0) # #60A5FA inner bevel top
+    c_bevel_lo = (30.0, 58.0, 138.0)  # #1E3A8A inner bevel bottom
+    c_plat_hi = (244.0, 248.0, 252.0) # #F4F8FC chevron top
+    c_plat_lo = (203.0, 213.0, 225.0) # #CBD5E1 chevron bottom
+    c_shadow = (3.0, 7.0, 18.0)
 
-    col_fill = (225, 233, 235)      # #E1E9EB frosted jade-ice fill
-    col_stroke = (26, 110, 114)     # #1A6E72 glacier jade
-    col_chev = (19, 32, 36)         # #132024 obsidian-jade ink
-    col_under = (26, 110, 114)      # #1A6E72 glacier jade
-
-    outer_pad = stroke_r + aa + 1.0
-    glyph_pad = stroke_r + aa + 1.0
-
-    rows = []
     hypot = math.hypot
+    rows = []
+    rim_w = max(2.2 * scale, 1.35)
+    inner_border_r = 0.9
+
     for y in range(size):
         py = (y + 0.5) * scale
-        row = bytearray([0])
-        dy = abs(py - 50.0) - tile_half
-        dy_pos = dy if dy > 0.0 else 0.0
         t_y = py * 0.01
-
-        # Precompute horizontal scanline crossings for inside-outer-poly test
-        crossings = []
-        n = len(outer_pts)
-        j = n - 1
-        for i in range(n):
-            xi, yi = outer_pts[i]
-            xj, yj = outer_pts[j]
-            if (yi > py) != (yj > py):
-                crossings.append((xj - xi) * (py - yi) / (yj - yi) + xi)
-            j = i
-        crossings.sort()
-
-        # Quick row Y bounds for outer/glyph checks
-        in_outer_y = 7.0 <= py <= 93.0
-        in_glyph_y = 32.0 <= py <= 72.0
+        row = bytearray([0])
 
         for x in range(size):
             px = (x + 0.5) * scale
-            dx = abs(px - 50.0) - tile_half
-            dx_pos = dx if dx > 0.0 else 0.0
-            max_d = dx if dx > dy else dy
-            tile_dist = hypot(dx_pos, dy_pos) + (max_d if max_d < 0.0 else 0.0) - tile_corner
-
+            tile_dist = _rounded_rect_sdf(px, py, 50.0, 50.0, 48.0, 48.0, 20.0)
             if tile_dist >= tile_aa:
                 row.extend((0, 0, 0, 0))
                 continue
 
-            alpha_f = 1.0 if tile_dist <= -tile_aa else 0.5 - tile_dist / (2.0 * tile_aa)
+            alpha_f = _cov_from_sdf(tile_dist, tile_aa)
             alpha = max(0, min(255, int(round(alpha_f * 255.0))))
 
-            # Soft frosted jade-ice gradient tile background (#D7E1E3 -> #BCCAD0)
-            grad_t = max(0.0, min(1.0, 0.55 * (px * 0.01) + 0.45 * t_y))
-            bg_r = 215.0 + (188.0 - 215.0) * grad_t
-            bg_g = 225.0 + (202.0 - 225.0) * grad_t
-            bg_b = 227.0 + (208.0 - 227.0) * grad_t
-            # Subtle upper-left specular mist highlight
-            mist = max(0.0, 1.0 - hypot((px - 30.0) * 0.018, (py - 26.0) * 0.018))
-            if mist > 0.0:
-                bg_r = min(240.0, bg_r + mist * 12.0)
-                bg_g = min(245.0, bg_g + mist * 12.0)
-                bg_b = min(246.0, bg_b + mist * 10.0)
-            rgb = (bg_r, bg_g, bg_b)
+            # Layered diagonal sapphire gradient
+            diag = max(0.0, min(1.0, 0.45 * (px * 0.01) + 0.55 * t_y))
+            if diag < 0.5:
+                rgb = _lerp_rgb(c_top, c_mid, diag * 2.0)
+            else:
+                rgb = _lerp_rgb(c_mid, c_bot, (diag - 0.5) * 2.0)
 
-            if in_outer_y and 6.0 <= px <= 94.0:
-                d_edge = _min_dist_segs(px, py, outer_segs, outer_pad)
-                # Fast inside check using precomputed scanline crossings
-                inside = False
-                for cx_val in crossings:
-                    if px < cx_val:
-                        break
-                    inside = not inside
+            # Upper-left cerulean bloom & lower-right royal bounce for rich optical depth
+            d_bloom = hypot((px - 26.0) / 48.0, (py - 20.0) / 42.0)
+            if d_bloom < 1.0:
+                b = (1.0 - d_bloom) ** 1.8 * 0.28
+                rgb = _blend(rgb, c_sky, b)
 
-                # 1. Fill interior of outer wavy quad
-                signed_fill = -d_edge if inside else d_edge
-                cov_fill = _cov_from_sdf(signed_fill, aa)
-                if cov_fill > 0.0:
-                    rgb = _blend(rgb, col_fill, cov_fill * 0.88)
+            d_bounce = hypot((px - 80.0) / 44.0, (py - 82.0) / 42.0)
+            if d_bounce < 1.0:
+                b2 = (1.0 - d_bounce) ** 1.8 * 0.16
+                rgb = _blend(rgb, c_royal, b2)
 
-                # 2. Outer thick glacier-jade wavy border
-                if d_edge <= outer_pad:
-                    cov_stroke = _cov_from_sdf(d_edge - stroke_r, aa)
-                    if cov_stroke > 0.0:
-                        rgb = _blend(rgb, col_stroke, cov_stroke)
+            # Recessed smoked-obsidian inner terminal frame (68x62, r=14)
+            inner_sdf = _rounded_rect_sdf(px, py, 50.0, 50.0, 34.0, 31.0, 14.0)
+            if inner_sdf < aa:
+                # Subtle drop shadow inside tile around frame edge
+                cov_inner = _cov_from_sdf(inner_sdf, aa)
+                rgb = _blend(rgb, c_obsidian, cov_inner * 0.66)
+                # Subtle inner top blue sheen inside the well
+                if inner_sdf < -1.0 and py < 56.0:
+                    well_sheen = max(0.0, 1.0 - (py - 19.0) / 37.0) * 0.06
+                    rgb = _blend(rgb, c_bevel_hi, well_sheen * cov_inner)
 
-                # 3. Inner > and _ glyphs
-                if in_glyph_y and 24.0 <= px <= 78.0:
-                    if px <= 56.0:
-                        d_chev = _min_dist_segs(px, py, chev_segs, glyph_pad)
-                        cov_chev = _cov_from_sdf(d_chev - stroke_r, aa)
-                        if cov_chev > 0.0:
-                            rgb = _blend(rgb, col_chev, cov_chev)
-                    if px >= 47.0 and py >= 55.0:
-                        d_under = _min_dist_segs(px, py, under_segs, glyph_pad)
-                        cov_under = _cov_from_sdf(d_under - stroke_r, aa)
-                        if cov_under > 0.0:
-                            rgb = _blend(rgb, col_under, cov_under)
+            # Hairline inner bevel border (brighter at top, deeper at bottom)
+            bevel_d = abs(inner_sdf) - inner_border_r
+            if bevel_d < aa:
+                cov_b = _cov_from_sdf(bevel_d, aa)
+                bev_t = max(0.0, min(1.0, (py - 19.0) / 62.0))
+                bev_col = _lerp_rgb(c_bevel_hi, c_bevel_lo, bev_t)
+                bev_alpha = 0.34 * (1.0 - bev_t) + 0.12 * bev_t
+                rgb = _blend(rgb, bev_col, cov_b * bev_alpha)
 
-            # Subtle inner rim highlight on the tile border
-            if -2.4 * scale <= tile_dist <= 0.0:
-                rim_cov = 0.28 * (1.0 + tile_dist / (2.4 * scale))
-                rgb = _blend(rgb, (242, 247, 248), rim_cov)
+            # Glyph region
+            if 28.0 <= py <= 74.0 and 20.0 <= px <= 80.0:
+                # Soft cyan ambient glow around underscore cursor bar
+                d_u_glow = _dist_to_seg(px, py, UNDERSCORE_SEGS[0][0], UNDERSCORE_SEGS[0][1])
+                if d_u_glow < 17.0:
+                    g = ((1.0 - d_u_glow / 17.0) ** 2.2) * 0.32
+                    rgb = _blend(rgb, c_sky, g)
+
+                # Subtle dark drop shadow beneath > chevron
+                d_cs = min(
+                    _dist_to_seg(px, py - 2.0, CHEVRON_SEGS[0][0], CHEVRON_SEGS[0][1]),
+                    _dist_to_seg(px, py - 2.0, CHEVRON_SEGS[1][0], CHEVRON_SEGS[1][1]),
+                )
+                if d_cs < stroke_r + 4.0:
+                    cov_cs = _cov_from_sdf(d_cs - stroke_r - 0.8, max(aa, 1.4))
+                    rgb = _blend(rgb, c_shadow, cov_cs * 0.48)
+
+                # > chevron with cool platinum vertical gradient
+                d_c = min(
+                    _dist_to_seg(px, py, CHEVRON_SEGS[0][0], CHEVRON_SEGS[0][1]),
+                    _dist_to_seg(px, py, CHEVRON_SEGS[1][0], CHEVRON_SEGS[1][1]),
+                )
+                if d_c < stroke_r + aa:
+                    cov_c = _cov_from_sdf(d_c - stroke_r, aa)
+                    chev_col = _lerp_rgb(c_plat_hi, c_plat_lo, max(0.0, min(1.0, (py - 36.0) / 28.0)))
+                    rgb = _blend(rgb, chev_col, cov_c)
+
+                # _ underscore cursor bar in vivid glacier-cyan
+                d_u = _dist_to_seg(px, py, UNDERSCORE_SEGS[0][0], UNDERSCORE_SEGS[0][1])
+                if d_u < stroke_r + aa:
+                    cov_u = _cov_from_sdf(d_u - stroke_r, aa)
+                    rgb = _blend(rgb, c_sky, cov_u)
+
+            # Top-weighted glass metallic outer rim
+            if -rim_w <= tile_dist <= 0.0:
+                rim_f = 1.0 + tile_dist / rim_w
+                rim_t = max(0.0, min(1.0, 0.55 * (px * 0.01) + 0.45 * t_y))
+                rim_col = _lerp_rgb(c_rim_hi, c_rim_lo, rim_t)
+                rim_a = (0.34 * (1.0 - rim_t) + 0.14 * rim_t) * rim_f
+                rgb = _blend(rgb, rim_col, rim_a)
 
             row.extend((
                 max(0, min(255, int(round(rgb[0])))),
@@ -271,15 +213,9 @@ def make_png(size: int) -> bytes:
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
 
 
-def make_ico(sizes: tuple[int, ...] = ICO_SIZES, prebuilt: dict[int, bytes] | None = None) -> bytes:
+def make_ico(sizes: tuple[int, ...] = ICO_SIZES) -> bytes:
     """Build a multi-size PNG-in-ICO container."""
-    frames: list[tuple[int, bytes]] = []
-    for sz in sizes:
-        if not (1 <= sz <= 256):
-            raise ValueError(f"Unsupported ICO frame size: {sz}")
-        png_bytes = prebuilt[sz] if (prebuilt and sz in prebuilt) else make_png(sz)
-        frames.append((sz, png_bytes))
-
+    frames = [(sz, make_png(sz)) for sz in sizes]
     header = struct.pack("<HHH", 0, 1, len(frames))
     entries = []
     offset = 6 + 16 * len(frames)
@@ -293,14 +229,11 @@ def make_ico(sizes: tuple[int, ...] = ICO_SIZES, prebuilt: dict[int, bytes] | No
 def main() -> None:
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     os.makedirs(os.path.join(root, "build", "windows"), exist_ok=True)
-    png_app = make_png(APPICON_SIZE)
     with open(os.path.join(root, "build", "appicon.png"), "wb") as f:
-        f.write(png_app)
-
-    ico_bytes = make_ico(ICO_SIZES)
+        f.write(make_png(APPICON_SIZE))
     with open(os.path.join(root, "build", "windows", "icon.ico"), "wb") as f:
-        f.write(ico_bytes)
-    print(f"Generated {APPICON_SIZE}x{APPICON_SIZE} build/appicon.png and multi-size build/windows/icon.ico ({', '.join(str(s) for s in ICO_SIZES)}px)")
+        f.write(make_ico(ICO_SIZES))
+    print(f"Generated layered midnight-sapphire appicon.png ({APPICON_SIZE}px) and icon.ico ({', '.join(str(s) for s in ICO_SIZES)}px)")
 
 
 if __name__ == "__main__":
