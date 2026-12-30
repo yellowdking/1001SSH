@@ -25,7 +25,7 @@ func (a *App) TouchUserActivity() {
 	if a.checkAutoLockOnce(now) {
 		return
 	}
-	if stdruntime.GOOS == "windows" && (a.windowHidden.Load() || systray.IsMinimizedOrHidden("1001SSH")) {
+	if stdruntime.GOOS == "windows" && (a.windowHidden.Load() || systray.IsMinimizedOrHidden(a.appWindowTitle())) {
 		return
 	}
 	a.lastActivityNano.Store(now.UnixNano())
@@ -76,7 +76,7 @@ func (a *App) ShowMainWindow() {
 	a.windowHidden.Store(false)
 	runtime.WindowShow(ctx)
 	runtime.WindowUnminimise(ctx)
-	systray.BringWindowToFront("1001SSH")
+	systray.BringWindowToFront(a.appWindowTitle())
 	if store := a.currentStore(); store != nil {
 		if st := a.currentLockState(store); st.Locked {
 			a.emitEvent("vault:locked", st)
@@ -85,7 +85,7 @@ func (a *App) ShowMainWindow() {
 }
 
 func (a *App) toggleMainWindowFromTray() {
-	if a.windowHidden.Load() || !systray.IsForegroundVisible("1001SSH") {
+	if a.windowHidden.Load() || !systray.IsForegroundVisible(a.appWindowTitle()) {
 		a.ShowMainWindow()
 		return
 	}
@@ -115,9 +115,15 @@ func (a *App) startSystemTray() {
 	if stdruntime.GOOS != "windows" {
 		return
 	}
+	title := a.appWindowTitle()
+	mutexName := ""
+	if a.sandbox {
+		mutexName = `Local\1001SSH_DevSandbox_AppMutex_8F6B1001`
+	}
 	t := systray.Start(systray.Options{
-		Tooltip:     "1001SSH",
-		WindowTitle: "1001SSH",
+		Tooltip:     title,
+		WindowTitle: title,
+		MutexName:   mutexName,
 		CanLock:     a.canLockNow,
 		OnShow:      a.ShowMainWindow,
 		OnToggle:    a.toggleMainWindowFromTray,

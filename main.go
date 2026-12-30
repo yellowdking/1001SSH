@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/menu"
@@ -23,6 +24,53 @@ var AppVersion = "2.9.4"
 //go:embed all:frontend/dist
 var assets embed.FS
 
+func resolveSandboxConfig(args []string) (bool, string) {
+	enabled := false
+	customDir := ""
+	envFlag := strings.ToLower(strings.TrimSpace(os.Getenv("SSH1001_SANDBOX")))
+	if envFlag == "1" || envFlag == "true" || envFlag == "yes" {
+		enabled = true
+	}
+	if envDir := strings.TrimSpace(os.Getenv("SSH1001_SANDBOX_DIR")); envDir != "" {
+		enabled = true
+		customDir = envDir
+	}
+	for _, arg := range args {
+		switch {
+		case arg == "--sandbox" || arg == "-sandbox":
+			enabled = true
+		case strings.HasPrefix(arg, "--sandbox="):
+			enabled = true
+			if v := strings.TrimSpace(strings.TrimPrefix(arg, "--sandbox=")); v != "" {
+				customDir = v
+			}
+		case strings.HasPrefix(arg, "-sandbox="):
+			enabled = true
+			if v := strings.TrimSpace(strings.TrimPrefix(arg, "-sandbox=")); v != "" {
+				customDir = v
+			}
+		}
+	}
+	return enabled, customDir
+}
+
+func resolveSandboxBaseDir(customDir string) string {
+	if strings.TrimSpace(customDir) != "" {
+		dir := filepath.Clean(strings.TrimSpace(customDir))
+		_ = os.MkdirAll(dir, 0o700)
+		return dir
+	}
+	cfgDir, err := os.UserConfigDir()
+	if err != nil || cfgDir == "" {
+		return ""
+	}
+	dir := filepath.Join(cfgDir, "1001SSH-DevSandbox")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return ""
+	}
+	return dir
+}
+
 func resolveWebviewUserDataPath() string {
 	cfgDir, err := os.UserConfigDir()
 	if err != nil || cfgDir == "" {
@@ -39,6 +87,24 @@ func main() {
 	dpi.EnablePerMonitorV2()
 	app := NewApp()
 
+	sandbox, sandboxCustomDir := resolveSandboxConfig(os.Args[1:])
+	windowTitle := "1001SSH"
+	singleInstanceID := "8F6B1001-5548-4C3A-9E21-100153534800"
+	webviewDataPath := resolveWebviewUserDataPath()
+	if sandbox {
+		windowTitle = "1001SSH (Dev)"
+		singleInstanceID = "8F6B1001-5548-4C3A-9E21-100153534800-SANDBOX"
+		sandboxDir := resolveSandboxBaseDir(sandboxCustomDir)
+		app.sandbox = true
+		app.windowTitle = windowTitle
+		if sandboxDir != "" {
+			app.vaultPath = filepath.Join(sandboxDir, "gsshconfig", "vault.gsv")
+			app.cacheDir = filepath.Join(sandboxDir, "cache")
+			webviewDataPath = filepath.Join(sandboxDir, "webview2")
+			_ = os.MkdirAll(webviewDataPath, 0o700)
+		}
+	}
+
 	var appMenu *menu.Menu
 	if runtime.GOOS == "darwin" {
 		appMenu = menu.NewMenuFromItems(
@@ -49,7 +115,7 @@ func main() {
 	}
 
 	err := wails.Run(&options.App{
-		Title:            "1001SSH",
+		Title:            windowTitle,
 		Width:            1380,
 		Height:           860,
 		MinWidth:         860,
@@ -67,7 +133,7 @@ func main() {
 		OnBeforeClose: app.beforeClose,
 		OnShutdown:    app.shutdown,
 		SingleInstanceLock: &options.SingleInstanceLock{
-			UniqueId: "8F6B1001-5548-4C3A-9E21-100153534800",
+			UniqueId: singleInstanceID,
 			OnSecondInstanceLaunch: func(_ options.SecondInstanceData) {
 				app.ShowMainWindow()
 			},
@@ -80,7 +146,7 @@ func main() {
 			Appearance:                   mac.NSAppearanceNameDarkAqua,
 			DisableEscapeExitsFullscreen: true,
 			About: &mac.AboutInfo{
-				Title:   "1001SSH",
+				Title:   windowTitle,
 				Message: "v" + AppVersion,
 			},
 		},
@@ -88,7 +154,7 @@ func main() {
 			WebviewIsTransparent: false,
 			WindowIsTranslucent:  false,
 			DisablePinchZoom:     true,
-			WebviewUserDataPath:  resolveWebviewUserDataPath(),
+			WebviewUserDataPath:  webviewDataPath,
 			Theme:                windows.Dark,
 			CustomTheme: &windows.ThemeSettings{
 				DarkModeTitleBar:   windows.RGB(10, 13, 19),

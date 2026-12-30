@@ -5,6 +5,7 @@ package systray
 type Options struct {
 	Tooltip     string
 	WindowTitle string
+	MutexName   string
 	CanLock     func() bool
 	OnShow      func()
 	OnToggle    func()

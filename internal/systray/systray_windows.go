@@ -53,6 +53,7 @@ const (
 type Options struct {
 	Tooltip     string
 	WindowTitle string
+	MutexName   string
 	CanLock     func() bool
 	OnShow      func()
 	OnToggle    func()
@@ -183,7 +184,11 @@ func Start(opts Options) *Tray {
 		done:  make(chan struct{}),
 		ready: make(chan struct{}),
 	}
-	mutexName, _ := syscall.UTF16PtrFromString(appMutexName)
+	mName := opts.MutexName
+	if mName == "" {
+		mName = appMutexName
+	}
+	mutexName, _ := syscall.UTF16PtrFromString(mName)
 	mh, _, _ := pCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(mutexName)))
 	t.mutexH = mh
 

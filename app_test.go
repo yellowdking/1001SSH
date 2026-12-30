@@ -92,3 +92,30 @@ func TestAppVersionLifecycleAndNilCtxGuards(t *testing.T) {
 		t.Fatal("expected ClearAllSSHCache rejected while vault is locked")
 	}
 }
+
+func TestResolveSandboxConfig(t *testing.T) {
+	t.Setenv("SSH1001_SANDBOX", "")
+	t.Setenv("SSH1001_SANDBOX_DIR", "")
+
+	if on, dir := resolveSandboxConfig(nil); on || dir != "" {
+		t.Fatalf("expected sandbox disabled by default, got on=%v dir=%q", on, dir)
+	}
+	if on, dir := resolveSandboxConfig([]string{"--sandbox"}); !on || dir != "" {
+		t.Fatalf("expected --sandbox enabled with empty custom dir, got on=%v dir=%q", on, dir)
+	}
+	if on, dir := resolveSandboxConfig([]string{`--sandbox=C:\tmp\sb`}); !on || dir != `C:\tmp\sb` {
+		t.Fatalf("expected custom dir from --sandbox=, got on=%v dir=%q", on, dir)
+	}
+	if on, dir := resolveSandboxConfig([]string{`-sandbox=C:\tmp\sb2`}); !on || dir != `C:\tmp\sb2` {
+		t.Fatalf("expected custom dir from -sandbox=, got on=%v dir=%q", on, dir)
+	}
+
+	t.Setenv("SSH1001_SANDBOX", "1")
+	if on, dir := resolveSandboxConfig(nil); !on || dir != "" {
+		t.Fatalf("expected env SSH1001_SANDBOX=1 to enable sandbox, got on=%v dir=%q", on, dir)
+	}
+	t.Setenv("SSH1001_SANDBOX_DIR", `C:\tmp\env-sb`)
+	if on, dir := resolveSandboxConfig(nil); !on || dir != `C:\tmp\env-sb` {
+		t.Fatalf("expected env SSH1001_SANDBOX_DIR to set custom dir, got on=%v dir=%q", on, dir)
+	}
+}

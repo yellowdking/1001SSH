@@ -56,6 +56,9 @@ type App struct {
 	sshMgr          *sshclient.Manager
 	eventSink       sshclient.EventSink
 	cacheDir        string
+	vaultPath       string
+	windowTitle     string
+	sandbox         bool
 	initErr         error
 	closing         bool
 	syncCache       *syncsvc.PreviewCache
@@ -162,8 +165,21 @@ func (a *App) setipCacheDir() string {
 	return ""
 }
 
+func (a *App) appWindowTitle() string {
+	a.mu.RLock()
+	t := strings.TrimSpace(a.windowTitle)
+	a.mu.RUnlock()
+	if t != "" {
+		return t
+	}
+	return "1001SSH"
+}
+
 func (a *App) startup(ctx context.Context) {
-	store, err := vault.Open("", nil)
+	a.mu.RLock()
+	vaultPath := a.vaultPath
+	a.mu.RUnlock()
+	store, err := vault.Open(vaultPath, nil)
 
 	a.mu.Lock()
 	if a.closing {
