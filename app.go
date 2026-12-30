@@ -69,6 +69,7 @@ type App struct {
 	quitting         atomic.Bool
 	closeToTray      atomic.Bool
 	windowHidden     atomic.Bool
+	hasWailsWindow   atomic.Bool
 	screenLocked     atomic.Bool
 	autoLockStop     chan struct{}
 	autoLockTick     time.Duration
@@ -173,6 +174,7 @@ func (a *App) startup(ctx context.Context) {
 		return
 	}
 	a.ctx = ctx
+	a.hasWailsWindow.Store(true)
 	if err != nil {
 		a.initErr = err
 		a.mu.Unlock()

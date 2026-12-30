@@ -5,6 +5,7 @@ export default {
     extend: {
       colors: {
         ag: {
+          rail: 'rgb(var(--ag-rail) / <alpha-value>)',
           bg: 'rgb(var(--ag-bg) / <alpha-value>)',
           sidebar: 'rgb(var(--ag-sidebar) / <alpha-value>)',
           panel: 'rgb(var(--ag-panel) / <alpha-value>)',

@@ -1,8 +1,9 @@
 import React from 'react'
-import { FolderTree, Sparkles, Terminal } from 'lucide-react'
+import { FolderTree, Palette, Sparkles, Terminal } from 'lucide-react'
 import type { AppSettings } from '../../types'
 import { isMacPlatform } from '../../shared/utils/errors'
 import { NumericInput } from '../../shared/NumericInput'
+import { applyDomSkin, BUILTIN_SKINS, normalizeSkinId } from '../../shared/theme/skins'
 
 interface Props {
   draft: AppSettings
@@ -23,8 +24,47 @@ const ToggleRow: React.FC<{
 
 export const SettingsToggles: React.FC<Props> = ({ draft, patch }) => {
   const isMac = isMacPlatform()
+  const activeTheme = normalizeSkinId(draft.theme)
   return (
     <>
+      <section className="space-y-2">
+        <div className="flex items-center gap-2 text-xs font-semibold text-ag-muted uppercase tracking-wider">
+          <Palette className="w-3.5 h-3.5" />界面主题
+        </div>
+        <div className="grid grid-cols-2 gap-2.5">
+          {BUILTIN_SKINS.map((skin) => {
+            const selected = activeTheme === skin.id
+            return (
+              <button
+                key={skin.id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => {
+                  applyDomSkin(skin.id)
+                  patch({ theme: skin.id })
+                }}
+                className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border text-left transition ${
+                  selected
+                    ? 'bg-ag-accent/15 border-ag-accent text-ag-text'
+                    : 'bg-ag-input border-ag-border text-ag-muted hover:text-ag-text hover:border-ag-borderStrong'
+                }`}
+              >
+                <span className="text-xs font-medium">{skin.label}</span>
+                <span className="flex items-center gap-1 shrink-0" aria-hidden="true">
+                  {skin.swatches.map((hex) => (
+                    <span
+                      key={hex}
+                      className="w-3 h-3 rounded-full border border-white/15"
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+
       <section className="space-y-2">
         <div className="flex items-center gap-2 text-xs font-semibold text-indigo-300 uppercase tracking-wider">
           <Sparkles className="w-3.5 h-3.5" />命令补齐

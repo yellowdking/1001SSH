@@ -55,7 +55,7 @@ func main() {
 		MinWidth:         860,
 		MinHeight:        540,
 		Menu:             appMenu,
-		BackgroundColour: &options.RGBA{R: 198, G: 208, B: 210, A: 255},
+		BackgroundColour: &options.RGBA{R: 13, G: 17, B: 23, A: 255},
 		DragAndDrop: &options.DragAndDrop{
 			EnableFileDrop:     true,
 			DisableWebViewDrop: false,
@@ -77,7 +77,7 @@ func main() {
 		},
 		Mac: &mac.Options{
 			TitleBar:                     mac.TitleBarDefault(),
-			Appearance:                   mac.NSAppearanceNameAqua,
+			Appearance:                   mac.NSAppearanceNameDarkAqua,
 			DisableEscapeExitsFullscreen: true,
 			About: &mac.AboutInfo{
 				Title:   "1001SSH",
@@ -89,14 +89,14 @@ func main() {
 			WindowIsTranslucent:  false,
 			DisablePinchZoom:     true,
 			WebviewUserDataPath:  resolveWebviewUserDataPath(),
-			Theme:                windows.Light,
+			Theme:                windows.Dark,
 			CustomTheme: &windows.ThemeSettings{
-				DarkModeTitleBar:   windows.RGB(186, 197, 200),
-				DarkModeTitleText:  windows.RGB(19, 32, 36),
-				DarkModeBorder:     windows.RGB(160, 176, 180),
-				LightModeTitleBar:  windows.RGB(186, 197, 200),
-				LightModeTitleText: windows.RGB(19, 32, 36),
-				LightModeBorder:    windows.RGB(160, 176, 180),
+				DarkModeTitleBar:   windows.RGB(10, 13, 19),
+				DarkModeTitleText:  windows.RGB(232, 238, 248),
+				DarkModeBorder:     windows.RGB(32, 41, 58),
+				LightModeTitleBar:  windows.RGB(236, 240, 246),
+				LightModeTitleText: windows.RGB(15, 23, 42),
+				LightModeBorder:    windows.RGB(218, 226, 237),
 			},
 		},
 	})

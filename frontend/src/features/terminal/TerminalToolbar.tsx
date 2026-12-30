@@ -94,11 +94,11 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
         )}
       </div>
 
-      <div className="flex items-center gap-1 shrink-0">
+      <div className="flex items-center gap-0.5 shrink-0">
         {(session.status === 'disconnected' || session.status === 'error') && (
           <button
             onClick={() => onReconnect(session.serverId, session.sessionId)}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-indigo-500/20 text-indigo-300 hover:bg-indigo-500/30 border border-indigo-500/30 transition"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-ag-accent/15 text-ag-accent hover:bg-ag-accent/25 border border-ag-accent/35 transition mr-1"
           >
             <RefreshCw className="w-3 h-3" />
             重新连接
@@ -110,8 +110,8 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
           title="智能命令补齐"
           className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border transition ${
             autocompleteEnabled
-              ? 'bg-indigo-500/15 border-indigo-500/35 text-indigo-300'
-              : 'bg-transparent border-ag-border text-ag-subtle hover:text-ag-muted'
+              ? 'bg-ag-accent/15 border-ag-accent/35 text-ag-accent'
+              : 'border-transparent text-ag-muted hover:text-ag-text hover:bg-ag-hover/70'
           }`}
         >
           <Sparkles className="w-3 h-3" />
@@ -128,6 +128,8 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
           <Search className="w-3.5 h-3.5" />
         </button>
 
+        <span className="w-px h-3.5 bg-ag-border mx-1" aria-hidden="true" />
+
         {onToggleProxy && (
           <button
             type="button"
@@ -136,8 +138,8 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
             title="会话代理"
             className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border transition disabled:opacity-40 ${
               proxyStatus?.enabled
-                ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-200 hover:bg-cyan-500/25'
-                : 'border-transparent text-ag-muted hover:text-cyan-300 hover:bg-ag-hover/70'
+                ? 'bg-ag-accent/15 border-ag-accent/35 text-ag-accent hover:bg-ag-accent/25'
+                : 'border-transparent text-ag-muted hover:text-ag-text hover:bg-ag-hover/70'
             }`}
           >
             {proxyBusy ? (
@@ -157,8 +159,8 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
             title="隧道"
             className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border transition ${
               runningTunnelCount > 0
-                ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25'
-                : 'border-transparent text-ag-muted hover:text-indigo-300 hover:bg-ag-hover/70'
+                ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-400 hover:bg-emerald-500/25'
+                : 'border-transparent text-ag-muted hover:text-ag-text hover:bg-ag-hover/70'
             }`}
           >
             <Waypoints className="w-3.5 h-3.5" />
@@ -171,7 +173,7 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
             onClick={onOpenOps}
             disabled={session.status !== 'connected'}
             title="运维"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-transparent text-ag-muted hover:text-emerald-300 hover:bg-ag-hover/70 transition disabled:opacity-40"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-transparent text-ag-muted hover:text-ag-text hover:bg-ag-hover/70 transition disabled:opacity-40"
           >
             <Activity className="w-3.5 h-3.5" />
             运维
@@ -183,19 +185,21 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
             onClick={onOpenSetip}
             disabled={session.status !== 'connected'}
             title="区域限制"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-transparent text-ag-muted hover:text-amber-300 hover:bg-ag-hover/70 transition disabled:opacity-40"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-transparent text-ag-muted hover:text-ag-text hover:bg-ag-hover/70 transition disabled:opacity-40"
           >
             <Shield className="w-3.5 h-3.5" />
             区域限制
           </button>
         )}
 
+        <span className="w-px h-3.5 bg-ag-border mx-1" aria-hidden="true" />
+
         <button
           onClick={onToggleSftp}
           title="文件管理"
           className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border transition ${
             showSftp
-              ? 'bg-sky-500/15 border-sky-500/35 text-sky-300'
+              ? 'bg-ag-accent/15 border-ag-accent/35 text-ag-accent'
               : 'border-transparent text-ag-muted hover:text-ag-text hover:bg-ag-hover/70'
           }`}
         >
@@ -208,7 +212,7 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
           title="快捷命令"
           className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border transition ${
             rightDrawer === 'shortcuts'
-              ? 'bg-violet-500/15 border-violet-500/35 text-violet-300'
+              ? 'bg-ag-accent/15 border-ag-accent/35 text-ag-accent'
               : 'border-transparent text-ag-muted hover:text-ag-text hover:bg-ag-hover/70'
           }`}
         >
@@ -221,7 +225,7 @@ export const TerminalToolbar: React.FC<Props> = React.memo(({
           title="命令记录"
           className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border transition ${
             rightDrawer === 'history'
-              ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+              ? 'bg-ag-accent/15 border-ag-accent/35 text-ag-accent'
               : 'border-transparent text-ag-muted hover:text-ag-text hover:bg-ag-hover/70'
           }`}
         >

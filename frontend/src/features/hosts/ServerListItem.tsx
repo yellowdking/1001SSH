@@ -57,7 +57,7 @@ export const ServerListItem: React.FC<Props> = React.memo(({
           onConnect(server)
         }
       }}
-      className="group relative rounded-lg px-2.5 py-2 bg-transparent hover:bg-ag-elevated/90 border border-transparent hover:border-ag-border focus:outline-none focus-visible:bg-ag-elevated/90 focus-visible:border-indigo-500/50 focus-visible:ring-1 focus-visible:ring-indigo-500/60 transition cursor-pointer"
+      className="group relative rounded-xl px-2.5 py-2.5 bg-transparent hover:bg-ag-panel/90 border border-transparent hover:border-ag-border focus:outline-none focus-visible:bg-ag-panel/90 focus-visible:border-ag-accent/50 focus-visible:ring-1 focus-visible:ring-ag-accent/40 transition cursor-pointer"
     >
       <div className="flex items-start justify-between gap-1.5">
         <div className="flex items-start gap-2.5 min-w-0 flex-1">
@@ -102,32 +102,32 @@ export const ServerListItem: React.FC<Props> = React.memo(({
             </div>
             <div className="flex flex-wrap items-center gap-1 mt-1.5">
               {authBadge.kind === 'key' && (
-                <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/20">
-                  <KeyRound className="w-2.5 h-2.5" />
+                <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded-md bg-ag-elevated/80 text-ag-muted border border-ag-border/80">
+                  <KeyRound className="w-2.5 h-2.5 text-ag-accent" />
                   {authBadge.label}
                 </span>
               )}
               {authBadge.kind === 'password' && (
-                <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/20">
-                  <Lock className="w-2.5 h-2.5" />
+                <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded-md bg-ag-elevated/80 text-ag-muted border border-ag-border/80">
+                  <Lock className="w-2.5 h-2.5 text-emerald-400" />
                   {authBadge.label}
                 </span>
               )}
               {authBadge.kind === 'both' && (
-                <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/20">
-                  <KeyRound className="w-2.5 h-2.5" />
+                <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded-md bg-ag-elevated/80 text-ag-muted border border-ag-border/80">
+                  <KeyRound className="w-2.5 h-2.5 text-violet-400" />
                   {authBadge.label}
                 </span>
               )}
               {hasProxy && (
-                <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/20">
-                  <Globe className="w-2.5 h-2.5" />
+                <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded-md bg-ag-elevated/80 text-ag-muted border border-ag-border/80">
+                  <Globe className="w-2.5 h-2.5 text-sky-400" />
                   代理
                 </span>
               )}
               {hasJump && (
-                <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/20">
-                  <Waypoints className="w-2.5 h-2.5" />
+                <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded-md bg-ag-elevated/80 text-ag-muted border border-ag-border/80">
+                  <Waypoints className="w-2.5 h-2.5 text-amber-400" />
                   跳板
                 </span>
               )}

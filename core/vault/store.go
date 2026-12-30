@@ -255,7 +255,7 @@ func normalizeVault(v *models.VaultData) {
 		}
 	}
 	d := models.DefaultSettings()
-	v.Settings.Theme = models.ThemeJadeIce
+	v.Settings.Theme = models.NormalizeTheme(v.Settings.Theme)
 	if v.Settings.TerminalFontFamily == "" {
 		v.Settings.TerminalFontFamily = d.TerminalFontFamily
 	}

@@ -25,7 +25,7 @@ declare global {
   }
 }
 
-const fileDropSubscribers = new Set<(paths: string[]) => void>()
+const fileDropSubscribers = new Set<(paths: string[], x?: number, y?: number) => void>()
 let boundFileDropRuntime: Window['runtime'] | null = null
 
 export const api = {
@@ -164,16 +164,16 @@ export const api = {
     if (!window.runtime?.EventsOn) return () => {}
     return window.runtime.EventsOn(eventName, (data: unknown) => handler(data as T))
   },
-  onFileDrop: (handler: (paths: string[]) => void): (() => void) => {
+  onFileDrop: (handler: (paths: string[], x?: number, y?: number) => void): (() => void) => {
     const rt = window.runtime
     if (!rt?.OnFileDrop) return () => {}
     if (boundFileDropRuntime !== rt) {
       fileDropSubscribers.clear()
       boundFileDropRuntime = rt
-      rt.OnFileDrop((_x, _y, paths) => {
+      rt.OnFileDrop((x, y, paths) => {
         if (!Array.isArray(paths) || paths.length === 0) return
         for (const sub of Array.from(fileDropSubscribers)) {
-          sub(paths)
+          sub(paths, x, y)
         }
       }, false)
     }

@@ -505,6 +505,19 @@ export interface SFTPPeerTransferResult {
   sourceDeleteWarn?: string
 }
 
+export interface SFTPDragOutItem {
+  path: string
+  name: string
+  isDir: boolean
+}
+
+export interface SFTPDragOutResult {
+  cancelled: boolean
+  targetDir?: string
+  count: number
+  savedPaths?: string[]
+}
+
 export interface VaultSnapshotInfo {
   id: string
   createdAt: string

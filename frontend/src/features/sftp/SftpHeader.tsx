@@ -38,17 +38,15 @@ export const SftpHeader: React.FC<Props> = React.memo(({
 }) => (
   <>
     <div className="h-9 px-2.5 border-b border-ag-border bg-ag-sidebar flex items-center justify-between gap-2 min-w-0">
-      <div className="flex items-center gap-1.5 text-xs font-medium text-sky-300 min-w-0 truncate">
-        <Folder className="w-3.5 h-3.5 shrink-0" />
+      <div className="flex items-center gap-1.5 text-xs font-medium text-ag-text min-w-0 truncate">
+        <Folder className="w-3.5 h-3.5 text-ag-accent shrink-0" />
         <span className="truncate">SFTP 文件</span>
         {sftpReady && (
-          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/20 shrink-0">
-            就绪
-          </span>
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" title="就绪" />
         )}
       </div>
       <div className="flex items-center gap-0.5 shrink-0">
-        <button onClick={onUpload} disabled={!sftpReady} className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-[11px] font-medium transition disabled:opacity-40">
+        <button onClick={onUpload} disabled={!sftpReady} className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-ag-accent/15 hover:bg-ag-accent/25 text-ag-accent border border-ag-accent/30 text-[11px] font-medium transition disabled:opacity-40">
           <Upload className="w-3 h-3" />上传
         </button>
         <button onClick={onMkdir} disabled={!sftpReady} title="新建文件夹" className="p-1.5 rounded-md hover:bg-ag-hover text-ag-muted hover:text-ag-text disabled:opacity-40"><FolderPlus className="w-3.5 h-3.5" /></button>

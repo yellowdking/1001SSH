@@ -126,7 +126,8 @@ export function useSftpState(
   session: SessionInfo,
   active: boolean,
   followTerminal: boolean,
-  onToast: (msg: string, type?: 'info' | 'error') => void
+  onToast: (msg: string, type?: 'info' | 'error') => void,
+  onDropSettled?: () => void
 ) {
   const [currentPath, setCurrentPath] = useState(session.homeDir || '/')
   const [pathInput, setPathInput] = useState(session.homeDir || '/')
@@ -394,18 +395,34 @@ export function useSftpState(
     })
   }, [session.sftpReady, session.sessionId, session.serverId, scheduleUploadRefresh])
 
+  const onDropSettledRef = useRef(onDropSettled)
+  onDropSettledRef.current = onDropSettled
+
   useEffect(() => {
     if (!active || !session.sftpReady) return
-    return api.onFileDrop(async (paths) => {
+    return api.onFileDrop(async (paths, x, y) => {
+      onDropSettledRef.current?.()
       if (document.querySelector('[role="dialog"]')) return
+      let dest = currentPathRef.current
+      if (typeof x === 'number' && typeof y === 'number' && typeof document.elementFromPoint === 'function') {
+        const el = document.elementFromPoint(x, y) as HTMLElement | null
+        const dropDir = el?.closest?.('[data-drop-dir]')?.getAttribute('data-drop-dir')
+        if (dropDir && dropDir.trim()) dest = dropDir.trim()
+      }
       try {
-        const dest = currentPathRef.current
         const count = await api.sftpUploadFiles(session.sessionId, paths, dest)
         if (count > 0) {
-          onToast(`已通过拖拽上传 ${count} 个文件到 ${dest}`)
+          onToast(`已上传 ${count} 个文件到 ${dest}`)
           if (currentPathRef.current === dest) scheduleUploadRefresh(dest)
         }
-      } catch (err) { onToast(`拖拽上传失败: ${errMsg(err)}`, 'error') }
+      } catch (err) {
+        if (errMsg(err).includes('传输已取消')) {
+          onToast('已取消传输')
+          if (currentPathRef.current === dest) scheduleUploadRefresh(dest)
+          return
+        }
+        onToast(`上传失败: ${errMsg(err)}`, 'error')
+      }
     })
   }, [active, session.sftpReady, session.sessionId, scheduleUploadRefresh, onToast])
 

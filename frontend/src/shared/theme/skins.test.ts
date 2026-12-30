@@ -47,44 +47,33 @@ function contrastRatio(c1: string, c2: string): number {
   return (lighter + 0.05) / (darker + 0.05)
 }
 
-describe('unified jade_ice (如玉似冰) theme & xterm palette', () => {
+describe('obsidian & daylight themes and xterm palettes', () => {
   afterEach(() => {
     delete (globalThis as unknown as { document?: unknown }).document
     delete (globalThis as unknown as { localStorage?: unknown }).localStorage
   })
 
-  it('registers unified jade_ice skin and defaults settings to jade_ice', () => {
-    expect(BUILTIN_SKINS).toHaveLength(1)
-    expect(BUILTIN_SKINS[0]).toEqual({
-      id: 'jade_ice',
-      label: '如玉似冰',
-      isLight: true,
-      isGlass: false,
-      swatches: ['#c6d0d2', '#d2dbdd', '#1a6e72'],
-    })
-    expect(getSkinSpec('jade_ice')).toEqual(BUILTIN_SKINS[0])
-    expect(DEFAULT_SETTINGS.theme).toBe('jade_ice')
+  it('registers obsidian (default) and daylight skins', () => {
+    expect(BUILTIN_SKINS).toHaveLength(2)
+    expect(BUILTIN_SKINS[0].id).toBe('obsidian')
+    expect(BUILTIN_SKINS[0].isLight).toBe(false)
+    expect(BUILTIN_SKINS[1].id).toBe('daylight')
+    expect(BUILTIN_SKINS[1].isLight).toBe(true)
+    expect(getSkinSpec('daylight')).toEqual(BUILTIN_SKINS[1])
+    expect(DEFAULT_SETTINGS.theme).toBe('obsidian')
   })
 
-  it('normalizes all legacy/unknown theme IDs unconditionally to jade_ice', () => {
-    for (const raw of [
-      undefined,
-      null,
-      '',
-      '   ',
-      'dark',
-      'minimal_light',
-      'apple_glass',
-      'liquid_glass',
-      'celadon_jade',
-      'UNKNOWN_THEME',
-    ]) {
-      expect(normalizeSkinId(raw)).toBe('jade_ice')
-      expect(getNextSkinId(raw)).toBe('jade_ice')
+  it('normalizes legacy/unknown theme IDs cleanly', () => {
+    expect(normalizeSkinId('daylight')).toBe('daylight')
+    expect(normalizeSkinId('  LIGHT ')).toBe('daylight')
+    for (const raw of [undefined, null, '', '   ', 'obsidian', 'dark', 'jade_ice', 'minimal_light', 'UNKNOWN']) {
+      expect(normalizeSkinId(raw)).toBe('obsidian')
     }
+    expect(getNextSkinId('obsidian')).toBe('daylight')
+    expect(getNextSkinId('daylight')).toBe('obsidian')
   })
 
-  it('syncs document.documentElement.dataset.theme to jade_ice with light class and colorScheme', () => {
+  it('syncs document dataset, classList, colorScheme, and localStorage for both themes', () => {
     const store = new Map<string, string>()
     ;(globalThis as unknown as { localStorage: Storage }).localStorage = {
       getItem: (k: string) => store.get(k) ?? null,
@@ -99,10 +88,10 @@ describe('unified jade_ice (如玉似冰) theme & xterm palette', () => {
       length: 0,
     }
 
-    const classes = new Set<string>(['dark'])
+    const classes = new Set<string>()
     const rootEl = {
-      dataset: { theme: 'dark' } as Record<string, string>,
-      style: { colorScheme: 'dark' },
+      dataset: {} as Record<string, string>,
+      style: { colorScheme: '' },
       classList: {
         toggle: (cls: string, force?: boolean) => {
           const on = force ?? !classes.has(cls)
@@ -112,40 +101,40 @@ describe('unified jade_ice (如玉似冰) theme & xterm palette', () => {
         },
       },
     }
-    ;(globalThis as unknown as { document: unknown }).document = {
-      documentElement: rootEl,
-    }
+    ;(globalThis as unknown as { document: unknown }).document = { documentElement: rootEl }
 
-    expect(applyDomSkin('dark')).toBe('jade_ice')
-    expect(rootEl.dataset.theme).toBe('jade_ice')
+    expect(applyDomSkin('obsidian')).toBe('obsidian')
+    expect(rootEl.dataset.theme).toBe('obsidian')
+    expect(rootEl.style.colorScheme).toBe('dark')
+    expect(classes.has('dark')).toBe(true)
+    expect(classes.has('light')).toBe(false)
+    expect(store.get(THEME_STORAGE_KEY)).toBe('obsidian')
+    expect(readStoredSkinId()).toBe('obsidian')
+
+    expect(applyDomSkin('daylight')).toBe('daylight')
+    expect(rootEl.dataset.theme).toBe('daylight')
     expect(rootEl.style.colorScheme).toBe('light')
     expect(classes.has('light')).toBe(true)
     expect(classes.has('dark')).toBe(false)
-    expect(store.get(THEME_STORAGE_KEY)).toBe('jade_ice')
-    expect(readStoredSkinId()).toBe('jade_ice')
+    expect(readStoredSkinId()).toBe('daylight')
   })
 
-  it('provides glare-free jade_ice xterm ITheme palette with strong WCAG contrast', () => {
-    const jadeIce = getTerminalTheme('jade_ice')
-    expect(jadeIce.background).toBe('#ccd5d7')
-    expect(jadeIce.foreground).toBe('#132024')
-    expect(jadeIce.cursor).toBe('#1a6e72')
-    expect(jadeIce.cursorAccent).toBe('#ccd5d7')
-    expect(jadeIce.selectionBackground).toBe('rgba(26, 110, 114, 0.22)')
-    expect(getTerminalTheme('dark')).toEqual(jadeIce)
-    expect(getTerminalTheme('legacy-invalid')).toEqual(jadeIce)
-
-    const bg = jadeIce.background!
-    expect(contrastRatio(jadeIce.foreground!, bg)).toBeGreaterThanOrEqual(10)
-    for (const ansiColor of [
-      jadeIce.red!,
-      jadeIce.green!,
-      jadeIce.yellow!,
-      jadeIce.blue!,
-      jadeIce.magenta!,
-      jadeIce.cyan!,
-    ]) {
-      expect(contrastRatio(ansiColor, bg)).toBeGreaterThanOrEqual(4.5)
+  it('provides WCAG AA+ contrast for both obsidian and daylight xterm palettes', () => {
+    for (const themeId of ['obsidian', 'daylight'] as const) {
+      const palette = getTerminalTheme(themeId)
+      const bg = palette.background!
+      expect(contrastRatio(palette.foreground!, bg)).toBeGreaterThanOrEqual(10)
+      for (const ansiColor of [
+        palette.red!,
+        palette.green!,
+        palette.yellow!,
+        palette.blue!,
+        palette.magenta!,
+        palette.cyan!,
+      ]) {
+        expect(contrastRatio(ansiColor, bg)).toBeGreaterThanOrEqual(4.5)
+      }
     }
+    expect(getTerminalTheme('legacy-invalid')).toEqual(getTerminalTheme('obsidian'))
   })
 })

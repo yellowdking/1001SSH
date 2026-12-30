@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ServerView, SessionInfo, SFTPFileEntry } from '../../types'
-import { createSftpActions } from './sftpActions'
+import { createSftpActions, parseModeStringToOctal } from './sftpActions'
 import { buildPeerTransferRequest, filterPeerTargetServers } from './SftpPeerTransferModal'
 import {
   buildPasteTransferRequest,
@@ -332,5 +332,42 @@ describe('sftpActions', () => {
 
     clearSftpClipboardIfMatches(clipCut)
     expect(getSftpClipboard()).toBeNull()
+  })
+
+  it('parses POSIX mode strings and runs manual chmod RPC', async () => {
+    expect(parseModeStringToOctal('-rwxr-xr-x', false)).toBe('0755')
+    expect(parseModeStringToOctal('-rw-------', false)).toBe('0600')
+    expect(parseModeStringToOctal('drwxr-x---', true)).toBe('0750')
+    expect(parseModeStringToOctal('drwsr-xr-t', true)).toBe('5755')
+    expect(parseModeStringToOctal('invalid', true)).toBe('0755')
+    expect(parseModeStringToOctal('invalid', false)).toBe('0644')
+
+    const SFTPChmod = vi.fn().mockResolvedValue(undefined)
+    ;(globalThis as unknown as { window: unknown }).window = {
+      go: { main: { App: { SFTPChmod } } },
+    }
+    const loadDir = vi.fn().mockResolvedValue(undefined)
+    const onToast = vi.fn()
+    const actions = createSftpActions({
+      sessionId: 'sess-chmod',
+      getCurrentPath: () => '/srv',
+      getEditingFile: () => null,
+      addBusyPath: vi.fn(),
+      removeBusyPath: vi.fn(),
+      removeEntryLocally: vi.fn(),
+      setEditingFile: vi.fn(),
+      updateEditingFileIfCurrent: vi.fn(),
+      beginSaving: () => true,
+      endSaving: vi.fn(),
+      loadDir,
+      confirm: vi.fn().mockResolvedValue(true),
+      prompt: vi.fn().mockResolvedValue('755'),
+      onToast,
+    })
+
+    await actions.handleChmod(makeEntry('/srv/run.sh', 'run.sh'))
+    expect(SFTPChmod).toHaveBeenCalledWith('sess-chmod', '/srv/run.sh', '0755')
+    expect(onToast).toHaveBeenCalledWith('已修改权限为 0755')
+    expect(loadDir).toHaveBeenCalled()
   })
 })

@@ -20,36 +20,38 @@ func TestDesktopBuiltinSkinsPersistenceNormalizationAndReleaseWorkflowRetention(
 	if err != nil {
 		t.Fatalf("GetSettings failed: %v", err)
 	}
-	if initial.Theme != models.ThemeJadeIce {
-		t.Fatalf("expected default theme %q, got %q", models.ThemeJadeIce, initial.Theme)
+	if initial.Theme != models.ThemeObsidian {
+		t.Fatalf("expected default theme %q, got %q", models.ThemeObsidian, initial.Theme)
 	}
 
-	for _, raw := range []string{
-		models.ThemeJadeIce,
-		"dark",
-		"minimal_light",
-		"apple_glass",
-		" LIQUID_GLASS ",
-		"celadon_jade",
-		"",
-		"   ",
-		"neon_cyberpunk",
+	for _, tc := range []struct {
+		raw  string
+		want string
+	}{
+		{models.ThemeObsidian, models.ThemeObsidian},
+		{models.ThemeDaylight, models.ThemeDaylight},
+		{"  DAYLIGHT ", models.ThemeDaylight},
+		{"light", models.ThemeDaylight},
+		{"jade_ice", models.ThemeObsidian},
+		{"dark", models.ThemeObsidian},
+		{"", models.ThemeObsidian},
+		{"neon_cyberpunk", models.ThemeObsidian},
 	} {
 		next := initial
-		next.Theme = raw
+		next.Theme = tc.raw
 		saved, sErr := app.SaveSettings(next)
 		if sErr != nil {
-			t.Fatalf("SaveSettings(theme=%q) failed: %v", raw, sErr)
+			t.Fatalf("SaveSettings(theme=%q) failed: %v", tc.raw, sErr)
 		}
-		if saved.Theme != models.ThemeJadeIce {
-			t.Fatalf("expected saved theme %q for %q, got %q", models.ThemeJadeIce, raw, saved.Theme)
+		if saved.Theme != tc.want {
+			t.Fatalf("expected saved theme %q for %q, got %q", tc.want, tc.raw, saved.Theme)
 		}
 		loaded, lErr := app.GetSettings()
 		if lErr != nil {
-			t.Fatalf("GetSettings after %q failed: %v", raw, lErr)
+			t.Fatalf("GetSettings after %q failed: %v", tc.raw, lErr)
 		}
-		if loaded.Theme != models.ThemeJadeIce {
-			t.Fatalf("expected persisted theme %q, got %q", models.ThemeJadeIce, loaded.Theme)
+		if loaded.Theme != tc.want {
+			t.Fatalf("expected persisted theme %q, got %q", tc.want, loaded.Theme)
 		}
 	}
 

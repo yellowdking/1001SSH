@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/yellowdking/1001SSH/core/models"
 	"github.com/yellowdking/1001SSH/core/vault"
 	"github.com/yellowdking/1001SSH/internal/systray"
 )
@@ -34,7 +35,19 @@ func (a *App) syncCachedSettings(store *vault.Store) {
 	if store == nil || store.IsLocked() {
 		return
 	}
-	a.closeToTray.Store(store.GetSettings().CloseToTray)
+	cfg := store.GetSettings()
+	a.closeToTray.Store(cfg.CloseToTray)
+	if a.hasWailsWindow.Load() {
+		if ctx := a.appContext(); ctx != nil {
+			if models.NormalizeTheme(cfg.Theme) == models.ThemeDaylight {
+				runtime.WindowSetLightTheme(ctx)
+				runtime.WindowSetBackgroundColour(ctx, 248, 250, 252, 255)
+			} else {
+				runtime.WindowSetDarkTheme(ctx)
+				runtime.WindowSetBackgroundColour(ctx, 13, 17, 23, 255)
+			}
+		}
+	}
 }
 
 func (a *App) canLockNow() bool {

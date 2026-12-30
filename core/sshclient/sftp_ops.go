@@ -19,7 +19,15 @@ func (m *Manager) SFTPMkdir(sessionID, remotePath string) error {
 		return fmt.Errorf("无效的目录路径")
 	}
 	if err := m.withSFTP(sessionID, func(sc *sftp.Client) error {
-		return sc.MkdirAll(clean)
+		_, preErr := sc.Lstat(clean)
+		existed := preErr == nil
+		if err := sc.MkdirAll(clean); err != nil {
+			return err
+		}
+		if !existed && errors.Is(preErr, os.ErrNotExist) {
+			_, _ = alignRemotePermissionsOnClient(sc, clean, true)
+		}
+		return nil
 	}); err != nil {
 		return err
 	}
@@ -99,55 +107,65 @@ func (m *Manager) SFTPAlignPermissions(sessionID, remotePath string) (string, er
 		if !isDir && !targetInfo.Mode().IsRegular() {
 			return fmt.Errorf("仅支持对普通文件或目录对齐权限")
 		}
-		parentDir := path.Dir(clean)
-		baseName := path.Base(clean)
-
-		parentInfo, parentErr := sc.Stat(parentDir)
-		siblings, _ := sc.ReadDir(parentDir)
-
-		fallback := os.FileMode(0o644)
-		if isDir {
-			fallback = os.FileMode(0o755)
+		targetMode, err := alignRemotePermissionsOnClient(sc, clean, isDir)
+		if err != nil {
+			return err
 		}
-
-		counts := make(map[os.FileMode]int)
-		for _, s := range siblings {
-			if s.Name() == baseName || s.Mode()&os.ModeSymlink != 0 {
-				continue
-			}
-			if isDir {
-				if !s.IsDir() {
-					continue
-				}
-			} else if !s.Mode().IsRegular() {
-				continue
-			}
-			if perm := s.Mode().Perm(); perm != 0 {
-				counts[perm]++
-			}
-		}
-
-		targetMode := pickDominantMode(counts, fallback)
-		if len(counts) == 0 && isDir && parentErr == nil && parentInfo.Mode().Perm() != 0 {
-			targetMode = parentInfo.Mode().Perm()
-		}
-
-		if err := sc.Chmod(clean, targetMode); err != nil {
-			if isSFTPConnError(err) {
-				return err
-			}
-			return fmt.Errorf("修改权限失败: %w", err)
-		}
-		if parentErr == nil {
-			if st, ok := parentInfo.Sys().(*sftp.FileStat); ok {
-				_ = sc.Chown(clean, int(st.UID), int(st.GID))
-			}
-		}
-		m.invalidateDirCache(sessionID, parentDir)
+		m.invalidateDirCache(sessionID, path.Dir(clean))
 		formatted = fmt.Sprintf("%04o", targetMode)
 		return nil
 	})
 	return formatted, err
+}
+
+// alignRemotePermissionsOnClient aligns clean's POSIX mode (and best-effort uid/gid)
+// to match sibling entries in its parent directory.
+func alignRemotePermissionsOnClient(sc *sftp.Client, clean string, isDir bool) (os.FileMode, error) {
+	parentDir := path.Dir(clean)
+	baseName := path.Base(clean)
+
+	parentInfo, parentErr := sc.Stat(parentDir)
+	siblings, _ := sc.ReadDir(parentDir)
+
+	fallback := os.FileMode(0o644)
+	if isDir {
+		fallback = os.FileMode(0o755)
+	}
+
+	counts := make(map[os.FileMode]int)
+	for _, s := range siblings {
+		if s.Name() == baseName || s.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		if isDir {
+			if !s.IsDir() {
+				continue
+			}
+		} else if !s.Mode().IsRegular() {
+			continue
+		}
+		if perm := s.Mode().Perm(); perm != 0 {
+			counts[perm]++
+		}
+	}
+
+	targetMode := pickDominantMode(counts, fallback)
+	if len(counts) == 0 && isDir && parentErr == nil && parentInfo.Mode().Perm() != 0 {
+		targetMode = parentInfo.Mode().Perm()
+	}
+
+	if err := sc.Chmod(clean, targetMode); err != nil {
+		if isSFTPConnError(err) {
+			return 0, err
+		}
+		return 0, fmt.Errorf("修改权限失败: %w", err)
+	}
+	if parentErr == nil {
+		if st, ok := parentInfo.Sys().(*sftp.FileStat); ok {
+			_ = sc.Chown(clean, int(st.UID), int(st.GID))
+		}
+	}
+	return targetMode, nil
 }
 
 func pickDominantMode(counts map[os.FileMode]int, fallback os.FileMode) os.FileMode {

@@ -329,15 +329,15 @@ describe('terminalHandlers & wailsApi file-drop multiplexing', () => {
 
     expect(onFileDrop).toHaveBeenCalledTimes(1)
     registeredCb!(0, 0, ['/tmp/a.txt'])
-    expect(subA).toHaveBeenCalledWith(['/tmp/a.txt'])
-    expect(subB).toHaveBeenCalledWith(['/tmp/a.txt'])
+    expect(subA).toHaveBeenCalledWith(['/tmp/a.txt'], 0, 0)
+    expect(subB).toHaveBeenCalledWith(['/tmp/a.txt'], 0, 0)
 
     // Unsubscribing A must NOT invoke OnFileDropOff while B is still subscribed
     unsubA()
     expect(onFileDropOff).not.toHaveBeenCalled()
-    registeredCb!(0, 0, ['/tmp/b.txt'])
+    registeredCb!(12, 34, ['/tmp/b.txt'])
     expect(subA).toHaveBeenCalledTimes(1)
-    expect(subB).toHaveBeenCalledWith(['/tmp/b.txt'])
+    expect(subB).toHaveBeenCalledWith(['/tmp/b.txt'], 12, 34)
 
     // Unsubscribing the last subscriber calls OnFileDropOff cleanly
     unsubB()

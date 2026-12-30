@@ -5,11 +5,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 	"github.com/yellowdking/1001SSH/core/models"
 	"github.com/yellowdking/1001SSH/core/sshclient"
+	"github.com/yellowdking/1001SSH/internal/dragout"
 )
 
 func (a *App) SFTPList(sessionID, remotePath string) (models.SFTPListResult, error) {
@@ -50,6 +52,94 @@ func (a *App) SFTPAlignPermissions(sessionID, remotePath string) (string, error)
 		return "", err
 	}
 	return sshMgr.SFTPAlignPermissions(sessionID, remotePath)
+}
+
+func parseOctalFileMode(raw string) (os.FileMode, error) {
+	s := strings.TrimSpace(raw)
+	s = strings.TrimPrefix(strings.TrimPrefix(s, "0o"), "0O")
+	if s == "" {
+		return 0, errors.New("请输入有效的八进制权限（如 0644 或 0755）")
+	}
+	v, err := strconv.ParseUint(s, 8, 32)
+	if err != nil || v > 0o7777 {
+		return 0, errors.New("无效的八进制权限")
+	}
+	return os.FileMode(v), nil
+}
+
+func (a *App) SFTPChmod(sessionID, remotePath, modeOctal string) error {
+	_, sshMgr, _, err := a.unlockedDeps()
+	if err != nil {
+		return err
+	}
+	mode, err := parseOctalFileMode(modeOctal)
+	if err != nil {
+		return err
+	}
+	return sshMgr.Chmod(sessionID, remotePath, mode)
+}
+
+type SFTPDragOutItem struct {
+	Path  string `json:"path"`
+	Name  string `json:"name"`
+	IsDir bool   `json:"isDir"`
+}
+
+type SFTPDragOutResult struct {
+	Cancelled  bool     `json:"cancelled"`
+	TargetDir  string   `json:"targetDir,omitempty"`
+	Count      int      `json:"count"`
+	SavedPaths []string `json:"savedPaths,omitempty"`
+}
+
+func (a *App) SFTPDragOutDownload(sessionID string, items []SFTPDragOutItem) (SFTPDragOutResult, error) {
+	_, sshMgr, _, err := a.unlockedDeps()
+	if err != nil {
+		return SFTPDragOutResult{}, err
+	}
+	if len(items) == 0 {
+		return SFTPDragOutResult{Cancelled: true}, nil
+	}
+	targetDir, insideApp, err := dragout.ResolveDropTargetDir()
+	if err != nil {
+		return SFTPDragOutResult{}, err
+	}
+	if insideApp || targetDir == "" {
+		return SFTPDragOutResult{Cancelled: true}, nil
+	}
+	if err := os.MkdirAll(targetDir, 0o755); err != nil {
+		return SFTPDragOutResult{}, err
+	}
+
+	res := SFTPDragOutResult{TargetDir: targetDir}
+	for _, item := range items {
+		if strings.TrimSpace(item.Path) == "" {
+			continue
+		}
+		if err := a.ensureUnlocked(); err != nil {
+			return res, err
+		}
+		if item.IsDir {
+			n, dlErr := sshMgr.SFTPDownloadPacked(sessionID, item.Path, targetDir)
+			if dlErr != nil {
+				return res, dlErr
+			}
+			res.Count += max(n, 1)
+			res.SavedPaths = append(res.SavedPaths, filepath.Join(targetDir, dragout.SanitizeLocalFileName(path.Base(item.Path))))
+			continue
+		}
+		fileName := item.Name
+		if strings.TrimSpace(fileName) == "" {
+			fileName = path.Base(item.Path)
+		}
+		dest := filepath.Join(targetDir, dragout.SanitizeLocalFileName(fileName))
+		if dlErr := sshMgr.SFTPDownload(sessionID, item.Path, dest); dlErr != nil {
+			return res, dlErr
+		}
+		res.Count++
+		res.SavedPaths = append(res.SavedPaths, dest)
+	}
+	return res, nil
 }
 
 func (a *App) SFTPExtractArchive(sessionID, remotePath string) (string, error) {

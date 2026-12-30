@@ -110,10 +110,11 @@ func (m *Manager) SFTPUpload(sessionID, localPath, remoteDir string) error {
 		dst          *sftp.File
 		usedSC       *sftp.Client
 		usingTemp    bool
+		targetExists bool
 		existingMode os.FileMode
 	)
 	err = m.withSFTP(sessionID, func(sc *sftp.Client) error {
-		targetExists := false
+		targetExists = false
 		if existingSt, statErr := sc.Lstat(remotePath); statErr == nil {
 			targetExists = true
 			if existingSt.Mode().IsRegular() {
@@ -195,6 +196,10 @@ func (m *Manager) SFTPUpload(sessionID, localPath, remoteDir string) error {
 			}
 			return m.finishTransfer(sessionID, usedSC, tracker, rErr, nil, cleanDir)
 		}
+	}
+
+	if !targetExists && usedSC != nil {
+		_, _ = alignRemotePermissionsOnClient(usedSC, remotePath, false)
 	}
 
 	return m.finishTransfer(sessionID, usedSC, tracker, nil, nil, cleanDir)

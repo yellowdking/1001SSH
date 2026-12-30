@@ -92,6 +92,12 @@ export function useTerminalInstance(opts: UseTerminalOptions) {
     }
   }, [tmuxAutoAttach])
 
+  useEffect(() => {
+    if (termRef.current) {
+      termRef.current.options.theme = getTerminalTheme(settings.theme)
+    }
+  }, [settings.theme])
+
   const syncTrackerState = useCallback((next: InputLineState) => {
     trackerRef.current = next
     cRef.current.inputLineRef.current = getActiveQueryFromState(next)

@@ -38,6 +38,26 @@ function parentDirOf(remotePath: string, fallbackDir: string): string {
   return fallbackDir || '/'
 }
 
+export function parseModeStringToOctal(modeStr: string, isDir: boolean): string {
+  const fallback = isDir ? '0755' : '0644'
+  const rwx = modeStr.trim().slice(-9)
+  if (!/^[r-][w-][xsStT-][r-][w-][xsStT-][r-][w-][xsStT-]$/.test(rwx)) {
+    return fallback
+  }
+  const triad = (chunk: string) => {
+    let val = 0
+    if (chunk[0] === 'r') val += 4
+    if (chunk[1] === 'w') val += 2
+    if (chunk[2] === 'x' || chunk[2] === 's' || chunk[2] === 't') val += 1
+    return val
+  }
+  let special = 0
+  if (rwx[2] === 's' || rwx[2] === 'S') special += 4
+  if (rwx[5] === 's' || rwx[5] === 'S') special += 2
+  if (rwx[8] === 't' || rwx[8] === 'T') special += 1
+  return `${special}${triad(rwx.slice(0, 3))}${triad(rwx.slice(3, 6))}${triad(rwx.slice(6, 9))}`
+}
+
 export function createSftpActions(d: SftpActionDeps) {
   const lockKey = (path: string) => `${d.sessionId}\0${path}`
   const dialogKey = (scope: string) => `${d.sessionId}\0dialog\0${scope}`
@@ -162,6 +182,31 @@ export function createSftpActions(d: SftpActionDeps) {
         void reload()
       } catch (err) { fail('同步权限失败', err) }
     }),
+    handleChmod: async (entry: SFTPFileEntry) => {
+      if (inFlightPaths.has(lockKey(entry.path))) return
+      const defaultMode = parseModeStringToOctal(entry.mode, entry.isDir)
+      const raw = await d.prompt({
+        title: '修改权限',
+        message: entry.name,
+        defaultValue: defaultMode,
+        placeholder: '如 0644 或 0755',
+        presets: ['0644', '0755', '0600', '0700'],
+        confirmLabel: '应用',
+        validate: (v) => {
+          const s = v.trim().replace(/^0[oO]/, '')
+          return /^[0-7]{3,4}$/.test(s) ? null : '请输入 3 或 4 位八进制权限（如 0644 或 0755）'
+        },
+      })
+      if (raw === null) return
+      const modeOctal = raw.trim().replace(/^0[oO]/, '').padStart(4, '0')
+      await withBusy(entry.path, async () => {
+        try {
+          await api.sftpChmod(d.sessionId, entry.path, modeOctal)
+          d.onToast(`已修改权限为 ${modeOctal}`)
+          void reload()
+        } catch (err) { fail('修改权限失败', err) }
+      })
+    },
     handleExtract: (entry: SFTPFileEntry) => withBusy(entry.path, async () => {
       d.onToast(`正在解压 ${entry.name}...`)
       try {

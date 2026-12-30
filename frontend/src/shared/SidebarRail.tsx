@@ -55,7 +55,7 @@ export const SidebarRail: React.FC<Props> = ({
   ]
 
   return (
-    <div className="w-12 shrink-0 bg-ag-sidebar border-r border-ag-border flex flex-col items-center py-3 justify-between">
+    <div className="w-12 shrink-0 bg-ag-rail border-r border-ag-border flex flex-col items-center py-3 justify-between">
       <div className="flex flex-col items-center gap-1.5 w-full">
         <div className="w-8 h-8 rounded-lg flex items-center justify-center mb-2">
           <BrandIcon className="w-7 h-7" showTile />
@@ -63,7 +63,7 @@ export const SidebarRail: React.FC<Props> = ({
         <button
           onClick={onToggleCollapse}
           title={collapsed ? '展开侧边栏' : '折叠侧边栏'}
-          className="w-9 h-9 rounded-lg flex items-center justify-center text-ag-muted hover:text-indigo-300 hover:bg-ag-hover/70 transition mb-1"
+          className="w-9 h-9 rounded-lg flex items-center justify-center text-ag-muted hover:text-ag-text hover:bg-ag-hover/70 transition mb-1"
         >
           {collapsed ? <PanelLeftOpen className="w-[17px] h-[17px]" /> : <PanelLeftClose className="w-[17px] h-[17px]" />}
         </button>
@@ -75,10 +75,10 @@ export const SidebarRail: React.FC<Props> = ({
               onClick={() => onSelectNav(item.id)}
               title={item.label}
               className={`relative w-9 h-9 rounded-lg flex items-center justify-center transition ${
-                active ? 'bg-indigo-500/[0.18] text-indigo-300' : 'text-ag-muted hover:text-ag-text hover:bg-ag-hover/70'
+                active ? 'bg-ag-accent/15 text-ag-accent' : 'text-ag-muted hover:text-ag-text hover:bg-ag-hover/70'
               }`}
             >
-              {active && <span className="absolute -left-1.5 top-2 bottom-2 w-[3px] rounded-r-full bg-indigo-400" />}
+              {active && <span className="absolute -left-1.5 top-2 bottom-2 w-[3px] rounded-r-full bg-ag-accent" />}
               {item.icon}
             </button>
           )
@@ -91,8 +91,8 @@ export const SidebarRail: React.FC<Props> = ({
           title={runningTunnelCount > 0 ? `隧道 (${runningTunnelCount})` : '隧道'}
           className={`relative w-9 h-9 rounded-lg flex items-center justify-center transition ${
             runningTunnelCount > 0
-              ? 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
-              : 'text-ag-muted hover:text-indigo-300 hover:bg-indigo-500/15'
+              ? 'bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25'
+              : 'text-ag-muted hover:text-ag-text hover:bg-ag-hover/70'
           }`}
         >
           <Waypoints className="w-[17px] h-[17px]" />
@@ -105,14 +105,14 @@ export const SidebarRail: React.FC<Props> = ({
         <button
           onClick={onOpenBatch}
           title="批量执行"
-          className="w-9 h-9 rounded-lg flex items-center justify-center text-ag-muted hover:text-violet-300 hover:bg-violet-500/15 transition"
+          className="w-9 h-9 rounded-lg flex items-center justify-center text-ag-muted hover:text-ag-text hover:bg-ag-hover/70 transition"
         >
           <TerminalSquare className="w-[17px] h-[17px]" />
         </button>
         <button
           onClick={onOpenSync}
           title="多端同步"
-          className="w-9 h-9 rounded-lg flex items-center justify-center text-cyan-300/85 hover:text-cyan-200 hover:bg-cyan-500/15 transition"
+          className="w-9 h-9 rounded-lg flex items-center justify-center text-ag-muted hover:text-ag-text hover:bg-ag-hover/70 transition"
         >
           <RefreshCw className="w-[17px] h-[17px]" />
         </button>
@@ -120,7 +120,7 @@ export const SidebarRail: React.FC<Props> = ({
           <button
             onClick={onLockApp}
             title="立即锁定"
-            className="w-9 h-9 rounded-lg flex items-center justify-center text-amber-300/85 hover:text-amber-200 hover:bg-amber-500/15 transition"
+            className="w-9 h-9 rounded-lg flex items-center justify-center text-ag-muted hover:text-amber-300 hover:bg-ag-hover/70 transition"
           >
             <Lock className="w-[17px] h-[17px]" />
           </button>

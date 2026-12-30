@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Loader2, X } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { Download, Loader2, Upload, X } from 'lucide-react'
 import type { ServerView, SessionInfo, SFTPFileEntry } from '../../types'
 import { api } from '../../wailsApi'
 import { errMsg } from '../../shared/utils/errors'
@@ -9,6 +10,7 @@ import { SftpFileList } from './SftpFileList'
 import { SftpTransferBar } from './SftpTransferBar'
 import { buildPeerTransferRequest, SftpPeerTransferModal } from './SftpPeerTransferModal'
 import { SftpContextMenu } from './SftpContextMenu'
+import { useSftpDragTransfer } from './useSftpDragTransfer'
 import {
   buildPasteTransferRequest,
   checkPasteSelfConflict,
@@ -34,7 +36,8 @@ interface SftpPanelProps {
 }
 
 export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, servers = [], sessions = [], active, width, followTerminal, onCdInTerminal, onToast }) => {
-  const sftp = useSftpState(session, active, followTerminal, onToast)
+  const clearDragRef = useRef<() => void>(() => {})
+  const sftp = useSftpState(session, active, followTerminal, onToast, () => clearDragRef.current())
   const clipboard = useSftpClipboard()
   const currentPathRef = useRef(sftp.currentPath)
   currentPathRef.current = sftp.currentPath
@@ -46,6 +49,23 @@ export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, server
   const lastSelectedPathRef = useRef<string | null>(null)
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; entry: SFTPFileEntry | null } | null>(null)
   const [pasting, setPasting] = useState(false)
+
+  const getSelectedForDrag = useCallback(
+    (entry: SFTPFileEntry) => {
+      if (selectedPaths.has(entry.path)) {
+        return sftp.visibleEntries.filter((e) => selectedPaths.has(e.path))
+      }
+      return [entry]
+    },
+    [selectedPaths, sftp.visibleEntries]
+  )
+  const drag = useSftpDragTransfer({
+    sessionId: session.sessionId,
+    sftpReady: session.sftpReady,
+    getSelectedForDrag,
+    onToast,
+  })
+  clearDragRef.current = drag.clearExternalDrag
 
   useEffect(() => {
     setSelectedPaths(new Set())
@@ -282,7 +302,14 @@ export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, server
   const menuSelectedCount = menuEntry ? (selectedPaths.has(menuEntry.path) ? selectedPaths.size : 1) : 0
 
   return (
-    <div style={{ width: panelWidth }} className="shrink-0 bg-ag-sidebar border-l border-ag-border flex flex-col h-full min-w-0 select-none">
+    <div
+      style={{ width: panelWidth }}
+      onDragEnter={drag.handleDragEnter}
+      onDragOver={drag.handleDragOver}
+      onDragLeave={drag.handleDragLeave}
+      onDrop={drag.handleDrop}
+      className="relative shrink-0 bg-ag-sidebar border-l border-ag-border flex flex-col h-full min-w-0 select-none"
+    >
       <SftpHeader
         sftpReady={session.sftpReady}
         loading={sftp.loading}
@@ -334,15 +361,38 @@ export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, server
             onDownloadFolder={sftp.handleDownloadFolder}
             onCompress={sftp.handleCompress}
             onExtract={sftp.handleExtract}
-            onAlignPerms={sftp.handleAlignPerms}
+            onChmod={sftp.handleChmod}
             onRename={sftp.handleRename}
             onDelete={sftp.handleDelete}
             onPeerTransfer={setPeerEntry}
+            dropTargetDir={drag.dropTargetDir}
             onSelectEntry={handleSelectEntry}
             onContextMenuEntry={handleContextMenuEntry}
+            onDragOutPointerDown={drag.onDragOutPointerDown}
           />
         )}
       </div>
+
+      {drag.isExternalDragOver && (
+        <div className="pointer-events-none absolute inset-2 z-40 rounded-xl border-2 border-dashed border-ag-accent bg-ag-bg/75 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 text-ag-text">
+          <Upload className="w-6 h-6 text-ag-accent" />
+          <span className="text-xs font-medium px-3 text-center truncate max-w-full">
+            松开上传到 {drag.dropTargetDir || sftp.currentPath}
+          </span>
+        </div>
+      )}
+
+      {drag.dragOutBadge &&
+        createPortal(
+          <div
+            style={{ left: drag.dragOutBadge.x + 14, top: drag.dragOutBadge.y + 12 }}
+            className="pointer-events-none fixed z-[90] inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-ag-panel border border-ag-borderStrong shadow-ag text-xs text-ag-text"
+          >
+            <Download className="w-3.5 h-3.5 text-ag-accent shrink-0" />
+            <span className="truncate max-w-[200px]">拖到电脑释放下载 · {drag.dragOutBadge.label}</span>
+          </div>,
+          document.body
+        )}
 
       <SftpTransferBar
         sessionId={session.sessionId}
@@ -399,7 +449,7 @@ export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, server
           onDownloadFolder={sftp.handleDownloadFolder}
           onPeerTransfer={setPeerEntry}
           onCompress={sftp.handleCompress}
-          onAlignPerms={sftp.handleAlignPerms}
+          onChmod={sftp.handleChmod}
           onRename={sftp.handleRename}
           onDelete={sftp.handleDelete}
           onMkdir={sftp.handleMkdir}

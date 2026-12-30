@@ -35,7 +35,7 @@ interface Props {
   onDownloadFolder: (entry: SFTPFileEntry) => void
   onPeerTransfer: (entry: SFTPFileEntry) => void
   onCompress: (entry: SFTPFileEntry) => void
-  onAlignPerms: (entry: SFTPFileEntry) => void
+  onChmod: (entry: SFTPFileEntry) => void
   onRename: (entry: SFTPFileEntry) => void
   onDelete: (entry: SFTPFileEntry) => void
   onMkdir: () => void
@@ -64,7 +64,7 @@ export const SftpContextMenu: React.FC<Props> = ({
   onDownloadFolder,
   onPeerTransfer,
   onCompress,
-  onAlignPerms,
+  onChmod,
   onRename,
   onDelete,
   onMkdir,
@@ -179,9 +179,9 @@ export const SftpContextMenu: React.FC<Props> = ({
                 <Archive className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 <span>压缩</span>
               </button>
-              <button type="button" role="menuitem" className={itemCls} onClick={() => run(() => onAlignPerms(entry))}>
+              <button type="button" role="menuitem" className={itemCls} onClick={() => run(() => onChmod(entry))}>
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>同步权限</span>
+                <span>修改权限</span>
               </button>
               <button type="button" role="menuitem" className={itemCls} onClick={() => run(() => onRename(entry))}>
                 <Edit2 className="w-3.5 h-3.5 text-ag-muted shrink-0" />

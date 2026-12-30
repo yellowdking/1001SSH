@@ -99,6 +99,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const modalBusy = saving || vaultBusy || webdavBusy
   const handleClose = () => {
     if (savingRef.current || vaultBusyRef.current || webdavBusyRef.current) return
+    applyDomSkin(settings.theme)
     onClose()
   }
 

@@ -1,4 +1,4 @@
-import type { RemoteFileContent, SFTPListResult, SFTPPeerTransferRequest, SFTPPeerTransferResult } from './types'
+import type { RemoteFileContent, SFTPDragOutItem, SFTPDragOutResult, SFTPListResult, SFTPPeerTransferRequest, SFTPPeerTransferResult } from './types'
 
 export function callGo<T>(method: string, ...args: unknown[]): Promise<T> {
   const fn = window.go?.main?.App?.[method]
@@ -16,6 +16,10 @@ export const sftpApi = {
   sftpDelete: (sessionId: string, remotePath: string) => callGo<void>('SFTPDelete', sessionId, remotePath),
   sftpAlignPermissions: (sessionId: string, remotePath: string) =>
     callGo<string>('SFTPAlignPermissions', sessionId, remotePath),
+  sftpChmod: (sessionId: string, remotePath: string, modeOctal: string) =>
+    callGo<void>('SFTPChmod', sessionId, remotePath, modeOctal),
+  sftpDragOutDownload: (sessionId: string, items: SFTPDragOutItem[]) =>
+    callGo<SFTPDragOutResult>('SFTPDragOutDownload', sessionId, items),
   sftpExtractArchive: (sessionId: string, remotePath: string) =>
     callGo<string>('SFTPExtractArchive', sessionId, remotePath),
   sftpReadTextFile: (sessionId: string, remotePath: string) =>

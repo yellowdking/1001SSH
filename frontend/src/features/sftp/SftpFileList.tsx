@@ -15,12 +15,14 @@ interface Props {
   onDownloadFolder: (entry: SFTPFileEntry) => void
   onCompress: (entry: SFTPFileEntry) => void
   onExtract: (entry: SFTPFileEntry) => void
-  onAlignPerms: (entry: SFTPFileEntry) => void
+  onChmod: (entry: SFTPFileEntry) => void
   onRename: (entry: SFTPFileEntry) => void
   onDelete: (entry: SFTPFileEntry) => void
   onPeerTransfer?: (entry: SFTPFileEntry) => void
+  dropTargetDir?: string | null
   onSelectEntry?: (entry: SFTPFileEntry, e: React.MouseEvent) => void
   onContextMenuEntry?: (entry: SFTPFileEntry, e: React.MouseEvent) => void
+  onDragOutPointerDown?: (entry: SFTPFileEntry, e: React.PointerEvent) => void
 }
 
 function isArchiveFile(name: string): boolean {
@@ -57,24 +59,31 @@ export const SftpFileList: React.FC<Props> = React.memo(({
   onDownloadFolder,
   onCompress,
   onExtract,
-  onAlignPerms,
+  onChmod,
   onRename,
   onDelete,
   onPeerTransfer,
+  dropTargetDir,
   onSelectEntry,
   onContextMenuEntry,
+  onDragOutPointerDown,
 }) => (
-  <div className="divide-y divide-ag-border/40">
+  <div className="divide-y divide-ag-border/35">
     {entries.map((entry) => {
       const archive = !entry.isDir && isArchiveFile(entry.name)
       const editable = !entry.isDir && !archive && isEditableTextFile(entry.name)
       const isBusy = busyPaths.has(entry.path)
       const isSelected = Boolean(selectedPaths?.has(entry.path))
       const isCut = Boolean(cutPaths?.has(entry.path))
+      const isDropTarget = Boolean(entry.isDir && dropTargetDir === entry.path)
 
       return (
         <div
           key={entry.path}
+          data-drop-dir={entry.isDir ? entry.path : undefined}
+          onPointerDown={(e) => {
+            if (!isBusy) onDragOutPointerDown?.(entry, e)
+          }}
           onClick={(e) => {
             if (e.ctrlKey || e.metaKey || e.shiftKey) {
               onSelectEntry?.(entry, e)
@@ -96,7 +105,11 @@ export const SftpFileList: React.FC<Props> = React.memo(({
           }}
           title={archive ? '双击解压' : editable ? `双击编辑 · ${isMacPlatform() ? '⌘S' : 'Ctrl+S'} 保存` : entry.isDir ? '单击进入目录' : '双击下载'}
           className={`group px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs transition cursor-pointer ${
-            isSelected ? 'bg-sky-500/15 hover:bg-sky-500/20' : 'hover:bg-ag-elevated/85'
+            isDropTarget
+              ? 'bg-ag-accent/20 ring-1 ring-inset ring-ag-accent/60'
+              : isSelected
+              ? 'bg-ag-accent/15 hover:bg-ag-accent/20'
+              : 'hover:bg-ag-elevated/80'
           } ${isCut ? 'opacity-50' : ''}`}
         >
           <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -110,7 +123,7 @@ export const SftpFileList: React.FC<Props> = React.memo(({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+          <div data-sftp-actions className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
             <span className="font-mono text-[11px] tabular-nums text-ag-muted bg-ag-input/80 border border-ag-border/60 rounded px-1.5 py-0.5 min-w-[58px] text-right group-hover:hidden">
               {entry.isDir ? '目录' : formatBytes(entry.size)}
             </span>
@@ -138,7 +151,7 @@ export const SftpFileList: React.FC<Props> = React.memo(({
               <button onClick={() => onCompress(entry)} disabled={isBusy} title="压缩" className={`${actBtn} hover:bg-amber-500/20 hover:text-amber-300`}>
                 <Archive className="w-3.5 h-3.5" />
               </button>
-              <button onClick={() => onAlignPerms(entry)} disabled={isBusy} title="同步同目录权限" className={`${actBtn} hover:bg-emerald-500/20 hover:text-emerald-300`}>
+              <button onClick={() => onChmod(entry)} disabled={isBusy} title="修改权限" className={`${actBtn} hover:bg-emerald-500/20 hover:text-emerald-300`}>
                 <ShieldCheck className="w-3.5 h-3.5" />
               </button>
               <button onClick={() => onRename(entry)} disabled={isBusy} title="重命名" className={`${actBtn} hover:bg-ag-hover hover:text-ag-text`}>

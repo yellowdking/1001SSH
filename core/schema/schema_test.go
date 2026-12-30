@@ -87,26 +87,27 @@ func TestSanitizeSettings(t *testing.T) {
 		t.Fatalf("expected none type when enabled to normalize to ProxyHTTP, got %+v", eff)
 	}
 
-	// Verify unified jade_ice Theme enum and legacy/unknown normalization
+	// Verify obsidian/daylight Theme enum and legacy/unknown normalization
 	themeSpec, ok := Lookup("AppSettings", "theme")
-	if !ok || themeSpec.Type != TypeEnum || themeSpec.Default != models.ThemeJadeIce || len(themeSpec.EnumValues) != 1 {
+	if !ok || themeSpec.Type != TypeEnum || themeSpec.Default != models.ThemeObsidian || len(themeSpec.EnumValues) != 2 {
 		t.Fatalf("unexpected AppSettings.theme schema spec: ok=%v spec=%+v", ok, themeSpec)
 	}
 	validThemes := []struct {
 		raw  string
 		want string
 	}{
-		{"jade_ice", models.ThemeJadeIce},
-		{"  JADE_ICE  ", models.ThemeJadeIce},
-		{"dark", models.ThemeJadeIce},
-		{"  DARK  ", models.ThemeJadeIce},
-		{"minimal_light", models.ThemeJadeIce},
-		{"apple_glass", models.ThemeJadeIce},
-		{"liquid_glass", models.ThemeJadeIce},
-		{"celadon_jade", models.ThemeJadeIce},
-		{"", models.ThemeJadeIce},
-		{"   ", models.ThemeJadeIce},
-		{"neon_cyberpunk", models.ThemeJadeIce},
+		{"obsidian", models.ThemeObsidian},
+		{"  OBSIDIAN  ", models.ThemeObsidian},
+		{"dark", models.ThemeObsidian},
+		{"jade_ice", models.ThemeObsidian},
+		{"daylight", models.ThemeDaylight},
+		{"  DAYLIGHT  ", models.ThemeDaylight},
+		{"light", models.ThemeDaylight},
+		{"minimal_light", models.ThemeObsidian},
+		{"apple_glass", models.ThemeObsidian},
+		{"", models.ThemeObsidian},
+		{"   ", models.ThemeObsidian},
+		{"neon_cyberpunk", models.ThemeObsidian},
 	}
 	for _, tc := range validThemes {
 		got := SanitizeSettings(models.AppSettings{Theme: tc.raw})

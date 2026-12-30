@@ -6,7 +6,7 @@ import { applyDomSkin, normalizeSkinId, readStoredSkinId } from '../../shared/th
 import type { SliceContext } from '../../shared/hooks/sliceContext'
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  theme: 'jade_ice',
+  theme: 'obsidian',
   autocompleteEnabled: true,
   autocompleteFromHistory: true,
   autoOpenSftp: true,

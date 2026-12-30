@@ -115,7 +115,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
                     <Activity className={`w-3 h-3 ${probingLatency ? 'animate-pulse text-emerald-400' : ''}`} />
                     测速
                   </button>
-                  <button onClick={onAddServer} className="inline-flex items-center gap-1 rounded-md bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-medium px-2 py-1 transition shadow-glow">
+                  <button onClick={onAddServer} className="ag-btn-primary text-xs px-2.5 py-1 rounded-md">
                     <Plus className="w-3.5 h-3.5" />添加
                   </button>
                   <button onClick={onToggleCollapse} title="折叠侧边栏" className="p-1 rounded-md text-ag-muted hover:text-ag-text hover:bg-ag-hover/70 transition">
@@ -139,12 +139,12 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(({
               <SidebarServerList totalServers={servers.length} groupedServers={groupedServers} hasSearch={search.trim().length > 0} connectedServerIds={connectedServerIds} latencies={latencies} probingServerIds={probingServerIds} onAddServer={onAddServer} onConnectServer={onConnectServer} onEditServer={onEditServer} onDeleteServer={onDeleteServer} onOpenServerTunnels={onOpenServerTunnels} onProbeSingleServer={onProbeSingleServer} />
             </div>
 
-            <div className="p-2 border-t border-ag-border/80 bg-ag-sidebar/90 grid grid-cols-2 gap-1.5">
-              <button onClick={() => onSelectNav('keys')} className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs transition border truncate ${activeNav === 'keys' ? 'bg-indigo-500/15 border-indigo-500/40 text-indigo-200' : 'bg-ag-panel border-ag-border text-ag-muted hover:text-ag-text hover:bg-ag-elevated'}`}>
+            <div className="p-2 border-t border-ag-border/80 bg-ag-sidebar grid grid-cols-2 gap-1.5">
+              <button onClick={() => onSelectNav('keys')} className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs transition border truncate ${activeNav === 'keys' ? 'bg-ag-accent/15 border-ag-accent/40 text-ag-accent' : 'bg-ag-panel/70 border-ag-border text-ag-muted hover:text-ag-text hover:bg-ag-elevated'}`}>
                 <KeyRound className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">密钥 ({keyCount})</span>
               </button>
-              <button onClick={() => onSelectNav('shortcuts')} className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs transition border truncate ${activeNav === 'shortcuts' ? 'bg-indigo-500/15 border-indigo-500/40 text-indigo-200' : 'bg-ag-panel border-ag-border text-ag-muted hover:text-ag-text hover:bg-ag-elevated'}`}>
+              <button onClick={() => onSelectNav('shortcuts')} className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs transition border truncate ${activeNav === 'shortcuts' ? 'bg-ag-accent/15 border-ag-accent/40 text-ag-accent' : 'bg-ag-panel/70 border-ag-border text-ag-muted hover:text-ag-text hover:bg-ag-elevated'}`}>
                 <Bookmark className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">快捷 ({shortcutCount})</span>
               </button>

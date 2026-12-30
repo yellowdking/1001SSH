@@ -6,8 +6,19 @@ import (
 )
 
 const (
-	ThemeJadeIce = "jade_ice"
+	ThemeObsidian = "obsidian"
+	ThemeDaylight = "daylight"
 )
+
+// NormalizeTheme maps legacy or unknown theme names to the two curated themes.
+func NormalizeTheme(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case ThemeDaylight, "light":
+		return ThemeDaylight
+	default:
+		return ThemeObsidian
+	}
+}
 
 type AppSettings struct {
 	Theme                   string    `json:"theme"`
@@ -49,7 +60,7 @@ func DefaultSettings() AppSettings {
 		fontFamily = "monospace"
 	}
 	return AppSettings{
-		Theme:                   ThemeJadeIce,
+		Theme:                   ThemeObsidian,
 		ScrollbackLines:         5000,
 		AutocompleteEnabled:     true,
 		AutocompleteFromHistory: true,

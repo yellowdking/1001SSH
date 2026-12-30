@@ -28,7 +28,7 @@ export const SessionTabsBar: React.FC<Props> = React.memo(({
   const broadcastActive = broadcastEnabled && connectedCount >= 2
 
   return (
-    <div className="h-10 bg-ag-sidebar border-b border-ag-border flex items-center justify-between px-2 gap-2 shrink-0 select-none relative z-30">
+    <div className="h-10 bg-ag-rail border-b border-ag-border flex items-center justify-between px-2 gap-2 shrink-0 select-none relative z-30">
       <div role="tablist" className="flex items-center gap-1 overflow-x-auto min-w-0 flex-1">
         {sessions.map((sess) => {
           const isSelected = isServersView && activeSessionId === sess.sessionId
@@ -59,12 +59,12 @@ export const SessionTabsBar: React.FC<Props> = React.memo(({
                   onSelectSession(sess.sessionId)
                 }
               }}
-              className={`group flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs cursor-pointer transition border shrink-0 max-w-[220px] focus:outline-none focus-visible:ring-1 focus-visible:ring-indigo-500/60 ${
+              className={`group flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs cursor-pointer transition border shrink-0 max-w-[220px] focus:outline-none focus-visible:ring-1 focus-visible:ring-ag-accent/60 ${
                 isSelected
                   ? isBroadcastTarget
-                    ? 'bg-ag-panel border-amber-500/45 text-ag-text shadow-sm'
-                    : 'bg-ag-panel border-ag-borderStrong text-ag-text shadow-sm'
-                  : 'bg-transparent border-transparent text-ag-muted hover:text-ag-text hover:bg-ag-elevated/60'
+                    ? 'bg-ag-bg border-amber-500/45 border-t-amber-400 text-ag-text shadow-sm'
+                    : 'bg-ag-bg border-ag-borderStrong border-t-ag-accent/80 text-ag-text shadow-sm'
+                  : 'bg-transparent border-transparent text-ag-muted hover:text-ag-text hover:bg-ag-elevated/55'
               }`}
             >
               <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotCls}`} />

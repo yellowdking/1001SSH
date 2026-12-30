@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -461,5 +462,63 @@ func TestSFTPEditorTrailingSpaceAndUTF8Guard(t *testing.T) {
 	// 2. Non-UTF-8 file (e.g. GBK) must be rejected before editing.
 	if _, err := m.SFTPReadTextFile("s1", "/gbk.txt"); err == nil || !strings.Contains(err.Error(), "UTF-8") {
 		t.Fatalf("expected UTF-8 rejection error for GBK file, got %v", err)
+	}
+}
+
+func TestSFTPAutoAlignPermissionsOnUploadAndMkdir(t *testing.T) {
+	fs := &memRWFS{
+		nodes: map[string]*memRWNode{
+			"/":                {name: "/", mode: os.ModeDir | 0o750},
+			"/app":             {name: "app", mode: os.ModeDir | 0o750},
+			"/app/run.sh":      {name: "run.sh", mode: 0o755, data: []byte("#!/bin/sh")},
+			"/app/start.sh":    {name: "start.sh", mode: 0o755, data: []byte("#!/bin/sh")},
+			"/app/notes.txt":   {name: "notes.txt", mode: 0o644, data: []byte("hi")},
+			"/app/sub":         {name: "sub", mode: os.ModeDir | 0o750},
+			"/app/existing.sh": {name: "existing.sh", mode: 0o600, data: []byte("old")},
+		},
+	}
+	cli := newPipeConcurrentSFTPClient(t, fs)
+	m := NewManager(nil, nil)
+	m.sessions["s1"] = &sessionState{sftpClient: cli, stopCh: make(chan struct{}), dirCache: map[string]dirCacheEntry{}}
+
+	// 1. Newly uploaded file aligns to dominant sibling regular-file mode (0755).
+	localNew := filepath.Join(t.TempDir(), "deploy.sh")
+	if err := os.WriteFile(localNew, []byte("#!/bin/sh\necho ok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SFTPUpload("s1", localNew, "/app"); err != nil {
+		t.Fatalf("SFTPUpload failed: %v", err)
+	}
+	fs.mu.Lock()
+	gotNewMode := fs.nodes["/app/deploy.sh"].mode.Perm()
+	fs.mu.Unlock()
+	if gotNewMode != 0o755 {
+		t.Fatalf("expected auto-aligned uploaded mode 0755, got %04o", gotNewMode)
+	}
+
+	// 2. Overwriting an existing file preserves its own permission (0600).
+	localExisting := filepath.Join(t.TempDir(), "existing.sh")
+	if err := os.WriteFile(localExisting, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SFTPUpload("s1", localExisting, "/app"); err != nil {
+		t.Fatalf("SFTPUpload overwrite failed: %v", err)
+	}
+	fs.mu.Lock()
+	gotExistingMode := fs.nodes["/app/existing.sh"].mode.Perm()
+	fs.mu.Unlock()
+	if gotExistingMode != 0o600 {
+		t.Fatalf("expected overwritten file to preserve 0600, got %04o", gotExistingMode)
+	}
+
+	// 3. New directory aligns to sibling dir mode (0750).
+	if err := m.SFTPMkdir("s1", "/app/newdir"); err != nil {
+		t.Fatalf("SFTPMkdir failed: %v", err)
+	}
+	fs.mu.Lock()
+	gotDirMode := fs.nodes["/app/newdir"].mode.Perm()
+	fs.mu.Unlock()
+	if gotDirMode != 0o750 {
+		t.Fatalf("expected auto-aligned mkdir mode 0750, got %04o", gotDirMode)
 	}
 }

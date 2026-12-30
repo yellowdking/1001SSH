@@ -75,6 +75,27 @@ export const SessionWorkspace: React.FC<SessionWorkspaceProps> = React.memo(({
 
   const server = servers.find((srv) => srv.id === session.serverId)
 
+  useEffect(() => {
+    if (!visible || showSftp || !session.sftpReady) return
+    return api.onFileDrop(async (paths) => {
+      if (document.querySelector('[role="dialog"]')) return
+      let dest = session.homeDir || '/'
+      try {
+        const liveCwd = await api.getSessionCwd(session.sessionId)
+        if (liveCwd && liveCwd.trim()) dest = liveCwd.trim()
+      } catch {
+        /**/
+      }
+      try {
+        const count = await api.sftpUploadFiles(session.sessionId, paths, dest)
+        if (count > 0) onToast(`已上传 ${count} 个文件到 ${dest}`)
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err)
+        onToast(msg.includes('传输已取消') ? '已取消传输' : `上传失败: ${msg}`, msg.includes('传输已取消') ? 'info' : 'error')
+      }
+    })
+  }, [visible, showSftp, session.sftpReady, session.sessionId, session.homeDir, onToast])
+
   return (
     <div
       ref={rootRef}
