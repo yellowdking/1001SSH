@@ -29,6 +29,15 @@ export function useSftpDragTransfer({ sessionId, sftpReady, getSelectedForDrag, 
   const [dropTargetDir, setDropTargetDir] = useState<string | null>(null)
   const [dragOutBadge, setDragOutBadge] = useState<DragOutBadgeState | null>(null)
   const dragDepthRef = useRef(0)
+  const suppressClickUntilRef = useRef(0)
+
+  const consumeSuppressedClick = useCallback(() => {
+    if (Date.now() < suppressClickUntilRef.current) {
+      suppressClickUntilRef.current = 0
+      return true
+    }
+    return false
+  }, [])
 
   const clearExternalDrag = useCallback(() => {
     dragDepthRef.current = 0
@@ -134,6 +143,7 @@ export function useSftpDragTransfer({ sessionId, sftpReady, getSelectedForDrag, 
       const items = st.items
       cleanupPointerDrag()
       if (!wasDragging) return
+      suppressClickUntilRef.current = Date.now() + 250
       const outside =
         e.clientX < 0 ||
         e.clientY < 0 ||
@@ -182,5 +192,6 @@ export function useSftpDragTransfer({ sessionId, sftpReady, getSelectedForDrag, 
     handleDragLeave,
     handleDrop,
     onDragOutPointerDown,
+    consumeSuppressedClick,
   }
 }

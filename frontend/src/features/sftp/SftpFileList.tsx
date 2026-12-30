@@ -23,6 +23,7 @@ interface Props {
   onSelectEntry?: (entry: SFTPFileEntry, e: React.MouseEvent) => void
   onContextMenuEntry?: (entry: SFTPFileEntry, e: React.MouseEvent) => void
   onDragOutPointerDown?: (entry: SFTPFileEntry, e: React.PointerEvent) => void
+  consumeSuppressedClick?: () => boolean
 }
 
 function isArchiveFile(name: string): boolean {
@@ -67,6 +68,7 @@ export const SftpFileList: React.FC<Props> = React.memo(({
   onSelectEntry,
   onContextMenuEntry,
   onDragOutPointerDown,
+  consumeSuppressedClick,
 }) => (
   <div className="divide-y divide-ag-border/35">
     {entries.map((entry) => {
@@ -85,6 +87,7 @@ export const SftpFileList: React.FC<Props> = React.memo(({
             if (!isBusy) onDragOutPointerDown?.(entry, e)
           }}
           onClick={(e) => {
+            if (consumeSuppressedClick?.()) return
             if (e.ctrlKey || e.metaKey || e.shiftKey) {
               onSelectEntry?.(entry, e)
               return

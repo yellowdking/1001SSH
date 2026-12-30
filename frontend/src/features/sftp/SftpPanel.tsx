@@ -369,6 +369,7 @@ export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, server
             onSelectEntry={handleSelectEntry}
             onContextMenuEntry={handleContextMenuEntry}
             onDragOutPointerDown={drag.onDragOutPointerDown}
+            consumeSuppressedClick={drag.consumeSuppressedClick}
           />
         )}
       </div>

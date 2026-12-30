@@ -107,9 +107,8 @@
 }
 
 /* Subtle atmospheric depth per theme */
-:root,
-:root[data-theme='obsidian'] body,
-:root[data-theme='obsidian'] #root {
+:root:not([data-theme='daylight']) body,
+:root:not([data-theme='daylight']) #root {
   background-color: #0d1117;
   background-image:
     radial-gradient(ellipse at 18% 0%, rgba(91, 124, 250, 0.08), transparent 48%),
