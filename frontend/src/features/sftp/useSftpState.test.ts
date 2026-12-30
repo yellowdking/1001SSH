@@ -6,6 +6,7 @@ import {
   markRunningTransfersInterrupted,
   normalizeSftpPath,
   pruneTransferMap,
+  resolveFileDropDest,
   shouldIgnoreCwdSync,
   shouldSkipDuplicateSftpList,
 } from './useSftpState'
@@ -136,5 +137,40 @@ describe('SFTPList dedupe & upload refresh coalescing', () => {
       dstSessionId: 'sess-c',
       dstDir: '/srv/cfg',
     })
+  })
+})
+
+describe('resolveFileDropDest', () => {
+  const makeEl = (dir: string | null) =>
+    ({
+      closest: (sel: string) =>
+        sel === '[data-drop-dir]' && dir !== null
+          ? { getAttribute: (name: string) => (name === 'data-drop-dir' ? dir : null) }
+          : null,
+    }) as unknown as Element
+
+  it('prefers DOM-tracked drop target dir over elementFromPoint and currentPath', () => {
+    const elementFromPoint = vi.fn(() => makeEl('/from-point'))
+    expect(resolveFileDropDest('/cur', ' /tracked/dir ', 100, 200, elementFromPoint, 1.5)).toBe('/tracked/dir')
+    expect(elementFromPoint).not.toHaveBeenCalled()
+  })
+
+  it('falls back to elementFromPoint at direct coordinates', () => {
+    const elementFromPoint = vi.fn((px: number, py: number) => (px === 120 && py === 240 ? makeEl('/direct') : null))
+    expect(resolveFileDropDest('/cur', null, 120, 240, elementFromPoint, 1.5)).toBe('/direct')
+    expect(elementFromPoint).toHaveBeenCalledTimes(1)
+  })
+
+  it('retries elementFromPoint with HiDPI scaled coordinates when direct lookup misses', () => {
+    const elementFromPoint = vi.fn((px: number, py: number) => (px === 100 && py === 200 ? makeEl('/hidpi') : null))
+    expect(resolveFileDropDest('/cur', null, 150, 300, elementFromPoint, 1.5)).toBe('/hidpi')
+    expect(elementFromPoint).toHaveBeenNthCalledWith(1, 150, 300)
+    expect(elementFromPoint).toHaveBeenNthCalledWith(2, 100, 200)
+  })
+
+  it('falls back to currentPath when no drop target matches', () => {
+    const elementFromPoint = vi.fn(() => makeEl(null))
+    expect(resolveFileDropDest('/cur', '', 50, 60, elementFromPoint, 2)).toBe('/cur')
+    expect(resolveFileDropDest('/cur', null, undefined, undefined, elementFromPoint, 1)).toBe('/cur')
   })
 })

@@ -122,12 +122,38 @@ export function markRunningTransfersInterrupted(
   return pruneTransferMap(next).next
 }
 
+export function resolveFileDropDest(
+  currentPath: string,
+  trackedDir: string | null | undefined,
+  x?: number,
+  y?: number,
+  elementFromPoint?: (px: number, py: number) => Element | null,
+  devicePixelRatio = 1
+): string {
+  if (trackedDir && trackedDir.trim()) return trackedDir.trim()
+  if (typeof x === 'number' && typeof y === 'number' && elementFromPoint) {
+    const readDir = (px: number, py: number) => {
+      const el = elementFromPoint(px, py) as HTMLElement | null
+      const dir = el?.closest?.('[data-drop-dir]')?.getAttribute('data-drop-dir')
+      return dir && dir.trim() ? dir.trim() : null
+    }
+    const direct = readDir(x, y)
+    if (direct) return direct
+    if (devicePixelRatio > 1) {
+      const scaled = readDir(x / devicePixelRatio, y / devicePixelRatio)
+      if (scaled) return scaled
+    }
+  }
+  return currentPath
+}
+
 export function useSftpState(
   session: SessionInfo,
   active: boolean,
   followTerminal: boolean,
   onToast: (msg: string, type?: 'info' | 'error') => void,
-  onDropSettled?: () => void
+  onDropSettled?: () => void,
+  getDropTargetDir?: () => string | null
 ) {
   const [currentPath, setCurrentPath] = useState(session.homeDir || '/')
   const [pathInput, setPathInput] = useState(session.homeDir || '/')
@@ -397,18 +423,25 @@ export function useSftpState(
 
   const onDropSettledRef = useRef(onDropSettled)
   onDropSettledRef.current = onDropSettled
+  const getDropTargetDirRef = useRef(getDropTargetDir)
+  getDropTargetDirRef.current = getDropTargetDir
 
   useEffect(() => {
     if (!active || !session.sftpReady) return
     return api.onFileDrop(async (paths, x, y) => {
+      const trackedDir = getDropTargetDirRef.current?.() ?? null
       onDropSettledRef.current?.()
       if (document.querySelector('[role="dialog"]')) return
-      let dest = currentPathRef.current
-      if (typeof x === 'number' && typeof y === 'number' && typeof document.elementFromPoint === 'function') {
-        const el = document.elementFromPoint(x, y) as HTMLElement | null
-        const dropDir = el?.closest?.('[data-drop-dir]')?.getAttribute('data-drop-dir')
-        if (dropDir && dropDir.trim()) dest = dropDir.trim()
-      }
+      const dest = resolveFileDropDest(
+        currentPathRef.current,
+        trackedDir,
+        x,
+        y,
+        typeof document.elementFromPoint === 'function'
+          ? (px, py) => document.elementFromPoint(px, py)
+          : undefined,
+        typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1
+      )
       try {
         const count = await api.sftpUploadFiles(session.sessionId, paths, dest)
         if (count > 0) {

@@ -30,6 +30,7 @@ export function useSftpDragTransfer({ sessionId, sftpReady, getSelectedForDrag, 
   const [dragOutBadge, setDragOutBadge] = useState<DragOutBadgeState | null>(null)
   const dragDepthRef = useRef(0)
   const suppressClickUntilRef = useRef(0)
+  const lastDropTargetRef = useRef<{ dir: string; ts: number } | null>(null)
 
   const consumeSuppressedClick = useCallback(() => {
     if (Date.now() < suppressClickUntilRef.current) {
@@ -37,6 +38,15 @@ export function useSftpDragTransfer({ sessionId, sftpReady, getSelectedForDrag, 
       return true
     }
     return false
+  }, [])
+
+  const consumeDropTargetDir = useCallback(() => {
+    const hit = lastDropTargetRef.current
+    lastDropTargetRef.current = null
+    if (hit && Date.now() - hit.ts <= 800) {
+      return hit.dir
+    }
+    return null
   }, [])
 
   const clearExternalDrag = useCallback(() => {
@@ -60,6 +70,7 @@ export function useSftpDragTransfer({ sessionId, sftpReady, getSelectedForDrag, 
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
     const el = e.target as HTMLElement | null
     const dir = el?.closest?.('[data-drop-dir]')?.getAttribute('data-drop-dir') || null
+    lastDropTargetRef.current = dir ? { dir, ts: Date.now() } : null
     setDropTargetDir(dir)
   }, [sftpReady])
 
@@ -67,6 +78,7 @@ export function useSftpDragTransfer({ sessionId, sftpReady, getSelectedForDrag, 
     if (!sftpReady || !isFileDrag(e)) return
     dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
     if (dragDepthRef.current === 0) {
+      lastDropTargetRef.current = null
       setIsExternalDragOver(false)
       setDropTargetDir(null)
     }
@@ -193,5 +205,6 @@ export function useSftpDragTransfer({ sessionId, sftpReady, getSelectedForDrag, 
     handleDrop,
     onDragOutPointerDown,
     consumeSuppressedClick,
+    consumeDropTargetDir,
   }
 }

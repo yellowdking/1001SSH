@@ -42,7 +42,15 @@ interface SftpPanelProps {
 
 export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, servers = [], sessions = [], active, dock = 'right', width, height = 228, followTerminal, onCdInTerminal, onToggleDock, onClose, onToast }) => {
   const clearDragRef = useRef<() => void>(() => {})
-  const sftp = useSftpState(session, active, followTerminal, onToast, () => clearDragRef.current())
+  const consumeDropTargetRef = useRef<() => string | null>(() => null)
+  const sftp = useSftpState(
+    session,
+    active,
+    followTerminal,
+    onToast,
+    () => clearDragRef.current(),
+    () => consumeDropTargetRef.current()
+  )
   const clipboard = useSftpClipboard()
   const currentPathRef = useRef(sftp.currentPath)
   currentPathRef.current = sftp.currentPath
@@ -71,6 +79,7 @@ export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, server
     onToast,
   })
   clearDragRef.current = drag.clearExternalDrag
+  consumeDropTargetRef.current = drag.consumeDropTargetDir
 
   useEffect(() => {
     setSelectedPaths(new Set())
@@ -304,8 +313,8 @@ export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, server
 
   const isBottom = dock === 'bottom'
   const panelStyle: React.CSSProperties = isBottom
-    ? { height: height > 0 ? `min(var(--gssh-sftp-height, ${height}px), 44%)` : 'min(var(--gssh-sftp-height, 228px), 44%)' }
-    : { width: width > 0 ? `min(var(--gssh-sftp-width, ${width}px), 34%)` : 'min(var(--gssh-sftp-width, 268px), 34%)' }
+    ? { height: height > 0 ? `min(var(--gssh-sftp-height, ${height}px), 60%)` : 'min(var(--gssh-sftp-height, 228px), 60%)' }
+    : { width: width > 0 ? `min(var(--gssh-sftp-width, ${width}px), 50%)` : 'min(var(--gssh-sftp-width, 268px), 50%)' }
   const panelClass = isBottom
     ? 'relative shrink-0 bg-ag-sidebar border-t border-ag-border flex flex-col w-full min-h-[140px] select-none'
     : 'relative shrink-0 bg-ag-sidebar border-l border-ag-border flex flex-col h-full min-w-[216px] select-none'
@@ -362,7 +371,7 @@ export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, server
         ) : sftp.error ? (
           <div className="p-4 text-xs text-rose-300 bg-rose-500/10 m-2 rounded-xl border border-rose-500/25">{sftp.error}</div>
         ) : sftp.visibleEntries.length === 0 ? (
-          <div className="py-12 text-center text-xs text-ag-subtle">当前目录为空</div>
+          <div className="h-full min-h-[72px] flex items-center justify-center text-xs text-ag-subtle">当前目录为空</div>
         ) : (
           <SftpFileList
             dock={dock}

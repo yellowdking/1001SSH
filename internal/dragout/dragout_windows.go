@@ -75,25 +75,26 @@ func ResolveDropTargetDir() (string, bool, error) {
 		return "", true, nil
 	}
 
-	cls := windowClassName(hwnd)
 	rootCls := windowClassName(rootHwnd)
-	if isDesktopClass(cls) || isDesktopClass(rootCls) {
-		return fallbackDesktopDir(), false, nil
-	}
-	if rootCls == "CabinetWClass" || rootCls == "ExploreWClass" {
+	switch classifyDropWindow(rootCls, windowClassName(hwnd)) {
+	case "explorer":
 		if dir := resolveExplorerWindowPath(rootHwnd); dir != "" {
 			return dir, false, nil
 		}
+	case "desktop":
+		return fallbackDesktopDir(), false, nil
 	}
 	return fallbackDownloadsDir(), false, nil
 }
 
-func isDesktopClass(cls string) bool {
-	switch cls {
-	case "Progman", "WorkerW", "SysListView32", "SHELLDLL_DefView":
-		return true
+func classifyDropWindow(rootCls, _ string) string {
+	switch rootCls {
+	case "CabinetWClass", "ExploreWClass":
+		return "explorer"
+	case "Progman", "WorkerW":
+		return "desktop"
 	default:
-		return false
+		return "other"
 	}
 }
 

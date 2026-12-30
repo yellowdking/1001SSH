@@ -73,7 +73,7 @@ export const SftpFileList: React.FC<Props> = React.memo(({
   onDragOutPointerDown,
   consumeSuppressedClick,
 }) => (
-  <div className={dock === 'bottom' ? 'grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-1 p-1.5' : 'divide-y divide-ag-border/35'}>
+  <div className={dock === 'bottom' ? 'grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-1 p-1.5' : 'divide-y divide-ag-border/35'}>
     {entries.map((entry) => {
       const archive = !entry.isDir && isArchiveFile(entry.name)
       const editable = !entry.isDir && !archive && isEditableTextFile(entry.name)
@@ -110,7 +110,7 @@ export const SftpFileList: React.FC<Props> = React.memo(({
             else onDownload(entry)
           }}
           title={archive ? '双击解压' : editable ? `双击编辑 · ${isMacPlatform() ? '⌘S' : 'Ctrl+S'} 保存` : entry.isDir ? '单击进入目录' : '双击下载'}
-          className={`group px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs transition cursor-pointer ${
+          className={`group relative px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs transition cursor-pointer ${
             dock === 'bottom' ? 'rounded-lg border' : ''
           } ${
             isDropTarget
@@ -137,44 +137,47 @@ export const SftpFileList: React.FC<Props> = React.memo(({
             </div>
           </div>
 
-          <div data-sftp-actions className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-            <span className="font-mono text-[10px] tabular-nums text-ag-muted bg-ag-input/80 border border-ag-border/60 rounded px-1 py-0.5 min-w-[48px] text-right group-hover:hidden">
-              {entry.isDir ? '目录' : formatBytes(entry.size)}
-            </span>
+          <span className="font-mono text-[10px] tabular-nums text-ag-muted bg-ag-input/80 border border-ag-border/60 rounded px-1 py-0.5 min-w-[48px] text-right shrink-0 transition-opacity group-hover:opacity-0">
+            {entry.isDir ? '目录' : formatBytes(entry.size)}
+          </span>
 
-            <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
-              {!entry.isDir && (
-                <button onClick={() => onEditFile(entry)} disabled={isBusy} title="在线编辑" className={`${actBtn} hover:bg-indigo-500/20 hover:text-indigo-300`}>
-                  <FileEdit className="w-3.5 h-3.5" />
-                </button>
-              )}
-              {entry.isDir ? (
-                <button onClick={() => onDownloadFolder(entry)} disabled={isBusy} title="下载文件夹" className={`${actBtn} hover:bg-sky-500/20 hover:text-sky-300`}>
-                  <FolderDown className="w-3.5 h-3.5" />
-                </button>
-              ) : (
-                <button onClick={() => onDownload(entry)} disabled={isBusy} title="下载到本地" className={`${actBtn} hover:bg-sky-500/20 hover:text-sky-300`}>
-                  <Download className="w-3.5 h-3.5" />
-                </button>
-              )}
-              {onPeerTransfer && (
-                <button onClick={() => onPeerTransfer(entry)} disabled={isBusy} title="跨机传输" className={`${actBtn} hover:bg-cyan-500/20 hover:text-cyan-300`}>
-                  <ArrowRightLeft className="w-3.5 h-3.5" />
-                </button>
-              )}
-              <button onClick={() => onCompress(entry)} disabled={isBusy} title="压缩" className={`${actBtn} hover:bg-amber-500/20 hover:text-amber-300`}>
-                <Archive className="w-3.5 h-3.5" />
+          <div
+            data-sftp-actions
+            onClick={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+            className="hidden group-hover:flex items-center gap-0.5 shrink-0 absolute right-1.5 top-1/2 -translate-y-1/2 bg-ag-panel/95 backdrop-blur-sm border border-ag-border rounded-md px-0.5 py-0.5 shadow-sm z-10"
+          >
+            {!entry.isDir && (
+              <button onClick={() => onEditFile(entry)} disabled={isBusy} title="在线编辑" className={`${actBtn} hover:bg-indigo-500/20 hover:text-indigo-300`}>
+                <FileEdit className="w-3.5 h-3.5" />
               </button>
-              <button onClick={() => onChmod(entry)} disabled={isBusy} title="修改权限" className={`${actBtn} hover:bg-emerald-500/20 hover:text-emerald-300`}>
-                <ShieldCheck className="w-3.5 h-3.5" />
+            )}
+            {entry.isDir ? (
+              <button onClick={() => onDownloadFolder(entry)} disabled={isBusy} title="下载文件夹" className={`${actBtn} hover:bg-sky-500/20 hover:text-sky-300`}>
+                <FolderDown className="w-3.5 h-3.5" />
               </button>
-              <button onClick={() => onRename(entry)} disabled={isBusy} title="重命名" className={`${actBtn} hover:bg-ag-hover hover:text-ag-text`}>
-                <Edit2 className="w-3.5 h-3.5" />
+            ) : (
+              <button onClick={() => onDownload(entry)} disabled={isBusy} title="下载到本地" className={`${actBtn} hover:bg-sky-500/20 hover:text-sky-300`}>
+                <Download className="w-3.5 h-3.5" />
               </button>
-              <button onClick={() => onDelete(entry)} disabled={isBusy} title="删除" className={`${actBtn} hover:bg-rose-500/20 hover:text-rose-400`}>
-                <Trash2 className="w-3.5 h-3.5" />
+            )}
+            {onPeerTransfer && (
+              <button onClick={() => onPeerTransfer(entry)} disabled={isBusy} title="跨机传输" className={`${actBtn} hover:bg-cyan-500/20 hover:text-cyan-300`}>
+                <ArrowRightLeft className="w-3.5 h-3.5" />
               </button>
-            </div>
+            )}
+            <button onClick={() => onCompress(entry)} disabled={isBusy} title="压缩" className={`${actBtn} hover:bg-amber-500/20 hover:text-amber-300`}>
+              <Archive className="w-3.5 h-3.5" />
+            </button>
+            <button onClick={() => onChmod(entry)} disabled={isBusy} title="修改权限" className={`${actBtn} hover:bg-emerald-500/20 hover:text-emerald-300`}>
+              <ShieldCheck className="w-3.5 h-3.5" />
+            </button>
+            <button onClick={() => onRename(entry)} disabled={isBusy} title="重命名" className={`${actBtn} hover:bg-ag-hover hover:text-ag-text`}>
+              <Edit2 className="w-3.5 h-3.5" />
+            </button>
+            <button onClick={() => onDelete(entry)} disabled={isBusy} title="删除" className={`${actBtn} hover:bg-rose-500/20 hover:text-rose-400`}>
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
       )
