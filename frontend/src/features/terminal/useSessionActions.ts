@@ -84,10 +84,13 @@ export function createSessionActions(d: ActionDeps) {
         }
         discardTerminalBuffer(replaceSessionId)
         d.setSessions((prev) => {
-          const idx = prev.findIndex((s) => s.sessionId === replaceSessionId)
-          if (idx < 0) return prev.some((s) => s.sessionId === sess.sessionId) ? prev : [...prev, sess]
-          const next = [...prev]
-          next[idx] = sess
+          const existingNew = prev.find((s) => s.sessionId === sess.sessionId)
+          const merged = existingNew ?? sess
+          const withoutDup = prev.filter((s) => s.sessionId !== sess.sessionId)
+          const idx = withoutDup.findIndex((s) => s.sessionId === replaceSessionId)
+          if (idx < 0) return [...withoutDup, merged]
+          const next = [...withoutDup]
+          next[idx] = merged
           return next
         })
         d.setSftpOpenBySession((prev) => {

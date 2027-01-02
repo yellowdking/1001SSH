@@ -381,4 +381,33 @@ describe('useSessionActions', () => {
     expect(ConnectServer).toHaveBeenCalledTimes(1)
     expect(h.getState().sessions).toHaveLength(1)
   })
+
+  it('deduplicates and keeps live connected status when session:status arrives before reconnect resolves', async () => {
+    let resolveConnect!: (s: SessionInfo) => void
+    const ConnectServer = vi.fn().mockImplementation(
+      () =>
+        new Promise<SessionInfo>((resolve) => {
+          resolveConnect = resolve
+        })
+    )
+    const DisconnectSession = vi.fn().mockResolvedValue(undefined)
+    const h = createHarness({ ConnectServer, DisconnectSession })
+
+    const sOld = { ...makeSession('sess-old', 'srv-1'), status: 'disconnected' as const }
+    const sOther = makeSession('sess-other', 'srv-2')
+    h.setSessions([sOld, sOther])
+    h.setActiveSessionId('sess-old')
+
+    const reconnectPromise = h.actions.handleConnectServer(makeServer('srv-1'), 'sess-old')
+
+    // Simulate fast LAN connect: session:status already inserted sess-new as connected before RPC returns
+    h.setSessions((prev) => [...prev, { ...makeSession('sess-new', 'srv-1'), status: 'connected' }])
+    resolveConnect({ ...makeSession('sess-new', 'srv-1'), status: 'connecting' })
+    await reconnectPromise
+
+    const sessions = h.getState().sessions
+    expect(sessions.map((s) => s.sessionId)).toEqual(['sess-new', 'sess-other'])
+    expect(sessions[0].status).toBe('connected')
+    expect(h.getState().activeSessionId).toBe('sess-new')
+  })
 })
