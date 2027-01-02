@@ -124,7 +124,8 @@ swapon --show 2>/dev/null || free -h`,
 		Timeout: healthL2ActionTimeout,
 		Script: `set -e
 if command -v apt-get >/dev/null 2>&1; then
-  PKGS=$(apt-get -s -o Debug::NoLocking=true upgrade 2>/dev/null | awk '/^Inst / && tolower($0) ~ /security/ && $2 !~ /^(linux-image|linux-headers|linux-generic|linux-virtual|linux-kbuild)/ {print $2}' | tr '\n' ' ')
+  DEBIAN_FRONTEND=noninteractive apt-get update -qq
+  PKGS=$(apt-get -s -o Debug::NoLocking=true upgrade 2>/dev/null | awk '/^Inst / && tolower($0) ~ /security/ && $2 !~ /^(linux-image|linux-headers|linux-generic|linux-virtual|linux-kbuild|linux-compiler|linux-support|linux-signed|linux-libc-dev)/ {print $2}' | tr '\n' ' ')
   if [ -z "$(echo "$PKGS" | tr -d ' ')" ]; then
     echo "当前无待安装的非内核安全更新"
     exit 0
@@ -135,7 +136,7 @@ elif command -v dnf >/dev/null 2>&1; then
 elif command -v yum >/dev/null 2>&1; then
   yum -y update --security --exclude='kernel*'
 elif command -v apk >/dev/null 2>&1; then
-  apk upgrade
+  apk update -q && apk upgrade
 else
   echo "当前发行版不支持自动安装安全更新" >&2
   exit 1
@@ -148,7 +149,8 @@ fi`,
 		Timeout: healthL2ActionTimeout,
 		Script: `set -e
 if command -v apt-get >/dev/null 2>&1; then
-  PKGS=$(apt-get -s -o Debug::NoLocking=true --with-new-pkgs upgrade 2>/dev/null | awk '/^Inst / && $2 ~ /^(linux-image|linux-headers|linux-generic|linux-virtual)/ {print $2}' | tr '\n' ' ')
+  DEBIAN_FRONTEND=noninteractive apt-get update -qq
+  PKGS=$(apt-get -s -o Debug::NoLocking=true --with-new-pkgs upgrade 2>/dev/null | awk '/^Inst / && $2 ~ /^(linux-image|linux-headers|linux-generic|linux-virtual|linux-kbuild|linux-compiler|linux-support|linux-signed|linux-libc-dev)/ {print $2}' | tr '\n' ' ')
   if [ -z "$(echo "$PKGS" | tr -d ' ')" ]; then
     echo "当前无待安装的内核更新"
     exit 0
@@ -159,7 +161,7 @@ elif command -v dnf >/dev/null 2>&1; then
 elif command -v yum >/dev/null 2>&1; then
   yum -y update 'kernel*'
 elif command -v apk >/dev/null 2>&1; then
-  apk upgrade linux-lts linux-virt 2>/dev/null || apk upgrade
+  apk update -q && (apk upgrade linux-lts linux-virt 2>/dev/null || apk upgrade)
 else
   echo "当前发行版不支持自动更新内核" >&2
   exit 1
@@ -172,13 +174,14 @@ fi`,
 		Timeout: healthL2ActionTimeout,
 		Script: `set -e
 if command -v apt-get >/dev/null 2>&1; then
+  DEBIAN_FRONTEND=noninteractive apt-get update -qq
   DEBIAN_FRONTEND=noninteractive apt-get -y --with-new-pkgs -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" upgrade
 elif command -v dnf >/dev/null 2>&1; then
   dnf -y upgrade
 elif command -v yum >/dev/null 2>&1; then
   yum -y update
 elif command -v apk >/dev/null 2>&1; then
-  apk upgrade
+  apk update -q && apk upgrade
 else
   echo "当前发行版不支持自动升级软件包" >&2
   exit 1

@@ -30,7 +30,7 @@ const (
 
 var (
 	sizeTokenRe      = regexp.MustCompile(`(?i)([0-9]+(?:\.[0-9]+)?)\s*(kib|mib|gib|tib|kb|mb|gb|tb|b|k|m|g|t)\b`)
-	kernelPkgRe      = regexp.MustCompile(`(?i)^(linux-image|linux-generic|linux-virtual|linux-lts|linux-virt|linux-zen|linux-hardened|kernel(-core|-modules|-default|-lts)?$)`)
+	kernelPkgRe      = regexp.MustCompile(`(?i)^(linux-image|linux-headers|linux-generic|linux-virtual|linux-kbuild|linux-compiler|linux-support|linux-signed|linux-lts|linux-virt|linux-zen|linux-hardened|kernel(-core|-modules|-default|-lts)?$)`)
 	highImpactPkgRe  = regexp.MustCompile(`(?i)^(linux-image|linux-generic|linux-virtual|linux-lts|linux-virt|kernel|docker|containerd|runc|nginx|caddy|apache2|httpd|mysql|mariadb|postgresql|redis|openssh|systemd|libc6|glibc)`)
 	aptInstLineRe    = regexp.MustCompile(`^Inst\s+(\S+)\s+(.*)$`)
 	updateNotifierRe = regexp.MustCompile(`(?i)(\d+)\s+.*(?:can be upgraded|updates? can be applied|packages? can be updated)`)
@@ -89,7 +89,7 @@ func buildHealthProbeCommand(deep bool) string {
 	b.WriteString("  HAS_LISTS=$(ls /var/lib/apt/lists/*_Packages* /var/lib/apt/lists/*_InRelease* 2>/dev/null | head -n 1)\n")
 	b.WriteString("  echo \"IDX_TS=$IDX_TS\"\n")
 	b.WriteString("  if [ -z \"$HAS_LISTS\" ]; then echo \"NO_INDEX=1\"; else\n")
-	b.WriteString("    apt-get -s -o Debug::NoLocking=true --with-new-pkgs upgrade 2>/dev/null | awk \"/^Inst /{t++; is_k=(\\$2 ~ /^(linux-image|linux-headers|linux-generic|linux-virtual)/); if(is_k && k==\\\"\\\") k=\\$2; if(!is_k && tolower(\\$0) ~ /security/) s++} END{printf \\\"APT_TOT=%d\\\\nAPT_SEC=%d\\\\nKERN_PKG=%s\\\\n\\\",t+0,s+0,k}\"\n")
+	b.WriteString("    apt-get -s -o Debug::NoLocking=true --with-new-pkgs upgrade 2>/dev/null | awk \"/^Inst /{t++; is_k=(\\$2 ~ /^(linux-image|linux-headers|linux-generic|linux-virtual|linux-kbuild|linux-compiler|linux-support|linux-signed)/); if(\\$2 ~ /^(linux-image|linux-generic|linux-virtual)/ && k==\\\"\\\") k=\\$2; if(!is_k && tolower(\\$0) ~ /security/) s++} END{printf \\\"APT_TOT=%d\\\\nAPT_SEC=%d\\\\nKERN_PKG=%s\\\\n\\\",t+0,s+0,k}\"\n")
 	b.WriteString("  fi\n")
 	b.WriteString("elif command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1; then\n")
 	b.WriteString("  PM_BIN=dnf; command -v dnf >/dev/null 2>&1 || PM_BIN=yum\n")
