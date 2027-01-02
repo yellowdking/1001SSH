@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -14,7 +15,7 @@ import (
 
 const (
 	healthL1ActionTimeout = 60 * time.Second
-	healthL2ActionTimeout = 5 * time.Minute
+	healthL2ActionTimeout = 10 * time.Minute
 	maxHealthOutputBytes  = 16 * 1024
 )
 
@@ -148,6 +149,15 @@ fi`,
 		Tier:    models.HealthRiskL2,
 		Timeout: healthL2ActionTimeout,
 		Script: `set -e
+BOOT_MNT=$(df -Pk /boot 2>/dev/null | awk 'NR==2{print $6}')
+ROOT_MNT=$(df -Pk / 2>/dev/null | awk 'NR==2{print $6}')
+if [ -n "$BOOT_MNT" ] && [ "$BOOT_MNT" != "$ROOT_MNT" ]; then
+  BOOT_AVAIL_KB=$(df -Pk /boot 2>/dev/null | awk 'NR==2{print $4}')
+  if [ "${BOOT_AVAIL_KB:-0}" -lt 153600 ]; then
+    echo "/boot 分区剩余空间不足 150MB，已取消内核更新" >&2
+    exit 1
+  fi
+fi
 if command -v apt-get >/dev/null 2>&1; then
   DEBIAN_FRONTEND=noninteractive apt-get update -qq
   PKGS=$(apt-get -s -o Debug::NoLocking=true --with-new-pkgs upgrade 2>/dev/null | awk '/^Inst / && $2 ~ /^(linux-image|linux-headers|linux-generic|linux-virtual|linux-kbuild|linux-compiler|linux-support|linux-signed|linux-libc-dev)/ {print $2}' | tr '\n' ' ')
@@ -286,14 +296,23 @@ func (m *Manager) OpsHealthOptimize(
 				})
 				break
 			}
-			cmd := buildPrivExecCmd(sp.Script)
+			execScript := sp.Script
+			if sp.Tier == models.HealthRiskL2 {
+				execScript = wrapDetachedPkgUpgrade(execScript)
+			}
+			cmd := buildPrivExecCmd(execScript)
 			out, runErr = runSSHExec(execCtx, cli, cmd, sp.Timeout, true)
 			cancel()
 		}
 
 		trimmedOut := strings.TrimSpace(tailUTF8Safe(string(out), maxHealthOutputBytes))
 		if runErr != nil {
-			errText := formatExecError(sp.Title+"失败", out, runErr, 260).Error()
+			var errText string
+			if sp.Tier == models.HealthRiskL2 && isDetachedUpgradeInterrupt(runErr) {
+				errText = "连接中断或等待超时，更新已在服务器后台继续执行，稍后刷新自检确认"
+			} else {
+				errText = formatExecError(sp.Title+"失败", out, runErr, 260).Error()
+			}
 			results = append(results, models.HealthActionResult{
 				ActionID:   sp.ID,
 				Title:      sp.Title,
@@ -448,4 +467,51 @@ func validateHealthActionBatch(actionIDs []string) ([]healthActionSpec, error) {
 		return nil, errors.New("系统更新或高风险操作需单独确认执行，不可与其他项合并批量执行")
 	}
 	return specs, nil
+}
+
+func wrapDetachedPkgUpgrade(innerScript string) string {
+	return `PIDF=/tmp/1001ssh-pkg-upgrade.pid
+LOGF=/tmp/1001ssh-pkg-upgrade.log
+RCF=/tmp/1001ssh-pkg-upgrade.rc
+SCRF=/tmp/1001ssh-pkg-upgrade.sh
+if [ -f "$PIDF" ]; then
+  OLD_PID=$(cat "$PIDF" 2>/dev/null || true)
+  if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null; then
+    echo "系统更新正在后台进行中，请稍后刷新自检查看结果" >&2
+    exit 1
+  fi
+fi
+rm -f "$RCF" "$LOGF"
+cat <<'__GSSH_UPG_EOF__' >"$SCRF"
+` + strings.TrimSpace(innerScript) + `
+__GSSH_UPG_EOF__
+chmod 700 "$SCRF"
+RUNNER='trap "" HUP PIPE; printf "%s\n" "$$" >"$4"; sh "$1" >"$2" 2>&1; RC=$?; printf "%s\n" "$RC" >"$3"; rm -f "$1" "$4"'
+if command -v nohup >/dev/null 2>&1; then
+  nohup sh -c "$RUNNER" _ "$SCRF" "$LOGF" "$RCF" "$PIDF" </dev/null >/dev/null 2>&1 &
+else
+  sh -c "$RUNNER" _ "$SCRF" "$LOGF" "$RCF" "$PIDF" </dev/null >/dev/null 2>&1 &
+fi
+UPG_PID=$!
+wait "$UPG_PID" 2>/dev/null || true
+[ -f "$LOGF" ] && tail -n 120 "$LOGF"
+RC=$(cat "$RCF" 2>/dev/null || echo 1)
+rm -f "$PIDF"
+exit "$RC"`
+}
+
+func isDetachedUpgradeInterrupt(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.Is(err, io.EOF) {
+		return true
+	}
+	low := strings.ToLower(err.Error())
+	for _, token := range []string{"deadline exceeded", "closed", "broken pipe", "connection reset", "eof"} {
+		if strings.Contains(low, token) {
+			return true
+		}
+	}
+	return false
 }

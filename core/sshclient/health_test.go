@@ -1,6 +1,10 @@
 package sshclient
 
 import (
+	"context"
+	"errors"
+	"io"
+	"strings"
 	"testing"
 
 	"github.com/yellowdking/1001SSH/core/models"
@@ -194,5 +198,40 @@ func TestBuildIssueLogCommand(t *testing.T) {
 	}
 	if _, err := buildIssueLogCommand("unknown_item", ""); err == nil {
 		t.Fatal("expected error for unknown item")
+	}
+}
+
+func TestWrapDetachedPkgUpgradeAndBootGuard(t *testing.T) {
+	wrapped := wrapDetachedPkgUpgrade("echo hello")
+	for _, must := range []string{
+		"1001ssh-pkg-upgrade.pid",
+		"1001ssh-pkg-upgrade.log",
+		"1001ssh-pkg-upgrade.rc",
+		`trap "" HUP PIPE`,
+		"nohup sh -c",
+		`wait "$UPG_PID"`,
+		"echo hello",
+	} {
+		if !strings.Contains(wrapped, must) {
+			t.Fatalf("expected wrapped upgrade script to contain %q", must)
+		}
+	}
+
+	kernSpec := healthActionCatalog["upgrade_kernel"]
+	if !strings.Contains(kernSpec.Script, "153600") || !strings.Contains(kernSpec.Script, "/boot") {
+		t.Fatal("expected upgrade_kernel to include /boot free-space guard")
+	}
+
+	if !isDetachedUpgradeInterrupt(context.DeadlineExceeded) {
+		t.Fatal("expected DeadlineExceeded to be detected as detached interrupt")
+	}
+	if !isDetachedUpgradeInterrupt(io.EOF) {
+		t.Fatal("expected io.EOF to be detected as detached interrupt")
+	}
+	if !isDetachedUpgradeInterrupt(errors.New("write tcp: broken pipe")) {
+		t.Fatal("expected broken pipe to be detected as detached interrupt")
+	}
+	if isDetachedUpgradeInterrupt(errors.New("exit status 100")) {
+		t.Fatal("normal package manager exit error should not be misclassified as connection interrupt")
 	}
 }
