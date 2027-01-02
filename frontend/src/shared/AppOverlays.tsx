@@ -150,11 +150,11 @@ export const AppOverlays: React.FC<Props> = ({
         <div
           role="status"
           aria-live="polite"
-          className={`fixed bottom-5 right-5 z-[100] max-w-lg px-4 py-2.5 rounded-xl text-xs font-medium shadow-ag border backdrop-blur-md flex items-center gap-2 ${
+          className={`fixed bottom-5 right-5 z-[100] max-w-lg px-4 py-2.5 rounded-xl text-xs font-medium shadow-ag border flex items-center gap-2 ${
             toast.type === 'error'
-              ? 'bg-rose-950/90 border-rose-500/40 text-rose-200'
+              ? 'bg-rose-950/95 border-rose-500/40 text-rose-200'
               : toast.type === 'warning'
-                ? 'bg-amber-950/90 border-amber-500/45 text-amber-200'
+                ? 'bg-amber-950/95 border-amber-500/45 text-amber-200'
                 : 'bg-ag-elevated/95 border-indigo-500/40 text-ag-text'
           }`}
         >

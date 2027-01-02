@@ -407,7 +407,7 @@ export const SftpPanel: React.FC<SftpPanelProps> = React.memo(({ session, server
       </div>
 
       {drag.isExternalDragOver && (
-        <div className="pointer-events-none absolute inset-2 z-40 rounded-xl border-2 border-dashed border-ag-accent bg-ag-bg/75 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 text-ag-text">
+        <div className="pointer-events-none absolute inset-2 z-40 rounded-xl border-2 border-dashed border-ag-accent bg-ag-bg/85 flex flex-col items-center justify-center gap-2 text-ag-text">
           <Upload className="w-6 h-6 text-ag-accent" />
           <span className="text-xs font-medium px-3 text-center truncate max-w-full">
             松开上传到 {drag.dropTargetDir || sftp.currentPath}

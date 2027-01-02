@@ -145,7 +145,7 @@ export const SftpFileList: React.FC<Props> = React.memo(({
             data-sftp-actions
             onClick={(e) => e.stopPropagation()}
             onDoubleClick={(e) => e.stopPropagation()}
-            className="hidden group-hover:flex items-center gap-0.5 shrink-0 absolute right-1.5 top-1/2 -translate-y-1/2 bg-ag-panel/95 backdrop-blur-sm border border-ag-border rounded-md px-0.5 py-0.5 shadow-sm z-10"
+            className="hidden group-hover:flex items-center gap-0.5 shrink-0 absolute right-1.5 top-1/2 -translate-y-1/2 bg-ag-panel border border-ag-border rounded-md px-0.5 py-0.5 shadow-sm z-10"
           >
             {!entry.isDir && (
               <button onClick={() => onEditFile(entry)} disabled={isBusy} title="在线编辑" className={`${actBtn} hover:bg-indigo-500/20 hover:text-indigo-300`}>

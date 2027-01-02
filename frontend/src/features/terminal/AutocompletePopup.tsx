@@ -112,7 +112,7 @@ export const AutocompletePopup: React.FC<Props> = ({
     const pct = Math.max(0, Math.min(100, composeProgress.percent || 0))
     const isErr = composeProgress.stage === 'error' || Boolean(composeProgress.error)
     return (
-      <div className="pointer-events-auto absolute top-2 right-3 z-30 max-w-[min(420px,calc(100%-1.5rem))] rounded-xl bg-ag-panel/95 backdrop-blur-md border border-cyan-500/35 shadow-ag px-3 py-2 select-none">
+      <div className="pointer-events-auto absolute top-2 right-3 z-30 max-w-[min(420px,calc(100%-1.5rem))] rounded-xl bg-ag-panel border border-cyan-500/35 shadow-ag px-3 py-2 select-none">
         <div className="flex items-center justify-between gap-3 text-xs">
           <span className="flex items-center gap-1.5 text-ag-text font-medium truncate">
             {!composeProgress.done && <Loader2 className="w-3.5 h-3.5 text-cyan-400 animate-spin shrink-0" />}
@@ -142,7 +142,7 @@ export const AutocompletePopup: React.FC<Props> = ({
     const ghost = computeGhostCompletionPreview(inputLine, chosen)
 
     return (
-      <div className="pointer-events-auto absolute top-2 right-3 z-30 w-[min(372px,calc(100%-1.5rem))] max-w-[calc(100%-1.5rem)] max-h-[calc(100%-1rem)] flex flex-col rounded-xl bg-ag-panel/95 backdrop-blur-md border border-indigo-500/35 shadow-ag overflow-hidden select-none">
+      <div className="pointer-events-auto absolute top-2 right-3 z-30 w-[min(372px,calc(100%-1.5rem))] max-w-[calc(100%-1.5rem)] max-h-[calc(100%-1rem)] flex flex-col rounded-xl bg-ag-panel border border-indigo-500/35 shadow-ag overflow-hidden select-none">
         <div className="shrink-0 px-2.5 py-1 bg-ag-sidebar/95 border-b border-ag-border/80 flex items-center justify-between gap-2 text-[10px] text-ag-muted">
           <span className="flex items-center gap-1 text-indigo-300 font-medium shrink-0">
             <Sparkles className="w-3 h-3 shrink-0" />
@@ -221,7 +221,7 @@ export const AutocompletePopup: React.FC<Props> = ({
     return (
       <div
         data-testid="compose-update-bar"
-        className="pointer-events-auto absolute top-2 right-3 z-30 max-w-[calc(100%-1.5rem)] rounded-xl bg-ag-panel/95 backdrop-blur-md border border-cyan-500/40 shadow-ag px-3 py-1.5 flex items-center gap-2.5 text-xs select-none"
+        className="pointer-events-auto absolute top-2 right-3 z-30 max-w-[calc(100%-1.5rem)] rounded-xl bg-ag-panel border border-cyan-500/40 shadow-ag px-3 py-1.5 flex items-center gap-2.5 text-xs select-none"
       >
         <span className="text-cyan-300 font-medium shrink-0">检测到新版本</span>
         <span className="text-ag-subtle">·</span>
@@ -269,7 +269,7 @@ export const AutocompletePopup: React.FC<Props> = ({
     return (
       <div
         data-testid="setip-sync-bar"
-        className="pointer-events-auto absolute top-2 right-3 z-30 max-w-[calc(100%-1.5rem)] rounded-xl bg-ag-panel/95 backdrop-blur-md border border-amber-500/35 shadow-ag px-3 py-1.5 flex items-center gap-2.5 text-xs select-none"
+        className="pointer-events-auto absolute top-2 right-3 z-30 max-w-[calc(100%-1.5rem)] rounded-xl bg-ag-panel border border-amber-500/35 shadow-ag px-3 py-1.5 flex items-center gap-2.5 text-xs select-none"
       >
         <Shield className="w-3.5 h-3.5 text-amber-300 shrink-0" />
         <span className="text-amber-200 font-medium shrink-0">{formatSetipSyncPromptLabel(setipPrompt)}</span>

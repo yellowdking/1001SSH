@@ -31,7 +31,7 @@ export function DockerUpdatePopup({
     return (
       <div
         data-testid="docker-update-popup"
-        className={`pointer-events-auto absolute ${posClass} z-30 rounded-xl bg-ag-panel/95 backdrop-blur-md border border-emerald-500/35 shadow-ag px-3 py-1.5 flex items-center gap-2 text-xs select-none`}
+        className={`pointer-events-auto absolute ${posClass} z-30 rounded-xl bg-ag-panel border border-emerald-500/35 shadow-ag px-3 py-1.5 flex items-center gap-2 text-xs select-none`}
       >
         <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
         <span className="text-ag-text font-medium">全部镜像已是最新</span>
@@ -67,7 +67,7 @@ export function DockerUpdatePopup({
   return (
     <div
       data-testid="docker-update-popup"
-      className={`pointer-events-auto absolute ${posClass} z-30 w-[370px] max-w-[calc(100%-1.5rem)] rounded-xl bg-ag-panel/95 backdrop-blur-md border border-amber-500/40 shadow-ag p-2.5 space-y-2 text-xs select-none`}
+      className={`pointer-events-auto absolute ${posClass} z-30 w-[370px] max-w-[calc(100%-1.5rem)] rounded-xl bg-ag-panel border border-amber-500/40 shadow-ag p-2.5 space-y-2 text-xs select-none`}
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">

@@ -29,7 +29,7 @@
   --ag-btn-hover-to: #5776f7;
   --ag-scrollbar: rgba(141, 154, 176, 0.24);
   --ag-scrollbar-hover: rgba(141, 154, 176, 0.44);
-  --ag-backdrop: rgba(4, 7, 12, 0.68);
+  --ag-backdrop: rgba(4, 7, 12, 0.72);
   color-scheme: dark;
 }
 
@@ -59,7 +59,7 @@
   --ag-btn-hover-to: #3b63f6;
   --ag-scrollbar: rgba(71, 85, 105, 0.24);
   --ag-scrollbar-hover: rgba(71, 85, 105, 0.44);
-  --ag-backdrop: rgba(15, 23, 42, 0.36);
+  --ag-backdrop: rgba(15, 23, 42, 0.42);
   color-scheme: light;
 }
 

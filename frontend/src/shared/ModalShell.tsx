@@ -138,7 +138,7 @@ export const ModalShell: React.FC<ModalShellProps> = ({
       role="dialog"
       aria-modal="true"
       tabIndex={-1}
-      className={`fixed inset-0 ${zIndexClass} ${backdropClassName} backdrop-blur-sm flex items-center justify-center p-4 focus:outline-none`}
+      className={`fixed inset-0 ${zIndexClass} ${backdropClassName} flex items-center justify-center p-4 focus:outline-none`}
       onMouseDown={
         closeOnBackdrop
           ? (e) => {
