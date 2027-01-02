@@ -126,6 +126,9 @@ export const AppOverlays: React.FC<Props> = ({
             open
             session={opsSession}
             initialTab={opsInitialTab}
+            servers={data.servers}
+            sshKeys={data.sshKeys}
+            onKeyDeployed={onKeyDeployed}
             onClose={onCloseOps}
             onToast={onToast}
           />

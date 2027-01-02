@@ -116,6 +116,8 @@ type Manager struct {
 	osCacheMu          sync.Mutex
 	osCacheLoaded      bool
 	osCache            map[string]osCacheEntry
+	healthCacheMu      sync.Mutex
+	healthCache        map[string]healthCacheEntry
 	allowLoopbackTest  bool
 	suspended          atomic.Bool
 	resumeSeq          atomic.Uint64
@@ -130,6 +132,7 @@ func NewManager(store *vault.Store, events EventSink) *Manager {
 		tunnels:        make(map[string]*activeTunnel),
 		tunnelStarts:   make(map[string]*tunnelStartFlight),
 		remoteProxies:  make(map[string]*activeRemoteProxy),
+		healthCache:    make(map[string]healthCacheEntry),
 	}
 }
 

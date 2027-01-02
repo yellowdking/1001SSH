@@ -173,7 +173,11 @@ func (s *Store) loadRawLocked(raw []byte) error {
 	}
 	defer clear(plain)
 
-	var loaded models.VaultData
+	loaded := models.VaultData{
+		Settings: models.AppSettings{
+			AutoHealthCheck: true,
+		},
+	}
 	if err := json.Unmarshal(plain, &loaded); err != nil {
 		return fmt.Errorf("decode vault json: %w", err)
 	}

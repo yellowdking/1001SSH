@@ -363,4 +363,22 @@ describe('useSessionActions', () => {
     expect(h.getState().activeSessionId).toBe('sess-new')
     expect(DisconnectSession).toHaveBeenCalledWith('sess-old')
   })
+
+  it('ignores rapid accidental double-clicks on the same server within debounce window', async () => {
+    const ConnectServer = vi
+      .fn()
+      .mockResolvedValueOnce(makeSession('sess-1', 'srv-dup'))
+      .mockResolvedValueOnce(makeSession('sess-2', 'srv-dup'))
+    const h = createHarness({ ConnectServer })
+    const srv = makeServer('srv-dup')
+
+    await Promise.all([
+      h.actions.handleConnectServer(srv),
+      h.actions.handleConnectServer(srv),
+    ])
+    await h.actions.handleConnectServer(srv)
+
+    expect(ConnectServer).toHaveBeenCalledTimes(1)
+    expect(h.getState().sessions).toHaveLength(1)
+  })
 })

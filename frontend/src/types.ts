@@ -137,6 +137,7 @@ export interface AppSettings {
   maxHistoryEntries: number
   recordCommands: boolean
   monitorBarEnabled: boolean
+  autoHealthCheck?: boolean
   sftpFollowTerminal: boolean
   pasteGuardEnabled: boolean
   keywordHighlightEnabled: boolean
@@ -716,4 +717,101 @@ export interface ComposeUpdateProgressEvent {
   done: boolean
   error?: string
   warning?: string
+}
+
+export type HealthSeverity = 'ok' | 'info' | 'warn' | 'critical'
+export type HealthRiskTier = 'L1' | 'L2' | 'L3'
+
+export interface HealthCheckItem {
+  id: string
+  category: 'system' | 'updates' | 'cleanup' | 'tuning' | 'security' | string
+  title: string
+  statusText: string
+  severity: HealthSeverity
+  actionable: boolean
+  actionId?: string
+  actionLabel?: string
+  riskTier?: HealthRiskTier
+  defaultChecked?: boolean
+  reclaimBytes?: number
+  commandPreview?: string
+  detail?: string
+}
+
+export interface ServerHealthReport {
+  sessionId: string
+  serverId: string
+  supported: boolean
+  osName: string
+  osFamily: string
+  kernel: string
+  arch: string
+  virt: string
+  isContainer: boolean
+  isRoot: boolean
+  hasSudoNoPass: boolean
+  hasSystemd: boolean
+  memTotalMb: number
+  swapTotalMb: number
+  pkgIndexStale: boolean
+  pkgIndexAgeDays: number
+  securityUpdates: number
+  totalUpdates: number
+  hasKernelUpdate?: boolean
+  kernelUpdatePkg?: string
+  hasAuthorizedKeys?: boolean
+  rebootRequired: boolean
+  issueCount: number
+  actionableCount: number
+  hasCritical: boolean
+  deepScanned: boolean
+  checkedAt: string
+  durationMs: number
+  items: HealthCheckItem[]
+}
+
+export interface HealthUpdatePreviewItem {
+  name: string
+  security: boolean
+  kernel?: boolean
+  highImpact: boolean
+  detail?: string
+}
+
+export interface HealthUpdatePreview {
+  osFamily: string
+  securityOnly: boolean
+  totalCount: number
+  securityCount: number
+  hasKernelUpdate?: boolean
+  kernelPackages?: string[]
+  highImpactNames?: string[]
+  packages: HealthUpdatePreviewItem[]
+  commandPreview: string
+}
+
+export interface HealthActionProgressEvent {
+  sessionId: string
+  actionId: string
+  title: string
+  status: 'running' | 'done' | 'error' | string
+  message?: string
+  output?: string
+  error?: string
+  done: boolean
+}
+
+export interface HealthActionResult {
+  actionId: string
+  title: string
+  ok: boolean
+  durationMs: number
+  output?: string
+  error?: string
+}
+
+export interface HealthOptimizeResult {
+  sessionId: string
+  results: HealthActionResult[]
+  report: ServerHealthReport
 }

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Activity, Cpu, HardDrive, MemoryStick, Network, Wifi } from 'lucide-react'
-import type { HostMetrics } from '../../types'
+import type { HostMetrics, ServerHealthReport } from '../../types'
 import { api } from '../../wailsApi'
 
 interface Props {
@@ -8,7 +8,44 @@ interface Props {
   status: string
   active: boolean
   enabled: boolean
+  healthReport?: ServerHealthReport | null
   onOpenOps?: () => void
+  onOpenHealthOps?: () => void
+}
+
+function formatHealthPill(rep: ServerHealthReport | null | undefined): { label: string; tone: string } | null {
+  if (!rep || !rep.supported) return null
+  if (rep.hasCritical) {
+    return {
+      label: `异常 ${rep.issueCount}`,
+      tone: 'bg-rose-500/15 text-rose-300 border-rose-500/35 hover:bg-rose-500/25',
+    }
+  }
+  if (rep.securityUpdates > 0) {
+    return {
+      label: `安全更新 ${rep.securityUpdates}`,
+      tone: 'bg-amber-500/15 text-amber-300 border-amber-500/35 hover:bg-amber-500/25',
+    }
+  }
+  if (rep.issueCount > 0) {
+    return {
+      label: `待处理 ${rep.issueCount}`,
+      tone: 'bg-amber-500/15 text-amber-300 border-amber-500/35 hover:bg-amber-500/25',
+    }
+  }
+  if (rep.totalUpdates > 0) {
+    return {
+      label: `可更新 ${rep.totalUpdates}`,
+      tone: 'bg-ag-elevated text-ag-muted border-ag-border hover:text-ag-text',
+    }
+  }
+  if (rep.actionableCount > 0) {
+    return {
+      label: `可优化 ${rep.actionableCount}`,
+      tone: 'bg-ag-elevated text-ag-muted border-ag-border hover:text-ag-text',
+    }
+  }
+  return null
 }
 
 function pctTone(pct: number): string {
@@ -33,7 +70,7 @@ function fmtMem(mb: number): string {
   return `${mb}M`
 }
 
-export const MonitorBar: React.FC<Props> = React.memo(({ sessionId, status, active, enabled, onOpenOps }) => {
+export const MonitorBar: React.FC<Props> = React.memo(({ sessionId, status, active, enabled, healthReport, onOpenOps, onOpenHealthOps }) => {
   const [m, setM] = useState<HostMetrics | null>(null)
   const unsupportedSessionRef = useRef<string | null>(null)
 
@@ -189,11 +226,29 @@ export const MonitorBar: React.FC<Props> = React.memo(({ sessionId, status, acti
           )}
         </div>
       )}
-      {onOpenOps && (
-        <span className="text-[10px] font-sans px-1.5 py-0.5 rounded bg-ag-elevated text-ag-muted border border-ag-border shrink-0">
-          运维
-        </span>
-      )}
+      <div className="flex items-center gap-1.5 shrink-0">
+        {(() => {
+          const pill = formatHealthPill(healthReport)
+          if (!pill) return null
+          return (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                ;(onOpenHealthOps || onOpenOps)?.()
+              }}
+              className={`text-[10px] font-sans px-1.5 py-0.5 rounded border transition shrink-0 ${pill.tone}`}
+            >
+              {pill.label}
+            </button>
+          )
+        })()}
+        {onOpenOps && (
+          <span className="text-[10px] font-sans px-1.5 py-0.5 rounded bg-ag-elevated text-ag-muted border border-ag-border shrink-0">
+            运维
+          </span>
+        )}
+      </div>
     </div>
   )
 })

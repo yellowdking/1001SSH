@@ -9,12 +9,14 @@ interface Props {
   open: boolean
   sshKey: SSHKeyMeta | null
   servers: ServerView[]
+  initialServerIds?: string[]
+  zIndexClass?: string
   onClose: () => void
   onDeployed: () => void
   onToast: (msg: string, type?: 'info' | 'error') => void
 }
 
-export const KeyDeployModal: React.FC<Props> = ({ open, sshKey, servers, onClose, onDeployed, onToast }) => {
+export const KeyDeployModal: React.FC<Props> = ({ open, sshKey, servers, initialServerIds, zIndexClass = 'z-50', onClose, onDeployed, onToast }) => {
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [clearOldKeys, setClearOldKeys] = useState(false)
   const [changePort, setChangePort] = useState(false)
@@ -24,6 +26,10 @@ export const KeyDeployModal: React.FC<Props> = ({ open, sshKey, servers, onClose
   const mountedRef = useRef(true)
   const deployingRef = useRef(false)
   const reqGenRef = useRef(0)
+  const serversRef = useRef(servers)
+  serversRef.current = servers
+  const initialServerIdsRef = useRef(initialServerIds)
+  initialServerIdsRef.current = initialServerIds
 
   useEffect(() => {
     mountedRef.current = true
@@ -39,7 +45,11 @@ export const KeyDeployModal: React.FC<Props> = ({ open, sshKey, servers, onClose
       reqGenRef.current++
       deployingRef.current = false
       setDeploying(false)
-      setSelectedIds([])
+      const curServers = serversRef.current
+      const validInitial = (initialServerIdsRef.current || []).filter((id) =>
+        curServers.some((s) => s.id === id)
+      )
+      setSelectedIds(validInitial)
       setClearOldKeys(false)
       setChangePort(false)
       setPortInput('')
@@ -97,7 +107,7 @@ export const KeyDeployModal: React.FC<Props> = ({ open, sshKey, servers, onClose
   }
 
   return (
-    <ModalShell open={open} onClose={handleClose}>
+    <ModalShell open={open} onClose={handleClose} zIndexClass={zIndexClass}>
       <div className="w-full max-w-lg rounded-2xl bg-ag-panel border border-ag-borderStrong shadow-ag overflow-hidden flex flex-col max-h-[85vh]">
         <div className="px-5 py-4 border-b border-ag-border flex items-center justify-between bg-ag-sidebar">
           <div className="flex items-center gap-2.5 min-w-0">

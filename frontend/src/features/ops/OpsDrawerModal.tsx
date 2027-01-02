@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Activity, AlertTriangle, Copy, Download, FileText, Loader2, Play, RefreshCw, RotateCw, Search, Square, X } from 'lucide-react'
-import type { ComposeUpdateProgressEvent, ListeningPortItem, ProcessItem, SessionInfo } from '../../types'
+import type { ComposeUpdateProgressEvent, ListeningPortItem, ProcessItem, ServerView, SessionInfo, SSHKeyMeta } from '../../types'
 import { api } from '../../wailsApi'
 import { ModalShell } from '../../shared/ModalShell'
 import { useActionDialogs } from '../../shared/hooks/useActionDialogs'
 import { SetipPanel } from './SetipPanel'
 import { ProxyAccelPanel } from './ProxyAccelPanel'
+import { OpsHealthPanel } from './OpsHealthPanel'
 import { formatDockerImageName, formatDockerVersionDiff } from './dockerFormat'
 import { formatPortProcess, isContainerRunning, useOpsSlice, type OpsTab } from './useOpsSlice'
 
@@ -13,11 +14,14 @@ interface Props {
   open: boolean
   session: SessionInfo | null
   initialTab?: OpsTab
+  servers?: ServerView[]
+  sshKeys?: SSHKeyMeta[]
+  onKeyDeployed?: () => void
   onClose: () => void
   onToast: (msg: string, type?: 'info' | 'warning' | 'error') => void
 }
 
-export const OpsDrawerModal: React.FC<Props> = ({ open, session, initialTab = 'ports', onClose, onToast }) => {
+export const OpsDrawerModal: React.FC<Props> = ({ open, session, initialTab = 'health', servers = [], sshKeys = [], onKeyDeployed, onClose, onToast }) => {
   const {
     tab,
     setTab,
@@ -127,6 +131,7 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, initialTab = 'p
   }, [dockerUpdates])
 
   const tabs: { id: OpsTab; label: string; count?: number }[] = [
+    { id: 'health', label: '自检' },
     { id: 'ports', label: '端口', count: snapshot.ports.length },
     { id: 'processes', label: '进程', count: snapshot.processes.length },
     { id: 'containers', label: '容器', count: snapshot.containers.length },
@@ -150,7 +155,7 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, initialTab = 'p
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              {tab !== 'setip' && tab !== 'proxy' && (
+              {tab !== 'health' && tab !== 'setip' && tab !== 'proxy' && (
                 <div className="relative w-32">
                   <Search className="w-3.5 h-3.5 text-ag-subtle absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
@@ -199,6 +204,17 @@ export const OpsDrawerModal: React.FC<Props> = ({ open, session, initialTab = 'p
           </div>
 
           <div className="flex-1 overflow-y-auto overflow-x-hidden p-4">
+            {tab === 'health' && session && (
+              <OpsHealthPanel
+                sessionId={session.sessionId}
+                serverId={session.serverId}
+                servers={servers}
+                sshKeys={sshKeys}
+                onKeyDeployed={onKeyDeployed}
+                onToast={onToast}
+                onOpenContainers={() => setTab('containers')}
+              />
+            )}
             {tab === 'ports' && (
               filteredPorts.length === 0 ? (
                 <div className="py-12 text-center text-xs text-ag-subtle">暂无数据</div>

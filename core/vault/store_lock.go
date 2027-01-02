@@ -148,7 +148,11 @@ func (s *Store) decryptAndDecodeWithKey(raw []byte, password string) (models.Vau
 	}
 	defer clear(plain)
 
-	var loaded models.VaultData
+	loaded := models.VaultData{
+		Settings: models.AppSettings{
+			AutoHealthCheck: true,
+		},
+	}
 	if err := json.Unmarshal(plain, &loaded); err != nil {
 		clear(pwKey)
 		clear(pwSalt)

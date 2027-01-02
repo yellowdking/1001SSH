@@ -1,8 +1,8 @@
 import type {
   AppSettings, BatchExecRequest, BatchExecResult, BuiltinTemplate, CommandRecord, CommandShortcut,
-  CompletionItem, ComposeUpdatePrompt, DiagnosticSummary, DockerAction, DockerUpdateSummary, HostMetrics, KeyDeployResult,
+  CompletionItem, ComposeUpdatePrompt, DiagnosticSummary, DockerAction, DockerUpdateSummary, HealthOptimizeResult, HealthUpdatePreview, HostMetrics, KeyDeployResult,
   OpsSection, OpsSnapshot, PresetLoadResult, ProxyConfig, ProxyDownloadRequest, ProxyDownloadResult,
-  ProxyTestResult, RemoteProxyStatus, ServerLatencyResult,
+  ProxyTestResult, RemoteProxyStatus, ServerHealthReport, ServerLatencyResult,
   ServerSaveRequest, ServerView, SessionInfo, SetipComboPreset, SetipInspectResult,
   SetipListCacheStatus, SetipServerConfig,
   SSHCacheClearResult, SSHCacheInfo, SSHKeyMeta,
@@ -109,6 +109,14 @@ export const api = {
     callGo<void>('OpsDockerAction', sessionId, containerId, action),
   opsDockerLogs: (sessionId: string, containerId: string, tail = 120) =>
     callGo<string>('OpsDockerLogs', sessionId, containerId, tail),
+  opsHealthCheck: (sessionId: string, deep = true, refreshIndex = false) =>
+    callGo<ServerHealthReport>('OpsHealthCheck', sessionId, deep, refreshIndex),
+  opsHealthPreviewUpdates: (sessionId: string, securityOnly = false) =>
+    callGo<HealthUpdatePreview>('OpsHealthPreviewUpdates', sessionId, securityOnly),
+  opsHealthInspectIssueLogs: (sessionId: string, itemId: string, detail = '') =>
+    callGo<string>('OpsHealthInspectIssueLogs', sessionId, itemId, detail),
+  opsHealthOptimize: (sessionId: string, actionIds: string[]) =>
+    callGo<HealthOptimizeResult>('OpsHealthOptimize', sessionId, actionIds),
   batchExecServers: (req: BatchExecRequest) =>
     callGo<BatchExecResult[]>('BatchExecServers', req),
   broadcastTerminalInput: (sessionIds: string[], data: string) =>

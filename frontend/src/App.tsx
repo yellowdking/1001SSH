@@ -31,7 +31,7 @@ export default function App() {
   const [tunM, setTunM] = useState(false)
   const [tunSrvId, setTunSrvId] = useState<string | undefined>(undefined)
   const [opsSid, setOpsSid] = useState<string | null>(null)
-  const [opsInitialTab, setOpsInitialTab] = useState<OpsTab>('ports')
+  const [opsInitialTab, setOpsInitialTab] = useState<OpsTab>('health')
   const { syncOpen: syncM, openSync: handleOpenSync, closeSync: handleCloseSync } = useSyncSlice()
   const [toast, setToast] = useState<{ text: string; type: 'info' | 'warning' | 'error' } | null>(null)
 

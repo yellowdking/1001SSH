@@ -28,7 +28,7 @@ import (
 
 const (
 	iosMemoryLimitBytes = 256 << 20 // 256 MiB
-	defaultAppVersion   = "2.10.0"
+	defaultAppVersion   = "2.11.0"
 	composeCheckTTL     = 3 * time.Minute
 )
 
@@ -524,6 +524,26 @@ func (e *Engine) onSessionConnectedHook(sessionID, serverID string) {
 	if err != nil {
 		return
 	}
+	go func() {
+		if !store.GetSettings().AutoHealthCheck {
+			return
+		}
+		select {
+		case <-bgCtx.Done():
+			return
+		case <-time.After(1500 * time.Millisecond):
+		}
+		if store.IsLocked() {
+			return
+		}
+		hCtx, cancel := context.WithTimeout(bgCtx, 10*time.Second)
+		defer cancel()
+		rep, hErr := sshMgr.OpsHealthCheckCached(hCtx, sessionID, serverID, 10*time.Minute)
+		if hErr == nil && hCtx.Err() == nil && !store.IsLocked() && rep.Supported {
+			e.events.push("ops:health-report", rep)
+		}
+	}()
+
 	go func() {
 		checkCtx, cancel := context.WithTimeout(bgCtx, 45*time.Second)
 		defer cancel()

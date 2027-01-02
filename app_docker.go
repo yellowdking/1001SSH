@@ -90,6 +90,32 @@ func (a *App) onSessionConnectedHook(sessionID, serverID string) {
 		return
 	}
 	go func() {
+		if !store.GetSettings().AutoHealthCheck {
+			return
+		}
+		select {
+		case <-bgCtx.Done():
+			return
+		case <-time.After(1500 * time.Millisecond):
+		}
+		a.mu.RLock()
+		closing := a.closing
+		a.mu.RUnlock()
+		if closing || store.IsLocked() {
+			return
+		}
+		hCtx, cancel := context.WithTimeout(bgCtx, 10*time.Second)
+		defer cancel()
+		rep, hErr := sshMgr.OpsHealthCheckCached(hCtx, sessionID, serverID, 10*time.Minute)
+		a.mu.RLock()
+		closing = a.closing
+		a.mu.RUnlock()
+		if hErr == nil && hCtx.Err() == nil && !closing && !store.IsLocked() && rep.Supported {
+			a.emitEvent("ops:health-report", rep)
+		}
+	}()
+
+	go func() {
 		checkCtx, cancel := context.WithTimeout(bgCtx, 45*time.Second)
 		defer cancel()
 		summary, sErr := dockerproxy.CheckServerDockerUpdates(

@@ -30,6 +30,7 @@ interface TerminalPaneProps {
   onReconnect: (serverId: string, replaceSessionId?: string) => void
   onOpenTunnels?: (serverId: string) => void
   onOpenOps?: () => void
+  onOpenHealthOps?: () => void
   onOpenDockerOps?: () => void
   onOpenSetip?: () => void
   onToast?: (msg: string, type?: 'info' | 'warning' | 'error') => void
@@ -44,7 +45,7 @@ interface PendingPaste {
 
 export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
   session, tmuxAutoAttach = false, active, settings, showSftp, rightDrawer, broadcastCount = 0, runningTunnelCount = 0,
-  onToggleSftp, onToggleRightDrawer, onToggleAutocomplete, onReconnect, onOpenTunnels, onOpenOps, onOpenDockerOps, onOpenSetip, onToast, getBroadcastSessionIds, onRegisterTerminal,
+  onToggleSftp, onToggleRightDrawer, onToggleAutocomplete, onReconnect, onOpenTunnels, onOpenOps, onOpenHealthOps, onOpenDockerOps, onOpenSetip, onToast, getBroadcastSessionIds, onRegisterTerminal,
 }) => {
   const inputLineRef = useRef('')
   const focusTermRef = useRef<() => void>(() => {})
@@ -308,7 +309,15 @@ export const TerminalPane: React.FC<TerminalPaneProps> = React.memo(({
           onDismiss={prompts.dismissDockerUpdate}
         />
       </div>
-      <MonitorBar sessionId={session.sessionId} status={session.status} active={active} enabled={settings.monitorBarEnabled} onOpenOps={onOpenOps} />
+      <MonitorBar
+        sessionId={session.sessionId}
+        status={session.status}
+        active={active}
+        enabled={settings.monitorBarEnabled}
+        healthReport={prompts.healthReport}
+        onOpenOps={onOpenOps}
+        onOpenHealthOps={onOpenHealthOps}
+      />
       {pendingPaste && (
         <Suspense fallback={null}>
           <PasteGuardModal

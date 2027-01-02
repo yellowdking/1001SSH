@@ -44,11 +44,22 @@ export function createSessionActions(d: ActionDeps) {
   const getSettings = () => (d.settingsRef ? d.settingsRef.current : d.settings)
 
   const reconnectingIds = new Set<string>()
+  const connectingServerIds = new Set<string>()
+  const lastConnectAtByServer = new Map<string, number>()
+  const CONNECT_DEBOUNCE_MS = 600
 
   const handleConnectServer = async (srv: ServerView, replaceSessionId?: string) => {
     if (replaceSessionId) {
       if (reconnectingIds.has(replaceSessionId)) return
       reconnectingIds.add(replaceSessionId)
+    } else {
+      const now = Date.now()
+      const last = lastConnectAtByServer.get(srv.id) || 0
+      if (connectingServerIds.has(srv.id) || now - last < CONNECT_DEBOUNCE_MS) {
+        return
+      }
+      connectingServerIds.add(srv.id)
+      lastConnectAtByServer.set(srv.id, now)
     }
     try {
       d.setActiveNav('servers')
@@ -100,6 +111,7 @@ export function createSessionActions(d: ActionDeps) {
       d.showToast(`发起连接失败: ${errMsg(err)}`, 'error')
     } finally {
       if (replaceSessionId) reconnectingIds.delete(replaceSessionId)
+      else connectingServerIds.delete(srv.id)
     }
   }
 

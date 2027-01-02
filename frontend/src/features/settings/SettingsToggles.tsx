@@ -81,6 +81,7 @@ export const SettingsToggles: React.FC<Props> = ({ draft, patch }) => {
         </div>
         <div className="rounded-xl bg-ag-input border border-ag-border divide-y divide-ag-border/70">
           <ToggleRow label="底部状态监控栏" checked={draft.monitorBarEnabled} onChange={(v) => patch({ monitorBarEnabled: v })} />
+          <ToggleRow label="连接后自动自检" checked={draft.autoHealthCheck ?? true} onChange={(v) => patch({ autoHealthCheck: v })} />
           <ToggleRow label="连接后自动展开 SFTP" checked={draft.autoOpenSftp} onChange={(v) => patch({ autoOpenSftp: v })} />
           <ToggleRow label="SFTP 跟随终端目录" checked={draft.sftpFollowTerminal} onChange={(v) => patch({ sftpFollowTerminal: v })} />
           <ToggleRow label="记录执行命令历史" checked={draft.recordCommands} onChange={(v) => patch({ recordCommands: v })} />

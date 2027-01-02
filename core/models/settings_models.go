@@ -31,6 +31,7 @@ type AppSettings struct {
 	MaxHistoryEntries       int       `json:"maxHistoryEntries"`
 	RecordCommands          bool      `json:"recordCommands"`
 	MonitorBarEnabled       bool      `json:"monitorBarEnabled"`
+	AutoHealthCheck         bool      `json:"autoHealthCheck"`
 	SFTPFollowTerminal      bool      `json:"sftpFollowTerminal"`
 	PasteGuardEnabled       bool      `json:"pasteGuardEnabled"`
 	KeywordHighlightEnabled bool      `json:"keywordHighlightEnabled"`
@@ -71,6 +72,7 @@ func DefaultSettings() AppSettings {
 		MaxHistoryEntries:       2000,
 		RecordCommands:          true,
 		MonitorBarEnabled:       true,
+		AutoHealthCheck:         true,
 		SFTPFollowTerminal:      true,
 		PasteGuardEnabled:       true,
 		KeywordHighlightEnabled: true,

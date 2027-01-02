@@ -3,6 +3,7 @@ import type {
   ComposeUpdateProgressEvent,
   ComposeUpdatePrompt,
   DockerUpdateSummary,
+  ServerHealthReport,
   SetipSyncPromptEvent,
 } from '../../types'
 import { api } from '../../wailsApi'
@@ -214,16 +215,23 @@ export function useSessionPrompts({
 
   const [dockerUpdate, setDockerUpdate] = useState<DockerUpdateSummary | null>(null)
   const [dockerUpdatingImage, setDockerUpdatingImage] = useState('')
+  const [healthReport, setHealthReport] = useState<ServerHealthReport | null>(null)
   const dockerDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
     setDockerUpdate(null)
     setDockerUpdatingImage('')
+    setHealthReport(null)
     if (dockerDismissTimerRef.current) {
       clearTimeout(dockerDismissTimerRef.current)
       dockerDismissTimerRef.current = null
     }
     if (!sessionId) return
+
+    const unsubHealth = api.onEvent<ServerHealthReport>('ops:health-report', (ev) => {
+      if (!ev || ev.sessionId !== sessionId || !ev.supported) return
+      setHealthReport(ev)
+    })
 
     const unsubDocker = api.onEvent<DockerUpdateSummary>('docker:update-summary', (ev) => {
       if (!ev || ev.sessionId !== sessionId) return
@@ -244,6 +252,7 @@ export function useSessionPrompts({
     })
 
     return () => {
+      unsubHealth()
       unsubDocker()
       if (dockerDismissTimerRef.current) {
         clearTimeout(dockerDismissTimerRef.current)
@@ -388,6 +397,7 @@ export function useSessionPrompts({
     setipSyncing,
     dockerUpdate,
     dockerUpdatingImage,
+    healthReport,
     dismissComposePrompt,
     runComposeUpdate,
     dismissSetipPrompt,
