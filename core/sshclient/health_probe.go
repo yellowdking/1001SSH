@@ -13,8 +13,8 @@ import (
 )
 
 const (
-	healthFastProbeTimeout  = 6 * time.Second
-	healthDeepProbeTimeout  = 15 * time.Second
+	healthFastProbeTimeout  = 8 * time.Second
+	healthDeepProbeTimeout  = 25 * time.Second
 	healthRefreshIdxTimeout = 45 * time.Second
 	healthPreviewTimeout    = 20 * time.Second
 
@@ -26,6 +26,7 @@ const (
 	healthMarkSSH    = "---GSSH_H_SSH---"
 	healthMarkDocker = "---GSSH_H_DOCKER---"
 	healthMarkSpace  = "---GSSH_H_SPACE---"
+	healthMarkEnd    = "---GSSH_H_END---"
 )
 
 var (
@@ -40,6 +41,7 @@ var (
 func buildHealthProbeCommand(deep bool) string {
 	var b strings.Builder
 	b.WriteString("LC_ALL=C sh -c '\n")
+	b.WriteString("_t() { _s=\"$1\"; shift; if command -v timeout >/dev/null 2>&1; then timeout \"$_s\" \"$@\"; else \"$@\"; fi; }\n")
 	b.WriteString("echo \"" + healthMarkMeta + "\"\n")
 	b.WriteString("OS_UNAME=$(uname -s 2>/dev/null || echo unknown)\n")
 	b.WriteString("echo \"UNAME=$OS_UNAME\"\n")
@@ -89,7 +91,7 @@ func buildHealthProbeCommand(deep bool) string {
 	b.WriteString("  HAS_LISTS=$(ls /var/lib/apt/lists/*_Packages* /var/lib/apt/lists/*_InRelease* 2>/dev/null | head -n 1)\n")
 	b.WriteString("  echo \"IDX_TS=$IDX_TS\"\n")
 	b.WriteString("  if [ -z \"$HAS_LISTS\" ]; then echo \"NO_INDEX=1\"; else\n")
-	b.WriteString("    apt-get -s -o Debug::NoLocking=true --with-new-pkgs upgrade 2>/dev/null | awk \"/^Inst /{t++; is_k=(\\$2 ~ /^(linux-image|linux-headers|linux-generic|linux-virtual|linux-kbuild|linux-compiler|linux-support|linux-signed)/); if(\\$2 ~ /^(linux-image|linux-generic|linux-virtual)/ && k==\\\"\\\") k=\\$2; if(!is_k && tolower(\\$0) ~ /security/) s++} END{printf \\\"APT_TOT=%d\\\\nAPT_SEC=%d\\\\nKERN_PKG=%s\\\\n\\\",t+0,s+0,k}\"\n")
+	b.WriteString("    _t 5 apt-get -s -o Debug::NoLocking=true --with-new-pkgs upgrade 2>/dev/null | awk \"/^Inst /{t++; is_k=(\\$2 ~ /^(linux-image|linux-headers|linux-generic|linux-virtual|linux-kbuild|linux-compiler|linux-support|linux-signed)/); if(\\$2 ~ /^(linux-image|linux-generic|linux-virtual)/ && k==\\\"\\\") k=\\$2; if(!is_k && tolower(\\$0) ~ /security/) s++} END{printf \\\"APT_TOT=%d\\\\nAPT_SEC=%d\\\\nKERN_PKG=%s\\\\n\\\",t+0,s+0,k}\"\n")
 	b.WriteString("  fi\n")
 	b.WriteString("elif command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1; then\n")
 	b.WriteString("  PM_BIN=dnf; command -v dnf >/dev/null 2>&1 || PM_BIN=yum\n")
@@ -98,16 +100,16 @@ func buildHealthProbeCommand(deep bool) string {
 	b.WriteString("  if [ \"${MA_KB:-0}\" -ge 524288 ] && [ -d /var/cache/$PM_BIN ]; then\n")
 	b.WriteString("    IDX_TS=$(stat -c %Y /var/cache/$PM_BIN 2>/dev/null || echo 0)\n")
 	b.WriteString("    echo \"IDX_TS=$IDX_TS\"\n")
-	b.WriteString("    $PM_BIN -C -q check-update 2>/dev/null | awk \"NF>=3 && \\$1 !~ /^(Last|Obsoleting|Security)/{c++; if(\\$1 ~ /^kernel(-core|-modules)?\\./ && k==\\\"\\\") k=\\$1} END{printf \\\"RHEL_TOT=%d\\\\nKERN_PKG=%s\\\\n\\\",c+0,k}\"\n")
+	b.WriteString("    _t 5 $PM_BIN -C -q check-update 2>/dev/null | awk \"NF>=3 && \\$1 !~ /^(Last|Obsoleting|Security)/{c++; if(\\$1 ~ /^kernel(-core|-modules)?\\./ && k==\\\"\\\") k=\\$1} END{printf \\\"RHEL_TOT=%d\\\\nKERN_PKG=%s\\\\n\\\",c+0,k}\"\n")
 	b.WriteString("  else echo \"LOW_MEM_OR_NOCACHE=1\"; fi\n")
 	b.WriteString("elif command -v apk >/dev/null 2>&1; then\n")
 	b.WriteString("  echo \"PM=apk\"\n")
-	b.WriteString("  apk version -l \"<\" 2>/dev/null | awk \"NR>1{c++; if(\\$1 ~ /^linux-(lts|virt)/ && k==\\\"\\\") k=\\$1} END{printf \\\"APK_TOT=%d\\\\nKERN_PKG=%s\\\\n\\\",c+0,k}\"\n")
+	b.WriteString("  _t 4 apk version -l \"<\" 2>/dev/null | awk \"NR>1{c++; if(\\$1 ~ /^linux-(lts|virt)/ && k==\\\"\\\") k=\\$1} END{printf \\\"APK_TOT=%d\\\\nKERN_PKG=%s\\\\n\\\",c+0,k}\"\n")
 	b.WriteString("elif command -v pacman >/dev/null 2>&1; then\n")
 	b.WriteString("  echo \"PM=pacman\"\n")
 	b.WriteString("  IDX_TS=$(stat -c %Y /var/lib/pacman/sync 2>/dev/null || echo 0)\n")
 	b.WriteString("  echo \"IDX_TS=$IDX_TS\"\n")
-	b.WriteString("  pacman -Qu 2>/dev/null | awk \"{c++; if(\\$1 ~ /^linux(-lts|-zen|-hardened)?$/ && k==\\\"\\\") k=\\$1} END{printf \\\"PAC_TOT=%d\\\\nKERN_PKG=%s\\\\n\\\",c+0,k}\"\n")
+	b.WriteString("  _t 4 pacman -Qu 2>/dev/null | awk \"{c++; if(\\$1 ~ /^linux(-lts|-zen|-hardened)?$/ && k==\\\"\\\") k=\\$1} END{printf \\\"PAC_TOT=%d\\\\nKERN_PKG=%s\\\\n\\\",c+0,k}\"\n")
 	b.WriteString("else echo \"PM=other\"; fi\n")
 
 	b.WriteString("echo \"" + healthMarkSSH + "\"\n")
@@ -121,25 +123,26 @@ func buildHealthProbeCommand(deep bool) string {
 	b.WriteString("echo \"" + healthMarkDocker + "\"\n")
 	b.WriteString("DK_CMD=\"\"\n")
 	b.WriteString("if command -v docker >/dev/null 2>&1; then\n")
-	b.WriteString("  if docker info >/dev/null 2>&1; then DK_CMD=\"docker\"; elif [ \"$SUDO_NP\" -eq 1 ] && sudo -n docker info >/dev/null 2>&1; then DK_CMD=\"sudo -n docker\"; fi\n")
+	b.WriteString("  if _t 3 docker info >/dev/null 2>&1; then DK_CMD=\"docker\"; elif [ \"$SUDO_NP\" -eq 1 ] && _t 3 sudo -n docker info >/dev/null 2>&1; then DK_CMD=\"sudo -n docker\"; fi\n")
 	b.WriteString("fi\n")
 	b.WriteString("if [ -n \"$DK_CMD\" ]; then\n")
 	b.WriteString("  echo \"DOCKER_OK=1\"\n")
-	b.WriteString("  $DK_CMD ps -a --format \"{{.Names}}|{{.State}}|{{.Status}}\" 2>/dev/null | awk -F\"|\" \"\\$2==\\\"restarting\\\" || (\\$2==\\\"exited\\\" && \\$3 !~ /Exited \\\\(0\\\\)/){print}\" | head -n 10 || true\n")
+	b.WriteString("  _t 4 $DK_CMD ps -a --format \"{{.Names}}|{{.State}}|{{.Status}}\" 2>/dev/null | awk -F\"|\" \"\\$2==\\\"restarting\\\" || (\\$2==\\\"exited\\\" && \\$3 !~ /Exited \\\\(0\\\\)/){print}\" | head -n 10 || true\n")
 	b.WriteString("else echo \"DOCKER_OK=0\"; fi\n")
 
 	if deep {
 		b.WriteString("echo \"" + healthMarkSpace + "\"\n")
-		b.WriteString("if command -v journalctl >/dev/null 2>&1; then echo \"JOURNAL=$(journalctl --disk-usage 2>/dev/null | tr \"\\n\" \" \")\"; fi\n")
-		b.WriteString("if [ -d /var/cache/apt/archives ]; then echo \"PKG_CACHE_KB=$(du -sk /var/cache/apt/archives 2>/dev/null | awk \"{print \\$1}\")\"; ")
-		b.WriteString("elif [ -d /var/cache/dnf ]; then echo \"PKG_CACHE_KB=$(du -sk /var/cache/dnf 2>/dev/null | awk \"{print \\$1}\")\"; ")
-		b.WriteString("elif [ -d /var/cache/apk ]; then echo \"PKG_CACHE_KB=$(du -sk /var/cache/apk 2>/dev/null | awk \"{print \\$1}\")\"; fi\n")
+		b.WriteString("if command -v journalctl >/dev/null 2>&1; then echo \"JOURNAL=$(_t 4 journalctl --disk-usage 2>/dev/null | tr \"\\n\" \" \")\"; fi\n")
+		b.WriteString("if [ -d /var/cache/apt/archives ]; then echo \"PKG_CACHE_KB=$(_t 4 du -sk /var/cache/apt/archives 2>/dev/null | awk \"{print \\$1}\")\"; ")
+		b.WriteString("elif [ -d /var/cache/dnf ]; then echo \"PKG_CACHE_KB=$(_t 4 du -sk /var/cache/dnf 2>/dev/null | awk \"{print \\$1}\")\"; ")
+		b.WriteString("elif [ -d /var/cache/apk ]; then echo \"PKG_CACHE_KB=$(_t 4 du -sk /var/cache/apk 2>/dev/null | awk \"{print \\$1}\")\"; fi\n")
 		b.WriteString("if [ -n \"$DK_CMD\" ]; then\n")
-		b.WriteString("  $DK_CMD system df --format \"DKDF={{.Type}}|{{.Reclaimable}}\" 2>/dev/null || true\n")
-		b.WriteString("  D_DANG=$($DK_CMD images -f dangling=true -q 2>/dev/null | wc -l | tr -d \" \")\n")
+		b.WriteString("  _t 5 $DK_CMD system df --format \"DKDF={{.Type}}|{{.Reclaimable}}\" 2>/dev/null || true\n")
+		b.WriteString("  D_DANG=$(_t 4 $DK_CMD images -f dangling=true -q 2>/dev/null | wc -l | tr -d \" \")\n")
 		b.WriteString("  echo \"DK_DANGLING_CNT=${D_DANG:-0}\"\n")
 		b.WriteString("fi\n")
 	}
+	b.WriteString("echo \"" + healthMarkEnd + "\"\n")
 	b.WriteString("'")
 	return b.String()
 }
@@ -206,11 +209,15 @@ func (m *Manager) OpsHealthCheck(ctx context.Context, sessionID string, opts mod
 
 	cmd := buildHealthProbeCommand(opts.Deep)
 	out, runErr := runSSHExec(execCtx, cli, cmd, timeout, true)
-	if runErr != nil && len(out) == 0 {
+	rawOut := string(out)
+	if runErr != nil && (len(out) == 0 || !strings.Contains(rawOut, healthMarkEnd)) {
+		if runErr == context.DeadlineExceeded || execCtx.Err() == context.DeadlineExceeded {
+			return models.ServerHealthReport{}, codedErr(diag.ErrSSHOps, diagDomainOps, "health.timeout", start, fmt.Errorf("自检超时，服务器可能正在启动或当前连接已中断"))
+		}
 		return models.ServerHealthReport{}, codedErr(diag.ErrSSHOps, diagDomainOps, "health.exec", start, runErr)
 	}
 
-	report := parseHealthProbeOutput(string(out), sid, srvID, opts.Deep)
+	report := parseHealthProbeOutput(rawOut, sid, srvID, opts.Deep)
 	report.DurationMs = time.Since(start).Milliseconds()
 	report.CheckedAt = time.Now().UTC().Format(time.RFC3339)
 	m.cacheHealthReport(srvID, report)
@@ -264,7 +271,7 @@ func splitHealthSections(raw string) parsedHealthSections {
 		trim := strings.TrimSpace(line)
 		switch trim {
 		case healthMarkMeta, healthMarkDisk, healthMarkInode, healthMarkUnits,
-			healthMarkPkg, healthMarkSSH, healthMarkDocker, healthMarkSpace:
+			healthMarkPkg, healthMarkSSH, healthMarkDocker, healthMarkSpace, healthMarkEnd:
 			cur = trim
 			continue
 		}

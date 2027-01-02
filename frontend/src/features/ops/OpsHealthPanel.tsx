@@ -65,6 +65,7 @@ export const OpsHealthPanel: React.FC<Props> = ({
 }) => {
   const { confirm, dialogNode } = useActionDialogs()
   const [report, setReport] = useState<ServerHealthReport | null>(null)
+  const [loadError, setLoadError] = useState('')
   const [loading, setLoading] = useState(false)
   const [refreshingIndex, setRefreshingIndex] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
@@ -117,6 +118,7 @@ export const OpsHealthPanel: React.FC<Props> = ({
       if (!sessionId) return
       if (refreshIndex) setRefreshingIndex(true)
       else setLoading(true)
+      setLoadError('')
       try {
         const rep = await api.opsHealthCheck(sessionId, true, refreshIndex)
         if (!mountedRef.current) return
@@ -126,7 +128,11 @@ export const OpsHealthPanel: React.FC<Props> = ({
         applyDefaultSelections(rep)
         if (refreshIndex) onToast('软件源索引已刷新')
       } catch (err) {
-        if (mountedRef.current) onToast(errMsg(err), 'error')
+        if (mountedRef.current) {
+          const msg = errMsg(err)
+          setLoadError(msg)
+          onToast(msg, 'error')
+        }
       } finally {
         if (mountedRef.current) {
           setLoading(false)
@@ -139,6 +145,7 @@ export const OpsHealthPanel: React.FC<Props> = ({
 
   useEffect(() => {
     setReport(null)
+    setLoadError('')
     setUpdatePreview(null)
     setPreviewOpen(false)
     setPreviewFilter('all')
@@ -390,7 +397,26 @@ export const OpsHealthPanel: React.FC<Props> = ({
     )
   }
 
-  if (report && !report.supported) {
+  if (!report) {
+    return (
+      <div className="py-12 flex flex-col items-center justify-center gap-3 text-xs">
+        <AlertTriangle className="w-5 h-5 text-amber-400" />
+        <span className="text-ag-muted text-center max-w-md">
+          {loadError || '自检未能获取主机状态，请检查连接后重试'}
+        </span>
+        <button
+          type="button"
+          onClick={() => void runCheck(false)}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-ag-elevated hover:bg-ag-hover border border-ag-border text-ag-text text-xs transition"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          重新自检
+        </button>
+      </div>
+    )
+  }
+
+  if (!report.supported) {
     return <div className="py-12 text-center text-xs text-ag-subtle">当前主机不支持自动自检</div>
   }
 
