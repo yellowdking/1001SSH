@@ -28,7 +28,7 @@ import (
 
 const (
 	iosMemoryLimitBytes = 256 << 20 // 256 MiB
-	defaultAppVersion   = "2.11.5"
+	defaultAppVersion   = "2.11.6"
 	composeCheckTTL     = 3 * time.Minute
 )
 

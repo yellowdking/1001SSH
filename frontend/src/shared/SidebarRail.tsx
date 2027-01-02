@@ -4,7 +4,6 @@ import {
   History,
   KeyRound,
   Lock,
-  Minimize2,
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
@@ -14,7 +13,6 @@ import {
   Waypoints,
 } from 'lucide-react'
 import type { SidebarTab } from '../features/hosts/Sidebar'
-import { isMacPlatform } from './utils/errors'
 import { BrandIcon } from './BrandIcon'
 
 interface Props {
@@ -29,7 +27,6 @@ interface Props {
   onOpenSync: () => void
   onOpenSettings: () => void
   onLockApp?: () => void
-  onMinimizeToTray?: () => void
 }
 
 export const SidebarRail: React.FC<Props> = ({
@@ -44,9 +41,7 @@ export const SidebarRail: React.FC<Props> = ({
   onOpenSync,
   onOpenSettings,
   onLockApp,
-  onMinimizeToTray,
 }) => {
-  const isMac = isMacPlatform()
   const navItems: { id: SidebarTab; icon: React.ReactNode; label: string }[] = [
     { id: 'servers', icon: <Server className="w-[18px] h-[18px]" />, label: '服务器列表' },
     { id: 'keys', icon: <KeyRound className="w-[18px] h-[18px]" />, label: 'SSH 密钥库' },
@@ -123,15 +118,6 @@ export const SidebarRail: React.FC<Props> = ({
             className="w-9 h-9 rounded-lg flex items-center justify-center text-ag-muted hover:text-amber-300 hover:bg-ag-hover/70 transition"
           >
             <Lock className="w-[17px] h-[17px]" />
-          </button>
-        )}
-        {!isMac && onMinimizeToTray && (
-          <button
-            onClick={onMinimizeToTray}
-            title="最小化到菜单栏"
-            className="w-9 h-9 rounded-lg flex items-center justify-center text-ag-muted hover:text-ag-text hover:bg-ag-hover/70 transition"
-          >
-            <Minimize2 className="w-[17px] h-[17px]" />
           </button>
         )}
         <button

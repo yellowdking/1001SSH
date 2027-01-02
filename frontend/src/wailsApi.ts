@@ -41,7 +41,6 @@ export const api = {
   unlockVault: (password: string) => callGo<void>('UnlockVault', password),
   setVaultPassword: (cur: string, next: string) => callGo<void>('SetVaultPassword', cur, next),
   touchUserActivity: () => callGo<void>('TouchUserActivity'),
-  minimizeToTray: () => callGo<void>('MinimizeToTray'),
   listServers: () => callGo<ServerView[]>('ListServers'),
   saveServer: (req: ServerSaveRequest) => callGo<ServerView>('SaveServer', req),
   deleteServer: (id: string) => callGo<void>('DeleteServer', id),

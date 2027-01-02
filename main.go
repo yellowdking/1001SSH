@@ -19,7 +19,7 @@ import (
 )
 
 // AppVersion can be overridden at build time via -ldflags "-X main.AppVersion=..."
-var AppVersion = "2.11.5"
+var AppVersion = "2.11.6"
 
 //go:embed all:frontend/dist
 var assets embed.FS
@@ -153,6 +153,7 @@ func main() {
 		Windows: &windows.Options{
 			WebviewIsTransparent: false,
 			WindowIsTranslucent:  false,
+			WebviewGpuIsDisabled: true,
 			DisablePinchZoom:     true,
 			WebviewUserDataPath:  webviewDataPath,
 			Theme:                windows.Dark,

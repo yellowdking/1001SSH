@@ -145,9 +145,6 @@ export default function App() {
   const handleLockApp = useCallback(() => {
     void api.lockApp().then(() => loadAll()).catch(() => {})
   }, [loadAll])
-  const handleMinimizeToTray = useCallback(() => {
-    void api.minimizeToTray().catch(() => {})
-  }, [])
   const handleShortcutsReload = useCallback(() => { void reloadShortcuts() }, [reloadShortcuts])
   const handleHistoryReload = useCallback(() => { void reloadHistory() }, [reloadHistory])
   const handleKeysReload = useCallback(() => {
@@ -216,7 +213,6 @@ export default function App() {
           onOpenSettings={handleOpenSettings}
           hasLockPassword={Boolean(lockState?.hasPassword)}
           onLockApp={handleLockApp}
-          onMinimizeToTray={handleMinimizeToTray}
         />
       )}
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
